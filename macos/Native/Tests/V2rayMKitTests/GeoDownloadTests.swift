@@ -4,16 +4,9 @@ import XCTest
 
 final class GeoDownloadTests: XCTestCase {
     func testDownloadsRejectBadHeadersAndBoundIdleAndTricklingPeers() async throws {
-        let script = try XCTUnwrap(Bundle.module.url(forResource: "LoopbackPeer", withExtension: "swift", subdirectory: "Fixtures"))
-        let peer = Process(), input = Pipe(), output = Pipe()
-        peer.executableURL = URL(fileURLWithPath: "/usr/bin/swift")
-        peer.arguments = [script.path, "geo"]
-        peer.standardInput = input
-        peer.standardOutput = output
-        try peer.run()
-        defer { try? input.fileHandleForWriting.close(); peer.waitUntilExit() }
-        let port = try XCTUnwrap(Int(String(decoding: output.fileHandleForReading.availableData, as: UTF8.self)
-            .trimmingCharacters(in: .whitespacesAndNewlines)))
+        let peer = try LoopbackPeerProcess("geo")
+        defer { peer.stop() }
+        let port = try peer.receive(Int.self)
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }

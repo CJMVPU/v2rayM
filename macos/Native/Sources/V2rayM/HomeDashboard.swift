@@ -56,8 +56,6 @@ private struct DashboardContent: View, Equatable {
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool { lhs.data == rhs.data && lhs.model === rhs.model }
     let data: DashboardSnapshot
     let model: AppModel
-    private enum LocalSpace: Hashable { case nodeCard }
-    @State private var nodeRowFrame = CGRect.zero
     private var node: Profile? { data.node }
     private var nodeName: String {
         let name = node?.remarks ?? data.status?.runningProfileName ?? data.status?.currentProfileName ?? "尚未选择"
@@ -95,15 +93,7 @@ private struct DashboardContent: View, Equatable {
                             DashboardDataCard(value: state, idle: DashboardStatus.stopped,
                                 active: data.status?.coreRunning == true, ready: cardsReady, slot: 0) { displayed, _ in
                                 nodeCard(state: displayed).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                                    .coordinateSpace(name: LocalSpace.nodeCard)
                             }.frame(height: cardSpace * 0.344)
-                                .overlay(alignment: .topLeading) {
-                                    if !nodeRowFrame.isEmpty {
-                                        DashboardTarget(page: .profiles)
-                                            .frame(width: nodeRowFrame.width, height: nodeRowFrame.height)
-                                            .offset(x: nodeRowFrame.minX, y: nodeRowFrame.minY)
-                                    }
-                                }
                             DashboardDataCard(value: rates, idle: Optional<[Double]>.none,
                                 active: data.status?.coreRunning == true, ready: cardsReady, slot: 1) { displayed, _ in
                                 trafficCard(rates: displayed, state: state).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -111,7 +101,6 @@ private struct DashboardContent: View, Equatable {
                             RecentConnectionsCard(connections: data.connections,
                                 coreRunning: data.status?.coreRunning == true, dataReady: cardsReady)
                                 .frame(height: cardSpace * 0.352)
-                                .overlay { DashboardTarget(page: .logs) }
                         }.frame(width: geometry.size.width * 0.325, height: max(0, geometry.size.height - 24))
                             .padding(.trailing, 12).padding(.vertical, 12)
                     }
@@ -141,9 +130,6 @@ private struct DashboardContent: View, Equatable {
                     .lineLimit(1).truncationMode(.tail).frame(maxWidth: .infinity, alignment: .leading).help(nodeName)
             }.foregroundStyle(DashboardTheme.text)
                 .padding(.top, 6).padding(.bottom, 8)
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(LocalSpace.nodeCard)) } action: {
-                    nodeRowFrame = $0
-                }
             Text(protocols).font(AppFont.caption).foregroundStyle(DashboardTheme.muted)
                 .lineLimit(1).help("节点配置：" + protocols + "。ALPN 是配置值，不代表已协商的协议。")
             Text("Xray " + (data.status?.installedXrayVersion ?? "版本待读取"))

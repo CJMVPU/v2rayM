@@ -34,6 +34,13 @@ struct RealityProfileTable: View {
                 }
             }
             .realityClipped()
+            .onChange(of: selection, initial: true) { previous, current in
+                // The initial callback receives the same value twice. A late
+                // status instead changes nil to an ID. Leave manual row changes alone.
+                if let current, previous == current || previous == nil {
+                    proxy.scrollTo(current, anchor: .center)
+                }
+            }
             .focusable().focused($focused).focusEffectDisabled()
             .onKeyPress(.downArrow) { move(1); if let selection { proxy.scrollTo(selection) }; return .handled }
             .onKeyPress(.upArrow) { move(-1); if let selection { proxy.scrollTo(selection) }; return .handled }

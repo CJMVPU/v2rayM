@@ -38,16 +38,9 @@ final class SubscriptionPolicyTests: XCTestCase {
     }
 
     func testHeaderAndStreamingLimits() async throws {
-        let script = try XCTUnwrap(Bundle.module.url(forResource: "LoopbackPeer", withExtension: "swift", subdirectory: "Fixtures"))
-        let peer = Process(), input = Pipe(), output = Pipe()
-        peer.executableURL = URL(fileURLWithPath: "/usr/bin/swift")
-        peer.arguments = [script.path, "geo"]
-        peer.standardInput = input
-        peer.standardOutput = output
-        try peer.run()
-        defer { try? input.fileHandleForWriting.close(); peer.waitUntilExit() }
-        let port = try XCTUnwrap(Int(String(decoding: output.fileHandleForReading.availableData, as: UTF8.self)
-            .trimmingCharacters(in: .whitespacesAndNewlines)))
+        let peer = try LoopbackPeerProcess("geo")
+        defer { peer.stop() }
+        let port = try peer.receive(Int.self)
         for scenario in ["oversized", "unbounded"] {
             let url = try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)/\(scenario)/sample"))
             do {

@@ -3,6 +3,7 @@ import Foundation
 actor NativeTrafficSampler {
     let store: NativeConfigurationStore
     let nodeID: String
+    private let readTimeout: Duration
     private let counters: @Sendable () async -> [Int64]?
     private var task: Task<Void, Never>?
     private var enabled: Bool
@@ -19,11 +20,12 @@ actor NativeTrafficSampler {
     }()
 
     init(store: NativeConfigurationStore, nodeID: String, statistics: Bool,
-         onFailure: @escaping @Sendable () -> Void = {},
+         readTimeout: Duration = .seconds(1), onFailure: @escaping @Sendable () -> Void = {},
          counters: @escaping @Sendable () async -> [Int64]?) {
         self.onFailure = onFailure
         self.store = store
         self.nodeID = nodeID
+        self.readTimeout = readTimeout
         self.counters = counters
         enabled = statistics
     }
@@ -46,10 +48,13 @@ actor NativeTrafficSampler {
 
     func stop(flush: Bool) async {
         await pause()
-        if flush {
+        guard flush else { return }
+        // Caller cancellation must not cancel the last accounting interval.
+        // Join before the runtime releases this session's counters.
+        await Task {
             if !(await sample()), !(await sample()), enabled { warn() }
             if !(await store.flushTraffic()) { warn() }
-        }
+        }.value
     }
 
     func setStatistics(_ value: Bool) async {
@@ -69,9 +74,26 @@ actor NativeTrafficSampler {
         if !warned { warned = true; onFailure() }
     }
 
+    // Only the winning read can reach the store. Even a non-cooperative
+    // counter provider returning after the deadline cannot commit a late sample.
+    private func readCounters() async -> [Int64]? {
+        let (values, result) = AsyncStream<[Int64]>.makeStream()
+        let read = Task { [counters] in
+            if let value = await counters() { result.yield(value) }
+            result.finish()
+        }
+        let deadline = Task { [readTimeout] in
+            try await Task.sleep(for: readTimeout)
+            result.finish()
+        }
+        defer { read.cancel(); deadline.cancel() }
+        var iterator = values.makeAsyncIterator()
+        return await iterator.next()
+    }
+
     @discardableResult private func sample() async -> Bool {
         do {
-            guard let current = await counters(), current.count == last.count, !Task.isCancelled else { return false }
+            guard let current = await readCounters(), current.count == last.count, !Task.isCancelled else { return false }
             let now = Date(), seconds = now.timeIntervalSince(lastRead)
             let delta = zip(current, last).map(-)
             if delta.contains(where: { $0 < 0 }) || discardBaseline {

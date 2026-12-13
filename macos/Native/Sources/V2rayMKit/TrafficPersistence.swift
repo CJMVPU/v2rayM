@@ -112,9 +112,11 @@ extension NativeConfigurationStore {
             SELECT IndexId, ?, ?, ?, ?, ? FROM ProfileItem WHERE IndexId=?
             ON CONFLICT(IndexId) DO UPDATE SET
                 TotalUp=COALESCE(TotalUp,0)+excluded.TotalUp, TotalDown=COALESCE(TotalDown,0)+excluded.TotalDown,
-                TodayUp=(CASE WHEN DateNow=excluded.DateNow THEN COALESCE(TodayUp,0) ELSE 0 END)+excluded.TodayUp,
-                TodayDown=(CASE WHEN DateNow=excluded.DateNow THEN COALESCE(TodayDown,0) ELSE 0 END)+excluded.TodayDown,
-                DateNow=excluded.DateNow
+                TodayUp=CASE WHEN DateNow>excluded.DateNow THEN TodayUp
+                    WHEN DateNow=excluded.DateNow THEN COALESCE(TodayUp,0)+excluded.TodayUp ELSE excluded.TodayUp END,
+                TodayDown=CASE WHEN DateNow>excluded.DateNow THEN TodayDown
+                    WHEN DateNow=excluded.DateNow THEN COALESCE(TodayDown,0)+excluded.TodayDown ELSE excluded.TodayDown END,
+                DateNow=MAX(COALESCE(DateNow,0),excluded.DateNow)
             RETURNING TotalUp, TotalDown
             """, [.integer(up), .integer(down), .integer(up), .integer(down), .integer(entry.day), .text(entry.node)]).first
     }

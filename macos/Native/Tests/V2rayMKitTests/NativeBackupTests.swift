@@ -7,16 +7,9 @@ final class NativeBackupTests: XCTestCase {
         let serverRoot = storage.appendingPathComponent("server")
         try FileManager.default.createDirectory(at: serverRoot, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: storage) }
-        let script = try XCTUnwrap(Bundle.module.url(forResource: "LoopbackPeer", withExtension: "swift", subdirectory: "Fixtures"))
-        let peer = Process(), input = Pipe(), output = Pipe()
-        peer.executableURL = URL(fileURLWithPath: "/usr/bin/swift")
-        peer.arguments = [script.path, "webdav", serverRoot.path]
-        peer.standardInput = input
-        peer.standardOutput = output
-        try peer.run()
-        defer { try? input.fileHandleForWriting.close(); peer.waitUntilExit() }
-        let port = try XCTUnwrap(Int(String(decoding: output.fileHandleForReading.availableData, as: UTF8.self)
-            .trimmingCharacters(in: .whitespacesAndNewlines)))
+        let peer = try LoopbackPeerProcess("webdav", arguments: [serverRoot.path])
+        defer { peer.stop() }
+        let port = try peer.receive(Int.self)
         let host = NativeRuntimeHost(dataDirectory: storage.appendingPathComponent("app"), mayContactHelper: false, automaticMaintenance: false)
         let api = try await host.startClient()
         for scenario in ["ok", "shared", "denied", "corrupt"] {
@@ -39,6 +32,43 @@ final class NativeBackupTests: XCTestCase {
             let files = try FileManager.default.contentsOfDirectory(atPath: base.appendingPathComponent("team/backup").path)
             XCTAssertTrue(files.isEmpty, "probe left a file after \(scenario)")
         }
+        try await host.stop()
+    }
+
+    func testRestoreRequiresFlushedTrafficAndIncludesItInSafetyCopy() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let host = NativeRuntimeHost(dataDirectory: root, mayContactHelper: false, automaticMaintenance: false)
+        let api = try await host.startClient()
+        let original = try await api.exportBackup()
+        let store = await host.store
+        do {
+            let db = try RuntimeDatabase(url: root.appendingPathComponent("guiConfigs/guiNDB.db"), writable: true)
+            _ = try db.query("INSERT INTO ProfileItem(IndexId,ConfigType,Remarks,Address,Port) VALUES ('one',4,'A','fixture.invalid',1080)")
+            _ = try db.query("CREATE TRIGGER reject_write BEFORE INSERT ON ServerStatItem BEGIN SELECT RAISE(ABORT,'test'); END")
+            let committed = try await store.enqueueTraffic(nodeID: "one", up: 75, down: 30, date: Date())
+            XCTAssertFalse(committed)
+            do {
+                _ = try await api.exportBackup()
+                XCTFail("Portable backup must not omit pending writes")
+            } catch let error as ClientFailure { XCTAssertEqual(error.code, "statistics_write_pending") }
+            do {
+                _ = try await api.restoreBackup(original)
+                XCTFail("Restore must not replace a database with pending writes")
+            } catch let error as ClientFailure { XCTAssertEqual(error.code, "statistics_write_pending") }
+            XCTAssertNil(try NativeBackupRestore(data: root).readIntent())
+            XCTAssertEqual(try db.query("SELECT * FROM ProfileItem").count, 1)
+            _ = try db.query("DROP TRIGGER reject_write")
+        }
+        let result = try await api.restoreBackup(original)
+        let safety = root.appendingPathComponent("guiBackups/" + result["safetyBackup"].text)
+        let dest = root.appendingPathComponent("extracted")
+        try NativeBackupArchive.extract(safety, to: dest)
+        let before = try RuntimeDatabase(url: dest.appendingPathComponent("guiNDB.db"))
+        let row = try XCTUnwrap(before.query("SELECT TotalUp, TotalDown FROM ServerStatItem").first)
+        XCTAssertEqual(row["TotalUp"], .integer(75))
+        XCTAssertEqual(row["TotalDown"], .integer(30))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("native-pending-traffic.json").path))
         try await host.stop()
     }
 
@@ -100,12 +130,13 @@ final class NativeBackupTests: XCTestCase {
         var journal = try Data(contentsOf: wal)
         func archive(_ name: String) throws -> Data {
             let zip = root.appendingPathComponent(name + ".zip")
-            let task = Process()
+            let child = TestChild()
+            let task = child.process
             task.currentDirectoryURL = files.deletingLastPathComponent()
             task.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
             task.arguments = ["-q", "-0", zip.path, "guiConfigs/guiNDB.db", "guiConfigs/guiNDB.db-wal", "guiConfigs/guiNConfig.json"]
-            try task.run(); task.waitUntilExit()
-            XCTAssertEqual(task.terminationStatus, 0)
+            try child.run()
+            child.checkExit(within: 10)
             return try Data(contentsOf: zip)
         }
 

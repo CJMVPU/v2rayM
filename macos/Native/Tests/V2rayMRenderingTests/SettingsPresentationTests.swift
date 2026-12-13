@@ -5,6 +5,19 @@ import V2rayMKit
 @testable import V2rayM
 
 @MainActor final class SettingsPresentationTests: XCTestCase {
+    func testEditorExitPreservesConfirmationAndHonorsBusyState() {
+        var exit = EditorExit(EditorDestination.parent)
+        XCTAssertFalse(exit.request(.page, dirty: false, blocked: true))
+        XCTAssertEqual(exit.destination, .parent)
+        XCTAssertFalse(exit.request(.page, dirty: true, blocked: false))
+        XCTAssertTrue(exit.confirming)
+        XCTAssertFalse(exit.request(.parent, dirty: false, blocked: false))
+        XCTAssertEqual(exit.destination, .page)
+        exit.confirming = false
+        XCTAssertTrue(exit.request(.parent, dirty: false, blocked: false))
+        XCTAssertEqual(exit.destination, .parent)
+    }
+
     func testSubmittedLineArraysExcludeBlankRowsWithoutChangingDraft() throws {
         let values: SettingsValue = .array([.string("one"), .string(""), .string("two"), .string("")])
         let clean: SettingsValue = .array([.string("one"), .string("two")])
@@ -41,15 +54,15 @@ import V2rayMKit
 
     func testImportRetainsInputOnFailureAndAllowsRetry() async {
         let draft = ImportDraft()
-        XCTAssertTrue(draft.requestClose(home: true))
-        XCTAssertTrue(draft.returningHome)
+        XCTAssertTrue(draft.requestClose(.page))
+        XCTAssertEqual(draft.exit.destination, .page)
         draft.content = "original input"
-        XCTAssertFalse(draft.requestClose(home: true))
-        XCTAssertTrue(draft.discard)
-        draft.discard = false
-        XCTAssertFalse(draft.requestClose(home: false))
-        XCTAssertFalse(draft.returningHome)
-        draft.discard = false
+        XCTAssertFalse(draft.requestClose(.page))
+        XCTAssertTrue(draft.exit.confirming)
+        draft.exit.confirming = false
+        XCTAssertFalse(draft.requestClose(.parent))
+        XCTAssertEqual(draft.exit.destination, .parent)
+        draft.exit.confirming = false
         let failed = await draft.submit { _ in throw ClientFailure("invalid_profile") }
         XCTAssertFalse(failed)
         XCTAssertEqual(draft.content, "original input")
@@ -88,8 +101,8 @@ import V2rayMKit
         let first = Task { await draft.submit { _ in await withCheckedContinuation { continuation = $0 } } }
         while continuation == nil { await Task.yield() }
         XCTAssertTrue(draft.saving)
-        XCTAssertFalse(draft.requestClose(home: true))
-        XCTAssertFalse(draft.discard)
+        XCTAssertFalse(draft.requestClose(.page))
+        XCTAssertFalse(draft.exit.confirming)
         let second = await draft.submit { _ in XCTFail("Duplicate submit") }
         XCTAssertFalse(second)
         continuation?.resume()
@@ -140,7 +153,7 @@ import V2rayMKit
         AppFont.register()
         let model = AppModel(dataDirectory: URL(fileURLWithPath: "/tmp/v2raym-ui-fixture"))
         model.ready = true
-        try await render(ImportPane(homeRequest: 0, goHome: {}, close: {}, save: { _ in }).environmentObject(model),
+        try await render(ImportPane(navigationRequest: 0, navigate: {}, close: {}, save: { _ in }).environmentObject(model),
             name: "import", height: 568, directory: directory)
         model.routes = try JSONDecoder().decode([RoutingProfile].self, from: Data("""
             [{"id":"one","remarks":"绕过大陆","isActive":true},{"id":"two","remarks":"全局代理","isActive":false}]

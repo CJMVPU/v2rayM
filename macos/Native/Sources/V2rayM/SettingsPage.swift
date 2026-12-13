@@ -5,13 +5,13 @@ import V2rayMKit
 struct SettingsPage: View {
     @EnvironmentObject var model: AppModel
     @Binding var navigationLocked: Bool
-    var homeRequest = 0
-    var goHome: () -> Void = {}
+    var navigationRequest = 0
+    var navigate: () -> Void = {}
     @State private var pane: SettingsPane?
     private var disabled: Bool { !model.ready || model.busy || model.moduleUpdateActive }
     var body: some View {
         if let pane {
-            SettingsEditor(pane: pane, homeRequest: homeRequest, goHome: goHome, close: { self.pane = nil; navigationLocked = false }).environmentObject(model)
+            SettingsEditor(pane: pane, navigationRequest: navigationRequest, navigate: navigate, close: { self.pane = nil; navigationLocked = false }).environmentObject(model)
         } else { overview }
     }
     private var overview: some View {

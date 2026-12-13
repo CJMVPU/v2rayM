@@ -2,6 +2,10 @@ import SwiftUI
 import AppKit
 import V2rayMKit
 
+enum PageLayout {
+    static let gap: CGFloat = 8
+}
+
 enum Page: String, CaseIterable, Identifiable {
     case home = "主页", profiles = "节点", logs = "日志", settings = "设置"
     var id: String { rawValue }
@@ -14,7 +18,8 @@ struct ContentView: View {
     @State private var page: Page = .home
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var homeHovered = false
-    @State private var editorHomeRequest = 0
+    @State private var editorNavigationRequest = 0
+    @State private var requestedPage: Page = .home
     @State private var cube = PageCubeNavigation()
     @State private var transitioning = false
     @State private var settingsEditing = false
@@ -34,11 +39,6 @@ struct ContentView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .environment(\.isRealityPage, true)
                         .buttonStyle(HoverButtonStyle())
-                        .environment(\.dashboardNavigationLocked, transitioning)
-                        .environment(\.openDashboardPage) { target in
-                            guard page == .home else { return }
-                            turn(to: target)
-                        }
                 }
                 .allowsHitTesting(!transitioning)
                 .accessibilityHidden(transitioning)
@@ -74,13 +74,12 @@ struct ContentView: View {
     }
     @ViewBuilder private func pageContent(_ displayedPage: Page) -> some View {
         if importing {
-            ImportPane(homeRequest: editorHomeRequest, goHome: beginReturn,
+            ImportPane(navigationRequest: editorNavigationRequest, navigate: finishNavigation,
                        close: { importing = false }, save: { try await model.importNodes($0) })
                 .environmentObject(model)
         } else if let profile = editingProfile {
-            ProfileEditor(profile: profile, homeRequest: editorHomeRequest, didLoad: { cube.editorDidLoad() }, goHome: {
-                beginReturn()
-            }, close: { editingProfile = nil }).environmentObject(model)
+            ProfileEditor(profile: profile, navigationRequest: editorNavigationRequest, navigate: finishNavigation,
+                          close: { editingProfile = nil }).environmentObject(model)
         } else if !model.ready && (displayedPage == .settings || displayedPage == .profiles) && !settingsEditing {
             ContentUnavailableView {
                 RealityLabel(title: model.connecting ? "正在连接本地服务" : "本地服务尚未连接", asset: .desktop)
@@ -109,7 +108,7 @@ struct ContentView: View {
                     }
                 }
                 .padding(PageLayout.gap)
-            case .settings: SettingsPage(navigationLocked: $settingsEditing, homeRequest: editorHomeRequest, goHome: beginReturn).environmentObject(model)
+            case .settings: SettingsPage(navigationLocked: $settingsEditing, navigationRequest: editorNavigationRequest, navigate: finishNavigation).environmentObject(model)
             }
         }
     }
@@ -117,6 +116,15 @@ struct ContentView: View {
     private var titleBar: some View {
         HStack(spacing: 10) {
             WindowControlButtons().frame(width: 50, height: 24)
+            HStack(spacing: 4) {
+                ForEach(Page.allCases) { item in
+                    RealityNavigationIcon(symbol: item.symbol, selected: page == item,
+                                          label: item.rawValue, locked: transitioning) {
+                        requestNavigation(to: item)
+                    }
+                }
+            }.frame(height: 24, alignment: .center)
+                .accessibilityElement(children: .contain).accessibilityLabel("页面")
             Spacer(minLength: 8)
             if model.proxyNeedsRecovery {
                 Button("恢复代理") { model.recoverProxy() }.disabled(model.busy || model.moduleUpdateActive)
@@ -136,7 +144,7 @@ struct ContentView: View {
                     .shadow(color: .white.opacity(0.16), radius: 0.4, x: 0, y: 1)
                     .overlay {
                         if page != .home {
-                            NavigationButton(label: Page.home.rawValue, enabled: !transitioning) { _ in returnHome() }
+                            NavigationButton(label: "返回主页", enabled: !transitioning, action: returnHome)
                                 .onHover { homeHovered = $0 }
                         }
                     }
@@ -151,33 +159,33 @@ struct ContentView: View {
             .padding(.top, TitleBarGeometry.topMargin)
     }
 
-    private func returnHome() {
-        guard page != .home, !cube.isTurning else { return }
-        if editingContent { editorHomeRequest += 1 } else { beginReturn() }
+    private func returnHome() { requestNavigation(to: .home) }
+
+    private func requestNavigation(to target: Page) {
+        guard !cube.isTurning, page != target, deletingProfile == nil else { return }
+        if editingContent {
+            // Let the editor handle saving, cancellation and discard confirmation.
+            requestedPage = target
+            editorNavigationRequest += 1
+        } else {
+            turn(to: target)
+        }
     }
 
-    private func beginReturn() { turn(to: .home) }
+    private func finishNavigation() { turn(to: requestedPage) }
 
     private func turn(to target: Page) {
-        guard !cube.isTurning else { return }
+        guard !cube.isTurning, page != target else { return }
         func switchContent() {
-            if target == .profiles {
-                let id = model.status?.coreRunning == true ? model.status?.runningProfileId : model.status?.currentProfileId
-                selectedProfile = id
-                editingProfile = model.profiles.first { $0.id == id }
-            } else if target == .home {
-                editingProfile = nil
-                importing = false
-                settingsEditing = false
-            }
+            editingProfile = nil
+            importing = false
+            settingsEditing = false
+            selectedProfile = nil
             page = target
         }
         guard !reduced else { switchContent(); return }
-        cube.turn(to: target, mount: {
-            transitioning = true
-            switchContent()
-            return editingProfile != nil
-        }, finished: { transitioning = false })
+        transitioning = true
+        cube.turn(to: target, mount: switchContent, finished: { transitioning = false })
     }
 
     private func notice(_ text: String, error: Bool) -> some View {
@@ -192,7 +200,10 @@ struct ContentView: View {
             .realityCard(radius: 8, depth: 6, level: 100)
     }
     private var profilePage: some View {
-        VStack(spacing: PageLayout.gap) {
+        let current = model.status?.currentProfileId.flatMap { $0.isEmpty ? nil : $0 }
+            ?? model.profiles.first(where: \.isCurrent)?.id
+        let selection = Binding<String?>(get: { selectedProfile ?? current }, set: { selectedProfile = $0 })
+        return VStack(spacing: PageLayout.gap) {
             if model.profiles.isEmpty {
                 ContentUnavailableView {
                     RealityLabel(title: "还没有节点", asset: .network)
@@ -200,7 +211,7 @@ struct ContentView: View {
                 actions: { Button("导入节点") { importing = true }.disabled(controlsDisabled) }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                RealityProfileTable(profiles: model.profiles, selection: $selectedProfile,
+                RealityProfileTable(profiles: model.profiles, selection: selection,
                     controlsDisabled: controlsDisabled,
                     select: { model.select($0) }, edit: { editingProfile = $0 },
                     latency: { item in model.run { try await $0.testLatency(item.id) } },
@@ -210,7 +221,7 @@ struct ContentView: View {
                 Text("\(model.profiles.count) 个节点").font(AppFont.caption).foregroundStyle(DashboardTheme.muted)
                 Button("导入节点") { importing = true }.disabled(controlsDisabled)
                 Spacer()
-                let item = model.profiles.first(where: { $0.id == selectedProfile })
+                let item = model.profiles.first(where: { $0.id == selection.wrappedValue })
                 Text(item?.coreType ?? "").font(AppFont.caption).foregroundStyle(DashboardTheme.muted)
                     .frame(width: 44, alignment: .trailing)
                 Button("配置节点") { editingProfile = item }

@@ -28,6 +28,55 @@ final class Release100Tests: XCTestCase {
         return (store, db)
     }
 
+    func testCancelledStopStillCommitsFinalCountersExactlyOnce() async throws {
+        let (store, db) = try await fixture()
+        let sampler = NativeTrafficSampler(store: store, nodeID: "p", statistics: true) { [100, 50, 0, 0] }
+        await Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            await sampler.stop(flush: true)
+        }.value
+        let row = try XCTUnwrap(db.query("SELECT TotalUp,TotalDown FROM ServerStatItem").first)
+        XCTAssertEqual(row["TotalUp"], .integer(100))
+        XCTAssertEqual(row["TotalDown"], .integer(50))
+    }
+
+    func testLateCountersCannotWriteAfterStop() async throws {
+        let (store, db) = try await fixture()
+        let (stream, gate) = AsyncStream<Void>.makeStream()
+        let sampler = NativeTrafficSampler(store: store, nodeID: "p", statistics: true,
+                                            readTimeout: .milliseconds(30)) {
+            // Ignore cancellation until the test explicitly releases both reads.
+            await Task {
+                for await _ in stream {}
+            }.value
+            return [10, 20, 0, 0]
+        }
+        let start = ContinuousClock.now
+        let watchdog = Task { try await Task.sleep(for: .seconds(2)); gate.finish() }
+        await sampler.stop(flush: true)
+        gate.finish()
+        watchdog.cancel()
+        XCTAssertLessThan(start.duration(to: .now), .seconds(1))
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertTrue(try db.query("SELECT * FROM ServerStatItem").isEmpty)
+    }
+
+    func testOlderBatchPreservesLatestDayAndLifetimeCounters() async throws {
+        let (store, db) = try await fixture()
+        let now = Date()
+        let prior = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: -1, to: now))
+        for (day, amount) in [(now, 75), (prior, 25), (now, 5)] {
+            let ok = try await store.enqueueTraffic(nodeID: "p", up: Int64(amount), down: Int64(amount * 2), date: day)
+            XCTAssertTrue(ok)
+        }
+        let row = try XCTUnwrap(db.query("SELECT * FROM ServerStatItem").first)
+        XCTAssertEqual(row["TotalUp"], .integer(105))
+        XCTAssertEqual(row["TotalDown"], .integer(210))
+        XCTAssertEqual(row["TodayUp"], .integer(80))
+        XCTAssertEqual(row["TodayDown"], .integer(160))
+        XCTAssertEqual(row["DateNow"], .integer(try NativeConfigurationStore.statisticsDayTicks(now)))
+    }
+
     func testToggleAndStopRetryExactlyOnceAcrossCrash() async throws {
         let (store, db) = try await fixture()
         let counters = TrafficCounters()

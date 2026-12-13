@@ -470,7 +470,7 @@ private actor HeldConnectionBatch: RecentConnectionParsing {
         let (model, _, _, _, _, _) = await fixture()
         var home = 0, overview = 0
         func page(_ request: Int) -> some View {
-            SettingsEditor(pane: .routing, homeRequest: request, goHome: { home += 1 }, close: { overview += 1 })
+            SettingsEditor(pane: .routing, navigationRequest: request, navigate: { home += 1 }, close: { overview += 1 })
                 .environmentObject(model).frame(width: 860, height: 580)
         }
         let host = NSHostingView(rootView: page(0))

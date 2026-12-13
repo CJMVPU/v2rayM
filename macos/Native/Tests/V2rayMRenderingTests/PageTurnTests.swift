@@ -4,7 +4,7 @@ import XCTest
 @testable import V2rayM
 
 final class PageTurnTests: XCTestCase {
-    @MainActor func testSlowNodeEditorKeepsSourceVisibleUntilReady() async throws {
+    @MainActor func testSlowPageMountKeepsSourceVisibleUntilReady() async throws {
         let navigation = PageCubeNavigation()
         func page(_ id: Page) -> AnyView {
             AnyView(RealityWindow {
@@ -21,20 +21,19 @@ final class PageTurnTests: XCTestCase {
         window.makeKeyAndOrderFront(nil)
         defer { navigation.cancel(); window.close() }
         try await Task.sleep(for: .milliseconds(220))
-        var finished = false
+        var mounted = false, finished = false
         navigation.turn(to: .profiles, mount: {
             let cover = navigation.view?.subviews.compactMap { $0 as? PageCubeOverlay }.first
             XCTAssertNotNil(cover?.layer?.sublayers?.first?.sublayers?.first?.contents)
-            host.rootView = page(.profiles)
-            return true
+            mounted = true
         },
                         finished: { finished = true })
         XCTAssertFalse(navigation.view?.subviews.contains { $0 is PageCubeOverlay } ?? true,
                        "Keep the live page under the pointer until its source face is ready")
-        navigation.turn(to: .settings, mount: { XCTFail("A second click replaced an in-flight turn"); return false },
+        navigation.turn(to: .settings, mount: { XCTFail("A second click replaced an in-flight turn") },
                         finished: { XCTFail("A rejected turn unlocked navigation") })
         let deadline = ContinuousClock.now + .seconds(2)
-        while navigation.view?.page != .profiles, ContinuousClock.now < deadline {
+        while !mounted, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(10))
         }
         try await Task.sleep(for: .milliseconds(150))
@@ -44,7 +43,7 @@ final class PageTurnTests: XCTestCase {
         XCTAssertEqual(cube.sublayers?.count, 1)
         XCTAssertNotNil(cube.sublayers?.first?.contents)
         XCTAssertNil(cube.animation(forKey: "pageTurn"))
-        navigation.editorDidLoad()
+        host.rootView = page(.profiles)
         let end = ContinuousClock.now + .seconds(2)
         while !finished, ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertTrue(finished)

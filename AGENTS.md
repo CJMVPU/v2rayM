@@ -21,7 +21,7 @@ Older documents describing multi-core support are historical, not requirements.
 - Fixed compact window; LXGWWenKaiMono Medium; dark appearance only; no sidebar or subscription page.
 - Reuse the main window content for settings, node editing and import; do not add
   separate editor windows or sheets. Preserve unsaved-edit confirmation on return.
-- Use the existing dashboard node-name row, recent-connections card and center disc to enter node configuration, logs and settings. Animate entry from the activated location and return to it. Keep navigation within the existing artwork and text, with hover feedback and Reduce Motion support.
+- Use the four title-bar icons for Home, Nodes, Logs and Settings. Nodes opens the list with the current node selected. Use “配置节点” to edit. Keep the dashboard disc, cards and node name free of navigation targets and hover animations. Retain icon hover feedback, page turns, unsaved-edit confirmation and Reduce Motion support.
 - The compact title bar has a bevelled 3D card body, window controls and mutually exclusive system proxy and TUN switches. Reuse its centered signature to return home. Node import stays on the Nodes page.
 - All buttons have disabled-aware hover feedback without layout shifts.
 - Node table has fixed names, order and widths, including transport and TLS; do not

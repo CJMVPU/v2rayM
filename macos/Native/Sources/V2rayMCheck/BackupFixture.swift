@@ -32,19 +32,4 @@ extension NativeCheck {
         try require(recovered.coreRunning && recovered.runningProxyPort == proxy && current == node,
                     "Restore rollback relaunches the original node when the archived inbound cannot bind")
     }
-
-    static func checkLoopbackHTTP(server: Int, proxy: Int, label: String) throws {
-        let request = Process()
-        request.executableURL = URL(fileURLWithPath: "/usr/bin/curl")
-        request.arguments = ["--silent", "--fail", "--max-time", "10", "--noproxy", "", "--proxy",
-                             "http://127.0.0.1:" + String(proxy), "http://native-check.invalid:" + String(server) + "/traffic"]
-        let out = Pipe()
-        request.standardOutput = out
-        request.standardError = FileHandle.nullDevice
-        try request.run()
-        let payload = out.fileHandleForReading.readDataToEndOfFile()
-        request.waitUntilExit()
-        try require(request.terminationStatus == 0 && String(decoding: payload, as: UTF8.self) == "v2rayM-local-traffic-ok",
-                    label)
-    }
 }

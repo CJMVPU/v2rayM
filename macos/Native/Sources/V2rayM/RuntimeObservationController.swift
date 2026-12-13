@@ -150,8 +150,7 @@ extension AppModel {
         schedule("profiles", interval: 30) { [self] in
             let metadata = try await api.profileMetadata()
             guard current() else { return }
-            observedSelection = status?.currentProfileId
-            let value = profileObservations.map { ProfileObservation.applying($0, to: metadata, selectedID: observedSelection) } ?? metadata
+            let value = profileRefresh.reconcile(metadata, selectedID: status?.currentProfileId)
             if profiles != value { profiles = value }; clearObservationError("profiles")
             if let state = status {
                 dashboard.update(state: state, recent: [])
@@ -161,12 +160,9 @@ extension AppModel {
             let values = try await api.profileObservations()
             guard current() else { return }
             clearObservationError("profile-observations")
-            let selected = status?.currentProfileId
-            guard values != profileObservations || selected != observedSelection else { return }
-            profileObservations = values
-            observedSelection = selected
-            let updated = ProfileObservation.applying(values, to: profiles, selectedID: selected)
-            if profiles != updated { profiles = updated }
+            if let updated = profileRefresh.update(values, selectedID: status?.currentProfileId, in: profiles) {
+                profiles = updated
+            }
         }
         schedule("routes", interval: 30) { [self] in
             let value = try await api.routingProfiles()

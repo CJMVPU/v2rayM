@@ -82,7 +82,12 @@ func TestV2rayMDoHIgnoresOverlappingAndObsoleteFailures(t *testing.T) {
 	if first != r.httpClient {
 		t.Fatal("success or cancellation counted as failure")
 	}
-	r.recordExchange(first, time.Now(), context.DeadlineExceeded)
+	// Consecutive time.Now calls can share a tick. Model a request
+	// started strictly after the first timeout, as for the next pool.
+	if r.firstTimeout.IsZero() {
+		t.Fatal("first timeout was not recorded")
+	}
+	r.recordExchange(first, r.firstTimeout.Add(time.Nanosecond), context.DeadlineExceeded)
 	second := r.httpClient
 	if first == second {
 		t.Fatal("separate timeouts did not renew pool")

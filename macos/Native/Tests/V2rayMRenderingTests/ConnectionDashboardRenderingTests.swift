@@ -51,15 +51,6 @@ final class ConnectionDashboardRenderingTests: XCTestCase {
         }
     }
 
-    func testDiscTargetExcludesRingsAndBoundingBoxCorners() {
-        XCTAssertTrue(ConnectionDashboard.containsDisc(CGPoint(x: 192, y: 192), diameter: 384))
-        XCTAssertTrue(ConnectionDashboard.containsDisc(CGPoint(x: 192, y: 335), diameter: 384))
-        XCTAssertFalse(ConnectionDashboard.containsDisc(CGPoint(x: 192, y: 337), diameter: 384))
-        XCTAssertFalse(ConnectionDashboard.containsDisc(CGPoint(x: 192, y: 380), diameter: 384))
-        XCTAssertFalse(ConnectionDashboard.containsDisc(CGPoint(x: 60, y: 60), diameter: 384))
-        XCTAssertFalse(ConnectionDashboard.containsDisc(.zero, diameter: 0))
-    }
-
     @MainActor func testTrendLeftEdgeKeepsVisibleStrokeWhenOldestSampleExpires() throws {
         AppFont.register()
         var trend = TrafficTrend()

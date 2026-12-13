@@ -20,9 +20,9 @@ dark background/panel colors; system light appearance does not select a light th
 - The disc and all four rings share the horizontal and vertical center of the
   gauge area above the traffic trend. Vertical position uses the actual gauge
   height, with no accumulated offsets. The four badges and trend retain their
-  positions; the redundant current-connection heading is omitted. The disc and cards remain stationary under the pointer. Clicks still use the original hit areas,
-  excluding ring tracks and square bounding-box corners. Gauge tooltips and the
-  Settings home-display explanation section are removed.
+  positions; the redundant current-connection heading is omitted. The disc, node label and cards are informational and remain stationary under the pointer.
+  The four title-bar icons open Home, Nodes, Logs and Settings. Nodes shows the list with the current
+  node selected. Editing starts from the configuration action. Switching pages respects unsaved edits.
   Diameter is bounded by both width and the space remaining above the trend.
   Protocol and mode labels surround the circle; latency is explicitly the last
   node test, not a live path measurement.
@@ -95,7 +95,7 @@ Signing, installation and any real-network acceptance are recorded separately.
 
 ## Motion
 
-A page turn captures the clicked face before locking navigation and mounting the destination. The busy cursor stays active during preparation. The two faces rotate together once the destination is ready. Reduce Motion switches pages directly.
+A page turn locks the navigation buttons and captures the outgoing page before mounting the destination. The busy cursor stays active during preparation. The two faces rotate together once the destination is ready. Reduce Motion switches pages directly.
 
 On a stopped-to-running core transition, the central disc and recent-connections
 card turn out to an edge and back in, without mirrored text. The outer rings stay

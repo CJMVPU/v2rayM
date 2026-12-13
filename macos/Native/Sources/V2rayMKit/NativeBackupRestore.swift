@@ -85,6 +85,8 @@ struct NativeBackupRestore {
 
 extension NativeConfigurationStore {
     func createBackup(in scratch: URL, at archive: URL, forLocalRollback: Bool = false) throws {
+        // Flush and snapshot in one store actor turn, including portable exports.
+        guard flushTraffic() else { throw ClientFailure("statistics_write_pending", "流量统计尚未写入，请稍后重试备份或恢复。") }
         try NativeBackupArchive.create(from: databaseURL.deletingLastPathComponent(), at: archive, scratch: scratch, forLocalRollback: forLocalRollback)
     }
 }

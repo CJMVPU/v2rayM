@@ -33,8 +33,7 @@ import V2rayMKit
     var logBuffer = RollingLogBuffer()
     var logCursor: Int64 = 0
     var logGeneration: Int64?
-    var profileObservations: [ProfileObservation]?
-    var observedSelection: String?
+    var profileRefresh = ProfileRefresh()
     var updateStarting = false
     var mutationGeneration: Int { connection.revision }
     @Published var ready = false

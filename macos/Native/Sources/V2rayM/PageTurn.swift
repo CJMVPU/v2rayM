@@ -104,20 +104,17 @@ struct PageTurnHost<Content: View>: NSViewRepresentable {
 @MainActor final class PageCubeNavigation {
     weak var view: PageFaceView?
     private var readiness: AsyncStream<Void>.Continuation?
-    private var editorReady = false
     func pageDidMount() { readiness?.yield(()) }
-    func editorDidLoad() { editorReady = true; readiness?.yield(()) }
     private var task: Task<Void, Never>?
     var isTurning: Bool { task != nil }
     func cancel() { task?.cancel() }
 
-    func turn(to target: Page, mount: @escaping () -> Bool, finished: @escaping () -> Void) {
+    func turn(to target: Page, mount: @escaping () -> Void, finished: @escaping () -> Void) {
         guard task == nil else { return }
-        guard let view, view.window != nil else { _ = mount(); finished(); return }
+        guard let view, view.window != nil else { mount(); finished(); return }
         let overlay = PageCubeOverlay(frame: view.bounds)
         overlay.autoresizingMask = [.width, .height]
         overlay.startCursor(in: view)
-        editorReady = false
         task = Task { @MainActor in
             defer {
                 readiness?.finish()
@@ -130,17 +127,17 @@ struct PageTurnHost<Content: View>: NSViewRepresentable {
             let source = await view.snapshot()
             guard !Task.isCancelled else { return }
             if let source {
-                // Present the clicked face before locking hover or replacing live content.
+                // Cover the outgoing page before replacing live content.
                 view.addSubview(overlay, positioned: .above, relativeTo: view.hosting)
                 overlay.cover(with: source)
                 CATransaction.flush()
             }
             let (events, signal) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
             readiness = signal
-            let needsEditor = mount()
+            mount()
             guard source != nil else { return }
             var iterator = events.makeAsyncIterator()
-            while view.page != target || (needsEditor && !editorReady) {
+            while view.page != target {
                 guard await iterator.next() != nil, !Task.isCancelled else { return }
             }
             guard let destination = await view.snapshot(), !Task.isCancelled else { return }

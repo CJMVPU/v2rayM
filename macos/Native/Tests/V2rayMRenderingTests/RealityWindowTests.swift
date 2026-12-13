@@ -67,9 +67,15 @@ private struct RealityInteractionView: View {
         anchor.detach()
         XCTAssertEqual(stage.owner.entityCount, 0)
     }
-    func testDashboardDestinationsAndReturnThroughWindowHitTargets() async throws {
-        let model = AppModel(dataDirectory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+    func testTitleBarNavigationThroughWindowHitTargets() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let model = AppModel(dataDirectory: root)
         model.ready = true
+        model.profiles = try JSONDecoder().decode([Profile].self, from: Data(#"""
+        [{"indexId":"a","remarks":"A","address":"a.invalid","port":1080,"protocol":"socks","network":"raw","coreType":"xray","delay":0,"isCurrent":false,"canTest":true},
+         {"indexId":"b","remarks":"B","address":"b.invalid","port":1080,"protocol":"socks","network":"raw","coreType":"xray","delay":0,"isCurrent":true,"canTest":true}]
+        """#.utf8))
         let host = NSHostingView(rootView: ContentView().environmentObject(model).environment(\.dashboardVisibilityOverride, true).background(WindowTracker { _ in }))
         let window = NSWindow(contentRect: CGRect(x: 80, y: 80, width: 860, height: 600),
             styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
@@ -85,9 +91,15 @@ private struct RealityInteractionView: View {
         let expected = RealityWindowScene.position(dial.convert(dial.bounds, to: stage), viewport: stage.bounds.size, level: dial.style.level)
         XCTAssertEqual(entity.position(relativeTo: stage.owner.root).x, expected.x, accuracy: 0.002)
         XCTAssertEqual(entity.position(relativeTo: stage.owner.root).y, expected.y, accuracy: 0.002)
-        for label in ["节点", "主页", "日志", "主页", "设置", "主页"] {
+        let face = try XCTUnwrap(all(host).compactMap { $0 as? PageFaceView }.first)
+        let bar = try XCTUnwrap(all(host).compactMap { $0 as? RealitySurfaceAnchor }.first {
+            $0.style.shape == .dashboard(.titleBar) && $0.style.level == 50
+        })
+        let barFrame = bar.convert(bar.bounds, to: nil)
+        for label in ["节点", "日志", "设置", "节点", "主页", "日志", "主页"] {
             let button = try XCTUnwrap(all(host).compactMap { $0 as? NSButton }.first { $0.identifier?.rawValue == label })
             let screenPoint = button.convert(NSPoint(x: button.bounds.midX, y: button.bounds.midY), to: nil)
+            XCTAssertTrue(barFrame.contains(screenPoint))
             let target = host.hitTest(host.superview!.convert(screenPoint, from: nil))
             XCTAssertTrue(target === button, "\(label) hit \(String(describing: target))")
             func event(_ type: NSEvent.EventType) throws -> NSEvent {
@@ -97,15 +109,34 @@ private struct RealityInteractionView: View {
             }
             window.sendEvent(try event(.leftMouseDown))
             window.sendEvent(try event(.leftMouseUp))
-            let next = label == Page.home.rawValue ? Page.logs : Page.home
-            let deadline = ContinuousClock.now + .seconds(2)
-            while !all(host).compactMap({ $0 as? NSButton }).contains(where: { $0.identifier?.rawValue == next.rawValue && $0.isEnabled }),
-                  ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
-            let labels = all(host).compactMap { ($0 as? NSButton)?.identifier?.rawValue }
-            XCTAssertEqual(labels.contains(Page.home.rawValue), label != Page.home.rawValue)
-            XCTAssertEqual(labels.contains(Page.logs.rawValue), label == Page.home.rawValue)
-            XCTAssertFalse(all(host).compactMap { $0 as? RealitySurfaceAnchor }.contains { $0.style.shape.isNavigationSymbol })
-
+            let deadline = ContinuousClock.now + .seconds(3)
+            while (face.page?.rawValue != label || !button.isEnabled), ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            XCTAssertEqual(face.page?.rawValue, label)
+            XCTAssertTrue(button.isEnabled)
+            if face.page == .profiles {
+                let rows = all(face).compactMap { $0 as? RealitySurfaceAnchor }.filter {
+                    $0.style.shape == .dashboard(.titleBar) && $0.style.level == 15
+                }.sorted { $0.convert($0.bounds, to: face).midY < $1.convert($1.bounds, to: face).midY }
+                if model.profiles.count == 2 {
+                    XCTAssertEqual(rows.map(\.style.selected), [false, true], "Show the list with the current node selected, never auto-open the editor")
+                } else {
+                    let selected = try XCTUnwrap(rows.first { $0.style.selected })
+                    XCTAssertFalse(selected.visibleRect.isEmpty, "Scroll the current node into view on entry")
+                }
+            } else if face.page == .settings {
+                // The next visit must also reveal a current node below the fold.
+                let template = model.profiles[0]
+                model.profiles.insert(contentsOf: (0..<60).map { index in
+                    var row = template
+                    row.indexId = "extra-\(index)"
+                    return row
+                }, at: 0)
+            }
+            let icons = all(host).compactMap { $0 as? RealitySurfaceAnchor }.filter { $0.style.shape.isNavigationSymbol }
+            XCTAssertEqual(icons.count, 4)
+            XCTAssertEqual(icons.filter { $0.style.selected }.map { $0.style.shape }, [.symbol(try XCTUnwrap(Page(rawValue: label)).symbol)])
         }
     }
 
@@ -469,7 +500,8 @@ private struct RealityInteractionView: View {
         try await Task.sleep(for: .milliseconds(350))
         try select(.logs)
         let deadline = ContinuousClock.now + .seconds(2)
-        while button(.home)?.isEnabled != true, ContinuousClock.now < deadline {
+        let pageFace = try XCTUnwrap(views(host).compactMap { $0 as? PageFaceView }.first)
+        while (pageFace.page != .logs || button(.home)?.isEnabled != true), ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(10))
         }
         let stage = try XCTUnwrap(views(host).compactMap { $0 as? RealityStageView }.first)
@@ -496,11 +528,8 @@ private struct RealityInteractionView: View {
         }
         XCTAssertTrue(sawSourceCover)
         XCTAssertTrue(sawCube)
-        while button(.logs) == nil, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        XCTAssertEqual(pageFace.page, .home)
         XCTAssertNotNil(button(.logs))
-
     }
 
     func testRingUpdatesOnlyItsVisibleIndexRange() throws {

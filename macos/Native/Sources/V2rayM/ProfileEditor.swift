@@ -4,11 +4,10 @@ import V2rayMKit
 struct ProfileEditor: View {
     let profile: Profile
     @EnvironmentObject private var model: AppModel
-    var homeRequest = 0
-    var didLoad: (() -> Void)?
-    var goHome: (() -> Void)?
-    private enum Navigation { case list, home, reload }
-    @State private var navigation = Navigation.list
+    var navigationRequest = 0
+    var navigate: (() -> Void)?
+    private enum Navigation { case list, page, reload }
+    @State private var exit = EditorExit(Navigation.list)
     @State private var needsReload = false
     let close: () -> Void
     @State private var value = SettingsValue.object([:])
@@ -17,7 +16,6 @@ struct ProfileEditor: View {
     @State private var saving = false
     @State private var result = ""
     @State private var failed = false
-    @State private var discard = false
     @State private var section = "基本信息"
     private var dirty: Bool { loaded && value != original }
     private var simple: Bool { !["custom", "outbound", "policygroup", "proxychain"].contains(value["configType"].text.lowercased()) }
@@ -106,22 +104,20 @@ struct ProfileEditor: View {
             }.frame(height: 32)
         }.padding(16).frame(maxWidth: .infinity, maxHeight: .infinity).font(AppFont.body)
             .buttonStyle(HoverButtonStyle())
-            .task { await load(); if !Task.isCancelled { didLoad?() } }
-            .onChange(of: homeRequest) { request(.home) }
-            .confirmationDialog("放弃未保存的修改？", isPresented: $discard) {
+            .task { await load() }
+            .onChange(of: navigationRequest) { request(.page) }
+            .confirmationDialog("放弃未保存的修改？", isPresented: $exit.confirming) {
                 Button("放弃修改", role: .destructive) { finishReturn() }
                 Button("继续编辑", role: .cancel) {}
             }
     }
     private func request(_ destination: Navigation) {
-        guard !saving else { return }
-        navigation = destination
-        if dirty { discard = true } else { finishReturn() }
+        if exit.request(destination, dirty: dirty, blocked: saving) { finishReturn() }
     }
     private func finishReturn() {
-        switch navigation {
+        switch exit.destination {
         case .list: close()
-        case .home: (goHome ?? close)()
+        case .page: (navigate ?? close)()
         case .reload: Task { saving = true; await load(); saving = false }
         }
     }

@@ -17,13 +17,18 @@ extension NativeRuntimeHost {
         var journalWritten = false, oldStopped = false
         do {
             try NativeBackupArchive.privateDirectory(backups)
-            do { try await store.createBackup(in: scratch, at: safety, forLocalRollback: true) }
-            catch { try? FileManager.default.removeItem(at: safety); throw ClientFailure("backup_safety_copy_failed") }
             try Task.checkCancellation()
             try restore.begin(intent)
             journalWritten = true
             if serving != nil { try await disconnect(); oldStopped = true }
-            guard await store.flushTraffic() else { throw ClientFailure("statistics_write_pending") }
+            // Snapshot only after the sampler has handed its final interval to
+            // the store. A failure here follows the same rollback as a failed swap.
+            try Task.checkCancellation()
+            do { try await store.createBackup(in: scratch, at: safety, forLocalRollback: true) }
+            catch is CancellationError { throw CancellationError() }
+            catch let error as ClientFailure where error.code == "statistics_write_pending" { throw error }
+            catch { throw ClientFailure("backup_safety_copy_failed") }
+            try Task.checkCancellation()
             try restore.buildCandidate()
             let candidateStore = NativeConfigurationStore(dataDirectory: restore.staging)
             try await candidateStore.initializeRuntimeStore()

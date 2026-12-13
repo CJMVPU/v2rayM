@@ -119,19 +119,9 @@ final class CustomOutboundChainTests: XCTestCase {
         }
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
-        let fixture = try XCTUnwrap(Bundle.module.url(forResource: "LoopbackPeer", withExtension: "swift", subdirectory: "Fixtures"))
-        let peers = Process(), input = Pipe(), output = Pipe()
-        peers.executableURL = URL(fileURLWithPath: "/usr/bin/swift")
-        peers.arguments = [fixture.path, "chain"]
-        peers.standardInput = input
-        peers.standardOutput = output
-        try peers.run()
-        defer {
-            try? input.fileHandleForWriting.close()
-            if peers.isRunning { peers.terminate() }
-            peers.waitUntilExit()
-        }
-        let ports = try JSONDecoder().decode([String: Int].self, from: output.fileHandleForReading.availableData)
+        let peers = try LoopbackPeerProcess("chain")
+        defer { peers.stop() }
+        let ports = try peers.receive([String: Int].self)
         let entry = try XCTUnwrap(ports["entry"]), exit = try XCTUnwrap(ports["exit"]), inbound = try XCTUnwrap(ports["inbound"])
         let store = NativeConfigurationStore(dataDirectory: root)
         try await store.initializeRuntimeStore()
@@ -153,10 +143,7 @@ final class CustomOutboundChainTests: XCTestCase {
         _ = try await host.startClient()
         do {
             try await host.startCore()
-            try input.fileHandleForWriting.write(contentsOf: Data("run\n".utf8))
-            let evidence = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-            peers.waitUntilExit()
-            XCTAssertEqual(peers.terminationStatus, 0, evidence)
+            let evidence = try peers.runChain()
             print("CustomOutbound loopback: " + evidence)
         } catch {
             try await host.stop()

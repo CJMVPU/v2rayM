@@ -46,8 +46,8 @@ struct SettingsEditor: View {
     @State private var selectActiveAfterPreset = false
     let pane: SettingsPane
     @EnvironmentObject var model: AppModel
-    var homeRequest = 0
-    var goHome: () -> Void = {}
+    var navigationRequest = 0
+    var navigate: () -> Void = {}
     let close: () -> Void
     @State private var loaded = false
     @State private var working = false
@@ -55,22 +55,19 @@ struct SettingsEditor: View {
     @State private var failed = false
     @State private var deleteConfirmation = false
     @State private var dirty = false
-    @State private var dismissConfirmation = false
-    @State private var returningHome = false
+    @State private var exit = EditorExit(EditorDestination.parent)
 
-    private func requestReturn(home: Bool) {
-        guard !working, !deleteConfirmation, !dismissConfirmation else { return }
-        returningHome = home
-        if dirty { dismissConfirmation = true } else { finishReturn() }
+    private func requestReturn(_ target: EditorDestination) {
+        if exit.request(target, dirty: dirty, blocked: working || deleteConfirmation) { finishReturn() }
     }
     private func finishReturn() {
-        if returningHome { goHome() } else { close() }
+        if exit.destination == .page { navigate() } else { close() }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Button { requestReturn(home: false) } label: {
+                Button { requestReturn(.parent) } label: {
                     RealityLabel(title: "返回设置", asset: .back)
                 }.disabled(working).help("返回设置总览")
                 Divider().frame(height: 20)
@@ -156,8 +153,8 @@ struct SettingsEditor: View {
             }.frame(height: 32)
         }.padding(16).frame(maxWidth: .infinity, maxHeight: .infinity).font(AppFont.body).buttonStyle(HoverButtonStyle())
             .task { await load() }
-            .onChange(of: homeRequest) { requestReturn(home: true) }
-            .alert("放弃未保存的修改？", isPresented: $dismissConfirmation) {
+            .onChange(of: navigationRequest) { requestReturn(.page) }
+            .alert("放弃未保存的修改？", isPresented: $exit.confirming) {
                 Button("继续编辑", role: .cancel) {}
                 Button("放弃修改", role: .destructive, action: finishReturn)
             }

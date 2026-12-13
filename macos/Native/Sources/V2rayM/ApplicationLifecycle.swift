@@ -23,7 +23,7 @@ extension AppModel {
         func startBackend() async throws {
             owner.api = try await owner.backend.startClient(); owner.logCursor = 0
             owner.logState.restartHistory()
-            owner.profileObservations = nil
+            owner.profileRefresh = ProfileRefresh()
         }
         func readTunState() async throws -> TunModeState {
             guard let api = owner.api else { throw ClientFailure("backend_exited") }

@@ -74,19 +74,9 @@ struct ConnectionDashboard: View {
                     .allowsHitTesting(state == .offline && !connecting)
             }.frame(width: max(0, diameter - Self.discInset * 2), height: max(0, diameter - Self.discInset * 2))
                 .modifier(DashboardActivationFlip(active: coreRunning, kind: .disc))
-                .background { DashboardTarget(page: .settings, circular: true) }
         }.frame(width: diameter, height: diameter)
-            .contentShape(Circle())
     }
     static let discInset: CGFloat = 48
-
-    /// Only the inset disc is a settings target.
-    static func containsDisc(_ point: CGPoint, diameter: CGFloat) -> Bool {
-        let radius = max(0, diameter / 2 - discInset)
-        let dx = point.x - diameter / 2
-        let dy = point.y - diameter / 2
-        return radius > 0 && dx * dx + dy * dy <= radius * radius
-    }
 
     private func ring(diameter: CGFloat, color: Color, fraction: Double) -> some View {
         DashboardRing(fraction: fraction, color: color, animate: windowVisible && !reduceMotion)

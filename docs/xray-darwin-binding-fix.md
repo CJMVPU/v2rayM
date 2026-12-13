@@ -1,4 +1,8 @@
-# Xray 26.10.21 Darwin 出口绑定修复
+# 归档 · Xray 26.10.21 Darwin 出口绑定修复
+
+> 仅供追溯 26.10.21。26.11.9 已包含上游修复，现行构建不再应用
+> `darwin-bound-interface.patch`。参见[升级验证记录](xray-26.11.9-validation.md)
+> 和[现行构建清单](../contracts/macos-build-inputs.json)。
 
 本补丁针对本机日志中的 Xray 26.10.21，源码提交
 `1b1647cd9ddf0abc34b981d4611fc03bcac1ca74`，不是较早的 Xray 版本。
@@ -8,12 +12,12 @@
 UDP 的 wildcard ListenPacket 会选择双栈 socket，因此即使目标是 IPv4，也可能失败。
 补丁只消除错误的 fallthrough，保留自动出口网卡绑定及失败传播，避免 TUN 回环。
 
-## 可复现构建与隔离检查
+## 历史构建与隔离检查
 
-运行 `scripts/build-macos-xray.sh --go /path/to/go --output /tmp/new-core-dir`。
+在当时的源码版本运行 `scripts/build-macos-xray.sh --go /path/to/go --output /tmp/new-core-dir`。
 它要求 Go 1.27.3 Darwin，校验固定源码归档 SHA-256，应用
 `patches/xray/darwin-bound-interface.patch`，运行 socket 测试并构建内核。
-当前默认构建同时包含进程查询诊断补丁，build 字段为 `1b1647c-v2raym-darwin-bind2`，主页显示 `26.10.21（修复版 M2）`。
+当时的默认构建同时包含进程查询诊断补丁，build 字段为 `1b1647c-v2raym-darwin-bind2`，主页显示 `26.10.21（修复版 M2）`。
 源代码、补丁和构建脚本应随修改后的核心分发，保留上游 LICENSE。
 
 `scripts/xray/bind_darwin_test.go` 覆盖 IPv4、IPv6/双栈 TCP/UDP 的 socket

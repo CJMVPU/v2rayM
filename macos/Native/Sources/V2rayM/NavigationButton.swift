@@ -1,21 +1,47 @@
 import AppKit
 import SwiftUI
 
+/// RealityKit renders the icon while the native button keeps a fixed hit region.
+struct RealityNavigationIcon: View {
+    let symbol: RealityNavigationSymbol
+    let selected: Bool
+    let label: String
+    let locked: Bool
+    let activate: () -> Void
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var hovered = false
+    @State private var flipToken = 0
+    var body: some View {
+        Color.clear.frame(width: 22, height: 22)
+            .background {
+                RealitySurface(style: .init(shape: .symbol(symbol),
+                    depth: 3, level: 70, highlighted: enabled && !locked && hovered, selected: selected, enabled: enabled,
+                    flipToken: flipToken, allowsFlip: !reduced && enabled))
+            }
+            .frame(width: 40, height: 24).contentShape(Rectangle())
+            .overlay {
+                NavigationButton(label: label, selected: selected, enabled: enabled && !locked) {
+                    if enabled && !reduced { flipToken += 1 }
+                    activate()
+                }
+            }
+            .onHover { inside in
+                if inside && !hovered && enabled && !locked && !reduced { flipToken += 1 }
+                hovered = inside && enabled
+            }
+    }
+}
+
+/// A stationary native hit target owns every activation, including reselection.
 struct NavigationButton: NSViewRepresentable {
     let label: String
+    var selected: Bool? = nil
     let enabled: Bool
-    var circular = false
-    let action: (UnitPoint) -> Void
+    let action: () -> Void
 
     final class Button: NSButton {
-        var circular = false
-        override func hitTest(_ point: NSPoint) -> NSView? {
-            if circular && !NSBezierPath(ovalIn: frame).contains(point) { return nil }
-            return super.hitTest(point)
-        }
-        override var isFlipped: Bool { true }
-        var activate: ((UnitPoint) -> Void)?
-        private var clickLocation: UnitPoint?
+        var activate: (() -> Void)?
         override var mouseDownCanMoveWindow: Bool { false }
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
         private var pressed = false
@@ -23,15 +49,11 @@ struct NavigationButton: NSViewRepresentable {
         override func mouseUp(with event: NSEvent) {
             defer { pressed = false }
             if pressed && isEnabled && bounds.contains(convert(event.locationInWindow, from: nil)) {
-                let point = convert(event.locationInWindow, from: nil)
-                if circular && !NSBezierPath(ovalIn: bounds).contains(point) { return }
-                clickLocation = UnitPoint(x: point.x / bounds.width, y: point.y / bounds.height)
                 sendAction(action, to: target)
-                clickLocation = nil
             }
         }
         override func draw(_ dirtyRect: NSRect) {}
-        @objc func clicked() { activate?(clickLocation ?? .center) }
+        @objc func clicked() { if isEnabled { activate?() } }
     }
     func makeNSView(context: Context) -> Button {
         let button = Button(frame: .zero)
@@ -42,11 +64,11 @@ struct NavigationButton: NSViewRepresentable {
         return button
     }
     func updateNSView(_ button: Button, context: Context) {
-        button.circular = circular
         button.activate = action
         button.identifier = NSUserInterfaceItemIdentifier(label)
-        button.toolTip = label == Page.home.rawValue ? label : nil
+        button.toolTip = label
         button.setAccessibilityLabel(label)
+        button.setAccessibilityValue(selected.map { $0 ? "已选中" : "未选中" })
         button.isEnabled = enabled
     }
 }
