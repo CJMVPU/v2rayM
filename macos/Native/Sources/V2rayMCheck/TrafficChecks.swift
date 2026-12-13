@@ -89,12 +89,21 @@ extension NativeCheck {
     private static func checkCountersAndShutdown(_ backend: NativeRuntimeHost, proxyPort: Int, fixturePort: Int,
                                                  firstCoreLog: LogEntry?) async throws {
         var hasTrafficSample = false
+        var trend = TrafficTrend()
         var trafficDiagnostic = ""
         for _ in 0..<40 {
             let sampled: RuntimeStatus = try await backend.runtimeStatus()
+            let now = Date()
+            trend.record(sampled, now: now)
             trafficDiagnostic = "enabled=\(String(describing: sampled.trafficEnabled)), running=\(sampled.coreRunning), "
-                + "sample=\(String(describing: sampled.traffic)), parsedAt=\(String(describing: DashboardStatus.date(sampled.traffic?.sampledAt))), now=\(Date())"
-            if sampled.trafficEnabled == true, let rates = sampled.traffic?.rates(at: Date()), rates.allSatisfy({ $0 >= 0 }) {
+                + "startedAt=\(String(describing: sampled.coreStartedAt)), parsedStart=\(String(describing: DashboardStatus.date(sampled.coreStartedAt))), "
+                + "sample=\(String(describing: sampled.traffic)), parsedAt=\(String(describing: DashboardStatus.date(sampled.traffic?.sampledAt))), "
+                + "trendCount=\(trend.samples.count), now=\(now)"
+            if sampled.trafficEnabled == true,
+               DashboardStatus.date(sampled.coreStartedAt) != nil,
+               DashboardStatus.duration(since: sampled.coreStartedAt, now: now) != "—",
+               let rates = sampled.traffic?.rates(at: now), rates.allSatisfy({ $0 >= 0 }),
+               !trend.plotSamples(at: now).isEmpty {
                 hasTrafficSample = true; break
             }
             try await Task.sleep(for: .milliseconds(200))

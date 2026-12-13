@@ -59,6 +59,37 @@ import SwiftUI
         XCTAssertTrue(view.clock.isRunning)
     }
 
+    func testTrendResumesScrollingAfterRepresentableReattachesToWindow() {
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 550, height: 100),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let container = NSView(frame: window.contentView!.bounds)
+        window.contentView = container
+        let view = TrendLayerView(frame: container.bounds)
+        container.addSubview(view)
+        view.layout()
+        let configuration = frameConfiguration()
+        view.configure(configuration, at: configuration.now)
+        XCTAssertTrue(view.clock.isRunning)
+        let initialOffset = view.current.root.position.x
+
+        view.removeFromSuperview()
+        XCTAssertTrue(view.frozen)
+        XCTAssertFalse(view.clock.isRunning)
+        container.addSubview(view)
+        XCTAssertFalse(view.frozen)
+        XCTAssertFalse(view.clock.isRunning, "A stale snapshot must wait for a fresh dashboard publication")
+        let refreshedAt = configuration.now.addingTimeInterval(1)
+        view.configure(frameConfiguration(at: refreshedAt), at: refreshedAt)
+        XCTAssertTrue(view.clock.isRunning, "A fresh publication after reattachment must restart the plot clock")
+
+        view.clock.onFrame?(configuration.now.addingTimeInterval(2))
+        XCTAssertLessThan(view.current.root.position.x, initialOffset,
+                          "The recent edge should move left as display time advances")
+        view.freeze()
+        window.close()
+    }
+
     private func assertSameDrawing(_ lhs: [RealityPlotStroke], _ rhs: [RealityPlotStroke],
                                    file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertFalse(lhs.isEmpty, file: file, line: line)

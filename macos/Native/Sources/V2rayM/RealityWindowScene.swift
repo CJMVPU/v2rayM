@@ -256,7 +256,13 @@ import RealityKit
             } else { entity.model?.materials = [material(style)] }
         }
         if case .ring(let fraction) = style.shape, let mesh = entity.model?.mesh {
-            if style.animatesRing, !geometryChanged, stage?.suspended == false,
+            if style.animatesRing, previous == nil, stage?.suspended == false, fraction > 0 {
+                // A dashboard can become visible with traffic already sampled.
+                // Animate that first nonzero reading from an empty ring too.
+                rings[id] = RingMotion(mesh: mesh, from: 0, to: fraction)
+                RealityRingMesh.reveal(0, on: mesh)
+                startMotionClock()
+            } else if style.animatesRing, !geometryChanged, stage?.suspended == false,
                case .ring(let oldFraction) = previous?.style.shape, oldFraction != fraction {
                 rings[id] = RingMotion(mesh: mesh, from: rings[id]?.fraction ?? oldFraction, to: fraction)
                 startMotionClock()

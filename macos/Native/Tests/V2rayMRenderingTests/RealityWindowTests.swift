@@ -28,6 +28,32 @@ private struct RealityInteractionView: View {
 }
 
 @MainActor final class RealityWindowTests: XCTestCase {
+    func testFirstTrafficRingAnimatesFromEmptyToCurrentFraction() throws {
+        let scene = RealityWindowScene()
+        let stage = RealityStageView(owner: scene)
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 300, height: 300),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = stage
+        defer { stage.stop(); window.close() }
+        scene.resize(stage.bounds.size)
+        let id = UUID()
+        let frame = CGRect(x: 50, y: 50, width: 200, height: 200)
+        scene.update(id, frame: frame, visible: frame,
+                     style: .init(shape: .ring(0.72), animatesRing: true))
+        let entity = try XCTUnwrap(scene.root.findEntity(named: "surface-" + id.uuidString) as? ModelEntity)
+        let mesh = try XCTUnwrap(entity.model?.mesh)
+        XCTAssertEqual(scene.rings[id]?.fraction, 0)
+        XCTAssertEqual(mesh.lowLevelMesh?.parts.first?.indexCount, 0)
+        scene.advanceMotion(by: 0.6)
+        XCTAssertEqual(scene.rings[id]?.fraction ?? 0, 0.36, accuracy: 0.01)
+        XCTAssertGreaterThan(mesh.lowLevelMesh?.parts.first?.indexCount ?? 0, 0)
+        scene.advanceMotion(by: 0.6)
+        XCTAssertNil(scene.rings[id])
+        XCTAssertEqual(mesh.lowLevelMesh?.parts.first?.indexCount,
+                       Int((0.72 * Double(RealityRingMesh.segments)).rounded()) * 8 * 6)
+    }
+
     func testLateAttachedNestedScrollAncestorsMoveSurfacesTogether() throws {
         let stage = RealityStageView(owner: RealityWindowScene())
         // Both clips are attached after the anchor enters its immediate parent,

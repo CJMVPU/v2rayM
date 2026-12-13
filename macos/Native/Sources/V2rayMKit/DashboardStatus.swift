@@ -47,6 +47,9 @@ public enum DashboardStatus: Equatable, Sendable {
         }
     }
     public var active: Bool { self == .tun || self == .system }
+    public static func timestamp(_ date: Date) -> String {
+        Date.ISO8601FormatStyle(includingFractionalSeconds: true, timeZone: .gmt).format(date)
+    }
     public static func date(_ value: String?) -> Date? {
         guard let value else { return nil }
         return (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(value))

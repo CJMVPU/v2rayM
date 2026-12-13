@@ -194,7 +194,7 @@ extension NativeRuntimeHost {
             transportHealth = TransportHealth()
             let supportsRenewal = !custom && node["network"].text == "xhttp"
             serving = RuntimeSession(id: id, name: node["remarks"].text, endpoints: endpoints, pid: pid,
-                tun: tun, started: Date().ISO8601Format(.iso8601(timeZone: .gmt, includingFractionalSeconds: true)), sessionID: sessionID,
+                tun: tun, started: DashboardStatus.timestamp(Date()), sessionID: sessionID,
                 logStartCursor: logStartCursor,
                 supportsRenewal: supportsRenewal, healthEndpoint: supportsRenewal ? HealthEndpoint.validated(settings["SpeedTestItem"]["SpeedPingTestUrl"].text) : nil)
             let gui = settings["GuiItem"]

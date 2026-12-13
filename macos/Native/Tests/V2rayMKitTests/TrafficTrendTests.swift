@@ -227,4 +227,23 @@ final class TrafficTrendTests: XCTestCase {
         XCTAssertNil(TrafficTrendRetirement(previous: trend, resumedAt: Date(timeIntervalSince1970: 1010)))
     }
 
+    func testSessionTimestampRoundTripsForDurationTrendAndPeaks() throws {
+        let started = Date(timeIntervalSince1970: 1000.25)
+        let sampled = Date(timeIntervalSince1970: 1005.25)
+        let startedStamp = DashboardStatus.timestamp(started)
+        XCTAssertTrue(startedStamp.hasSuffix("Z"), "Session start timestamp must include UTC timezone suffix: \(startedStamp)")
+        let parsedStart = try XCTUnwrap(DashboardStatus.date(startedStamp))
+        XCTAssertEqual(parsedStart.timeIntervalSince1970, started.timeIntervalSince1970, accuracy: 0.001)
+        XCTAssertEqual(DashboardStatus.duration(since: startedStamp, now: sampled), "00:00:05")
+
+        var status = try state(at: sampled.timeIntervalSince1970, upload: 600, download: 1200,
+                               directUpload: 300, directDownload: 900)
+        status.coreStartedAt = startedStamp
+        var trend = TrafficTrend()
+        trend.record(status, now: sampled)
+        XCTAssertEqual(trend.samples.count, 1)
+        XCTAssertEqual(trend.plotSamples(at: sampled).count, 1)
+        XCTAssertEqual(trend.peaks(at: sampled), [10, 20, 5, 15])
+    }
+
 }

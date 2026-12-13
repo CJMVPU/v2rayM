@@ -35,6 +35,11 @@ import V2rayMKit
             })
         }
         updateContentsScale()
+        // SwiftUI can temporarily detach a representable while rebuilding the
+        // dashboard. `freeze()` is called when it leaves its window; reattach
+        // must release that lifecycle block or this layer will never render
+        // again (including its display-link driven plot motion).
+        if frozen { thaw() }
     }
     override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); updateContentsScale() }
     private func updateContentsScale() {
