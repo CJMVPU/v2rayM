@@ -96,7 +96,7 @@ final class ConnectionDashboardRenderingTests: XCTestCase {
                             ("[2606:4700:1234:5678:abcd:ef01:2345:6789]", "proxy"),
                             ("35.190.80.1", "block"), ("112.19.242.77", "direct"), ("1.1.1.1", "direct"), ("192.0.2.7", "proxy")]
         let connections = try destinations.map { host, route in
-            try XCTUnwrap(GlobeConnection.parse(LogEntry(timestamp: "2026-10-24T12:00:00Z", source: "core",
+            try XCTUnwrap(RecentConnection.parse(LogEntry(timestamp: "2026-10-24T12:00:00Z", source: "core",
                 message: "from tcp:127.0.0.1:1234 accepted tcp:\(host):443 [socks >> \(route)]", sequence: 1)))
         }
         for dark in [true] {
@@ -182,7 +182,7 @@ final class ConnectionDashboardRenderingTests: XCTestCase {
             LogEntry(timestamp: formatter.string(from: now), source: "core",
                 message: "from tcp:127.0.0.1:1234 accepted tcp:192.0.2.\(index):443 [socks >> \(index > 4 ? "direct" : "proxy")]", sequence: Int64(index))
         }
-        model.dashboard.update(state: try XCTUnwrap(model.status), node: nil, recent: GlobeConnection.recent(entries, previous: [], since: .distantPast))
+        model.dashboard.update(state: try XCTUnwrap(model.status), node: nil, recent: RecentConnection.recent(entries, previous: [], since: .distantPast))
         for dark in [true, false] {
             let home = NSHostingView(rootView: HomeDashboard().environmentObject(model).environment(\.dashboardVisibilityOverride, true)
                 .font(AppFont.body).frame(width: 860, height: 568)

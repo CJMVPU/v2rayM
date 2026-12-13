@@ -15,14 +15,14 @@ public struct ProxyEndpoints: Codable, Equatable, Sendable {
     public var preferredPort: Int? { http?.port ?? socks?.port }
 }
 
-public struct ProxyConnection {
+public struct ProxyConnection: Sendable {
     public var running: Bool
     public var endpoints: ProxyEndpoints?
     public init(running: Bool, endpoints: ProxyEndpoints?) { self.running = running; self.endpoints = endpoints }
     public init(running: Bool, port: Int?) { self.init(running: running, endpoints: port.map(ProxyEndpoints.init(loopbackPort:))) }
 }
 
-public struct TunModeState {
+public struct TunModeState: Sendable {
     public let helperAvailable: Bool
     public let enabled: Bool
     public let runtimeState: String

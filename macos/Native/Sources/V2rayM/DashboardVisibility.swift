@@ -44,6 +44,7 @@ struct DashboardVisibilityObserver: NSViewRepresentable {
         private var observations: [(NotificationCenter, NSObjectProtocol)] = []
         private var distributed: [NSObjectProtocol] = []
         private var lastValue: DashboardVisibilityState?
+        private var minimizeRequestedAt: TimeInterval?
         private var resigning = false
         private var hiding = false
         private let querySession: () -> (locked: Bool, onConsole: Bool)?
@@ -72,9 +73,28 @@ struct DashboardVisibilityObserver: NSViewRepresentable {
             state.preparingToMinimize = WindowMinimizeCoordinator.shared.isPreparing(window)
             for name in [Notification.Name.windowMinimizePreparationBegan, .windowMinimizePreparationEnded] {
                 observe(.default, name, object: window) { [weak self] note in
-                    self?.state.preparingToMinimize = note.name == .windowMinimizePreparationBegan
+                    self?.state.preparingToMinimize = note == .windowMinimizePreparationBegan
                     self?.refresh(synchronous: true)
                 }
+            }
+            // Stage Manager can move the key window to its strip without
+            // miniaturization or application deactivation notifications.
+            // Only latch a key loss caused by our explicit minimize request.
+            observe(.default, .windowMinimizeSubmitted, object: window) { [weak self] _ in
+                self?.minimizeRequestedAt = ProcessInfo.processInfo.systemUptime
+            }
+            observe(.default, NSWindow.didResignKeyNotification, object: window) { [weak self] _ in
+                guard let self, let requested = self.minimizeRequestedAt else { return }
+                self.minimizeRequestedAt = nil
+                guard self.state.preparingToMinimize || ProcessInfo.processInfo.systemUptime - requested < 0.25 else { return }
+                self.state.minimizing = true
+                self.refresh(synchronous: true)
+            }
+            observe(.default, NSWindow.didBecomeKeyNotification, object: window) { [weak self] _ in
+                self?.minimizeRequestedAt = nil
+                guard let self, self.state.minimizing else { return }
+                self.state.minimizing = false
+                self.refresh(synchronous: true)
             }
             for name in [NSWindow.willMiniaturizeNotification, NSWindow.didMiniaturizeNotification,
                          NSWindow.didDeminiaturizeNotification, NSWindow.didMoveNotification,
@@ -82,12 +102,13 @@ struct DashboardVisibilityObserver: NSViewRepresentable {
                          NSWindow.didChangeOcclusionStateNotification, NSWindow.willCloseNotification] {
                 observe(.default, name, object: window) { [weak self] note in
                     guard let self else { return }
-                    if note.name == NSWindow.willMiniaturizeNotification { self.state.minimizing = true }
-                    if note.name == NSWindow.didMiniaturizeNotification || note.name == NSWindow.didDeminiaturizeNotification {
+                    if note == NSWindow.willMiniaturizeNotification { self.state.minimizing = true }
+                    if note == NSWindow.didMiniaturizeNotification || note == NSWindow.didDeminiaturizeNotification {
+                        self.minimizeRequestedAt = nil
                         self.state.minimizing = false
                     }
                     self.state.surfaceRevision += 1
-                    self.refresh(closing: note.name == NSWindow.willCloseNotification, synchronous: true)
+                    self.refresh(closing: note == NSWindow.willCloseNotification, synchronous: true)
                 }
             }
             for name in [NSApplication.willHideNotification, NSApplication.didHideNotification, NSApplication.didUnhideNotification,
@@ -95,11 +116,11 @@ struct DashboardVisibilityObserver: NSViewRepresentable {
                          NSApplication.didResignActiveNotification] {
                 observe(.default, name) { [weak self] note in
                     guard let self else { return }
-                    if note.name == NSApplication.willResignActiveNotification { self.resigning = true }
-                    if note.name == NSApplication.didBecomeActiveNotification { self.resigning = false }
-                    if note.name == NSApplication.willHideNotification { self.hiding = true }
-                    if note.name == NSApplication.didUnhideNotification { self.hiding = false }
-                    self.refresh(reconcileSession: note.name == NSApplication.didBecomeActiveNotification, synchronous: true)
+                    if note == NSApplication.willResignActiveNotification { self.resigning = true }
+                    if note == NSApplication.didBecomeActiveNotification { self.resigning = false }
+                    if note == NSApplication.willHideNotification { self.hiding = true }
+                    if note == NSApplication.didUnhideNotification { self.hiding = false }
+                    self.refresh(reconcileSession: note == NSApplication.didBecomeActiveNotification, synchronous: true)
                 }
             }
             let workspace = NSWorkspace.shared.notificationCenter
@@ -115,14 +136,16 @@ struct DashboardVisibilityObserver: NSViewRepresentable {
             // occlusion notification arrives later. Initial state is queried too.
             for (name, locked) in [("com.apple.screenIsLocked", true), ("com.apple.screenIsUnlocked", false)] {
                 distributed.append(DistributedNotificationCenter.default().addObserver(forName: Notification.Name(name), object: nil, queue: .main) { [weak self] _ in
-                    self?.state.locked = locked; self?.refresh(reconcileSession: false)
+                    MainActor.assumeIsolated { self?.state.locked = locked; self?.refresh(reconcileSession: false) }
                 })
             }
             refresh(reconcileSession: true)
         }
         private func observe(_ center: NotificationCenter, _ name: Notification.Name, object: Any? = nil,
-                             action: @escaping (Notification) -> Void) {
-            observations.append((center, center.addObserver(forName: name, object: object, queue: .main, using: action)))
+                             action: @escaping @MainActor @Sendable (Notification.Name) -> Void) {
+            observations.append((center, center.addObserver(forName: name, object: object, queue: .main) { _ in
+                MainActor.assumeIsolated { action(name) }
+            }))
         }
         private func refresh(closing: Bool = false, reconcileSession: Bool = false, synchronous: Bool = false) {
             state.windowVisible = !closing && window?.isVisible == true
@@ -159,9 +182,10 @@ struct DashboardVisibilityObserver: NSViewRepresentable {
             observations.forEach { $0.0.removeObserver($0.1) }; observations.removeAll()
             distributed.forEach { DistributedNotificationCenter.default().removeObserver($0) }; distributed.removeAll()
             lastValue = nil; resigning = false; hiding = false
+            minimizeRequestedAt = nil
             state.minimizing = false; state.preparingToMinimize = false
         }
-        deinit { stop() }
+        isolated deinit { stop() }
     }
 }
 

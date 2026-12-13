@@ -38,6 +38,25 @@ import AppKit
         NotificationCenter.default.post(name: NSWindow.didDeminiaturizeNotification, object: window)
         XCTAssertEqual(state?.minimizing, false)
     }
+    func testMinimizeLosesKeyWithoutDockEventAndResumesOnReturn() {
+        let window = window()
+        var state: DashboardVisibilityState?
+        let watcher = DashboardVisibilityObserver.Watcher { state = $0 }
+        window.contentView = watcher
+        defer { watcher.stop(); window.close() }
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
+        let coordinator = WindowMinimizeCoordinator { _ in
+            XCTAssertEqual(state?.minimizing, false)
+        }
+        coordinator.request(window)
+        XCTAssertEqual(state?.preparingToMinimize, false)
+        // Stage Manager posts this on the next event turn, after request returns.
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
+        XCTAssertEqual(state?.minimizing, true)
+        XCTAssertEqual(state?.permitsRendering, false)
+        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
+        XCTAssertEqual(state?.minimizing, false)
+    }
     func testReentrantRequestIsIgnoredAndNoOpReleasesLatch() {
         let window = window()
         var calls = 0

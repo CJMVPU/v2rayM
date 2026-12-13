@@ -97,7 +97,7 @@ struct WindowControlButtons: NSViewRepresentable {
                 hovered = false; hoverLevel = 0
             }
         }
-        deinit { hoverTimer?.invalidate() }
+        isolated deinit { hoverTimer?.invalidate() }
         func settleHover() {
             hoverTimer?.invalidate(); hoverTimer = nil
             hovered = false; hoverLevel = 0; needsDisplay = true
@@ -121,14 +121,14 @@ struct WindowControlButtons: NSViewRepresentable {
             guard transitionFrom != transitionTo else { return }
             transitionStart = ProcessInfo.processInfo.systemUptime
             transitionDuration = hovered ? 0.24 : 0.18
-            let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] timer in
+            let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated {
-                    guard let self else { timer.invalidate(); return }
+                    guard let self else { return }
                     let t = min(1, max(0, (ProcessInfo.processInfo.systemUptime - self.transitionStart) / self.transitionDuration))
                     let eased = CGFloat(t * t * (3 - 2 * t))
                     self.hoverLevel = self.transitionFrom + (self.transitionTo - self.transitionFrom) * eased
                     self.needsDisplay = true
-                    if t >= 1 { timer.invalidate(); self.hoverTimer = nil }
+                    if t >= 1 { self.hoverTimer?.invalidate(); self.hoverTimer = nil }
                 }
             }
             hoverTimer = timer

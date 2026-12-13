@@ -22,7 +22,7 @@ final class NativeHelperChannel: @unchecked Sendable {
     deinit { connection.invalidate() }
     func invalidate() { connection.invalidate() }
 
-    private final class Reply<T>: @unchecked Sendable {
+    private final class Reply<T: Sendable>: @unchecked Sendable {
         private let lock = NSLock()
         private var continuation: CheckedContinuation<T, Error>?
         private var timeout: DispatchWorkItem?

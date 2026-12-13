@@ -150,6 +150,68 @@ final class StartupLeaseTests: XCTestCase {
         try await host.stop()
     }
 
+    func testEndpointChangesAndStatusCacheWithoutRestarting() async throws {
+        guard let app = ProcessInfo.processInfo.environment["V2RAYM_TEST_SIGNED_APP"] else {
+            throw XCTSkip("Requires a signed product")
+        }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let host = NativeRuntimeHost(bundle: URL(fileURLWithPath: app), dataDirectory: root,
+                                     mayContactHelper: false, automaticMaintenance: false)
+        let api = try await host.startClient()
+        do {
+            var inbound = try await api.settingsSection(.inbound)
+            inbound["localPort"] = .number(Double(try Self.freePort()))
+            try await api.saveSettings(.inbound, inbound)
+            var speed = try await api.settingsSection(.speedTest)
+            speed["speedPingTestUrl"] = .string("https://127.0.0.1:51010/a")
+            try await api.saveSettings(.speedTest, speed)
+            let link = "vless://aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee@127.0.0.1:51009?encryption=none&type=xhttp&security=tls&mode=stream-one#Review"
+            _ = try await api.importProfiles(link, group: nil, isSubscription: false)
+            let profiles = try await api.profileMetadata()
+            let id = try XCTUnwrap(profiles.first?.id)
+            try await api.selectProfile(id, connect: true)
+            let before = try await api.runtimeStatus()
+            let session = try XCTUnwrap(before.coreSessionID)
+            let wake = await host.maintainTransport(session: session, wake: true)
+            XCTAssertEqual(wake, .renewed)
+            let stale = await host.maintainTransport(session: UUID(), wake: true)
+            XCTAssertEqual(stale, .staleSession)
+            speed["speedPingTestUrl"] = .string("https://127.0.0.1:51011/b")
+            try await api.saveSettings(.apply, .object(["speedTest": speed]))
+            let updated = await host.healthEndpoint
+            XCTAssertEqual(updated, "https://127.0.0.1:51011/b")
+            _ = try await api.runtimeStatus()
+            let store = await host.store
+            let baseline = await store.statusCache
+            let start = ContinuousClock.now
+            for _ in 0..<100 {
+                _ = try await api.runtimeStatus()
+                _ = try await api.tunStatus(.normal)
+            }
+            let end = await store.statusCache
+            print("STATUS_BENCHMARK pairs=100 time=\(start.duration(to: .now)) decodes=\(end.decodes - baseline.decodes) queries=\(end.queries - baseline.queries)")
+            XCTAssertEqual(end.decodes, baseline.decodes)
+            XCTAssertEqual(end.queries, baseline.queries)
+            speed["speedPingTestUrl"] = .string("http://127.0.0.1:51012/")
+            try await api.saveSettings(.speedTest, speed)
+            let disabled = await host.healthEndpoint
+            XCTAssertNil(disabled)
+            let other = NativeConfigurationStore(dataDirectory: root)
+            var settings = try await other.readSettings()
+            settings["SpeedTestItem"]["SpeedPingTestUrl"] = .string("https://127.0.0.1:51013/c")
+            try await other.writeSettings(settings)
+            let db = try RuntimeDatabase(url: root.appendingPathComponent("guiConfigs/guiNDB.db"), writable: true)
+            _ = try db.query("UPDATE ProfileItem SET Remarks = 'External' WHERE IndexId = ?", [.text(id)])
+            let after = try await api.runtimeStatus()
+            let external = await host.healthEndpoint
+            XCTAssertEqual(after.currentProfileName, "External")
+            XCTAssertEqual(external, "https://127.0.0.1:51013/c")
+            XCTAssertEqual(after.coreSessionID, session)
+        } catch { try await host.stop(); throw error }
+        try await host.stop()
+    }
+
     private static func freePort(requested: UInt16 = 0) throws -> UInt16 {
         let fd = socket(AF_INET, SOCK_STREAM, 0)
         guard fd >= 0 else { throw POSIXError(.ENFILE) }

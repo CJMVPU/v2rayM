@@ -54,7 +54,7 @@ struct RoutingSettingsDraft {
 
     // Commit selection and rules together. A failed read must leave the previous
     // editable document intact, never associate its rules with another profile.
-    func selecting(_ selected: SettingsValue, loadRules: (String) async throws -> [SettingsValue]) async throws -> Self {
+    @MainActor func selecting(_ selected: SettingsValue, loadRules: (String) async throws -> [SettingsValue]) async throws -> Self {
         let id = selected["id"].text
         let loadedRules = try await loadRules(id)
         var next = self
@@ -62,7 +62,7 @@ struct RoutingSettingsDraft {
         return next
     }
 
-    func refreshing(routes: [SettingsValue], preferActive: Bool, loadRules: (String) async throws -> [SettingsValue]) async throws -> Self {
+    @MainActor func refreshing(routes: [SettingsValue], preferActive: Bool, loadRules: (String) async throws -> [SettingsValue]) async throws -> Self {
         var next = self
         next.routes = routes
         let previous = preferActive ? nil : routes.first { $0["id"].text == routeID }

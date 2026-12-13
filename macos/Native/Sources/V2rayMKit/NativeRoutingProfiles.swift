@@ -83,7 +83,7 @@ extension NativeConfigurationStore {
         let inputRules = try Self.rules(source, assignIDs: true)
         let db = try RuntimeDatabase(url: databaseURL, writable: true)
         let key = id ?? UUID().uuidString
-        try db.transaction {
+        try db.transaction { db in
             let rules = try inputRules.map(RoutingTargets.binder(in: db, requireValid: true))
             if let id { _ = try routeRow(id, in: db) }
             else {
@@ -101,7 +101,7 @@ extension NativeConfigurationStore {
 
     func selectRoute(_ id: String, delete: Bool) throws {
         let db = try RuntimeDatabase(url: databaseURL, writable: true)
-        try db.transaction {
+        try db.transaction { db in
             let row = try routeRow(id, in: db)
             if delete {
                 _ = try db.query("DELETE FROM RoutingItem WHERE Id=?", [.text(id)])
@@ -116,7 +116,7 @@ extension NativeConfigurationStore {
 
     func editRules(_ routeID: String, edit: RoutingRuleEdit) throws {
         let db = try RuntimeDatabase(url: databaseURL, writable: true)
-        try db.transaction {
+        try db.transaction { db in
             let row = try routeRow(routeID, in: db)
             var items = try storedRules(row)
             switch edit {

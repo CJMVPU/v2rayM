@@ -12,7 +12,7 @@ public enum HelperIdentity {
     func request(_ data: Data, withReply reply: @escaping (Data) -> Void)
 }
 
-public struct HelperRequest: Codable {
+public struct HelperRequest: Codable, Sendable {
     public var action: String
     public var core: String?
     public var config: Data?
@@ -37,7 +37,7 @@ public struct DecodedHelperRequest {
     }
 }
 
-public struct HelperResponse: Codable {
+public struct HelperResponse: Codable, Sendable {
     public var success: Bool
     public var code: String
     public var state: String

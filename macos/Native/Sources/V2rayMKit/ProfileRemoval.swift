@@ -31,7 +31,7 @@ extension NativeConfigurationStore {
     func commitProfileRemoval(_ ids: [String], subscription: String?) throws {
         let db = try RuntimeDatabase(url: databaseURL, writable: true)
         let settings = try readSettings()
-        try db.transaction {
+        try db.transaction { db in
             // Commit the new selection alongside deletion, then mirror it into the legacy JSON.
             // If the app exits between the two writes, the next startup completes the same edit.
             _ = try db.query("CREATE TABLE IF NOT EXISTS NativePendingSelection (Key TEXT PRIMARY KEY, Value TEXT NOT NULL)")

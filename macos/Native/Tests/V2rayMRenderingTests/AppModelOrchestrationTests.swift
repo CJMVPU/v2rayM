@@ -9,9 +9,12 @@ import AppKit
 private actor RuntimeFixtureAPI: NativeAPI, TransportMaintenance {
     private var maintenanceID: UUID?
     private(set) var wakeDrains = 0
+    private var testing = false
+    func setSpeedTesting(_ value: Bool) { testing = value }
     func enableDrain() { maintenanceID = UUID() }
     func maintainTransport(session: UUID, wake: Bool) async -> TransportMaintenanceResult {
-        guard maintenanceID == session else { return .unavailable }
+        guard maintenanceID == session else { return .staleSession }
+        if testing { return .busy }
         if wake { wakeDrains += 1 }
         return .healthy
     }
@@ -264,8 +267,8 @@ private final class RuntimeFixtureClock: NativeClock, @unchecked Sendable {
     var sleep: ((Bool) -> Void)?
     var change: ((Bool) -> Void)?
     var resume: (() -> Void)?
-    func observe(sleep: @escaping @MainActor (Bool) -> Void, change: @escaping @MainActor (Bool) -> Void,
-                 resume: @escaping @MainActor () -> Void) {
+    func observe(sleep: @escaping @MainActor @Sendable (Bool) -> Void, change: @escaping @MainActor @Sendable (Bool) -> Void,
+                 resume: @escaping @MainActor @Sendable () -> Void) {
         self.sleep = sleep; self.change = change; self.resume = resume
     }
 }
@@ -274,12 +277,12 @@ private actor HeldConnectionBatch: RecentConnectionParsing {
     private var continuation: CheckedContinuation<Void, Never>?
     private var first = true
     var held: Bool { continuation != nil }
-    func recent(_ entries: [LogEntry], since start: Date) async -> [GlobeConnection] {
+    func recent(_ entries: [LogEntry], since start: Date) async -> [RecentConnection] {
         if first {
             first = false
             await withCheckedContinuation { continuation = $0 }
         }
-        return GlobeConnection.recent(entries, previous: [], since: start)
+        return RecentConnection.recent(entries, previous: [], since: start)
     }
     func release() { continuation?.resume(); continuation = nil }
 }
@@ -678,6 +681,30 @@ private actor HeldConnectionBatch: RecentConnectionParsing {
         XCTAssertFalse(model.status?.coreRunning ?? true)
         _ = await model.shutdown()
     }
+    func testWakeDuringSpeedTestDefersWithoutRestart() async {
+        let (model, api, _, _, clock, network) = await fixture()
+        await api.enableDrain()
+        model.toggleProxy(true)
+        await settle(model)
+        await api.setSpeedTesting(true)
+        network.change?(true)
+        network.sleep?(true)
+        network.sleep?(false)
+        clock.advance(4)
+        await model.pollOnce()
+        XCTAssertTrue(model.networkRecovery.active)
+        let first = await api.restarts
+        XCTAssertEqual(first, 0)
+        await api.setSpeedTesting(false)
+        clock.advance(4)
+        await model.pollOnce()
+        let final = await api.restarts, drains = await api.wakeDrains
+        XCTAssertEqual(final, 0)
+        XCTAssertEqual(drains, 1)
+        XCTAssertFalse(model.networkRecovery.active)
+        _ = await model.shutdown()
+    }
+
     func testSamePathWakeDrainsWithoutRestartButPathChangeStillRebinds() async {
         let (model, api, _, _, clock, network) = await fixture()
         await api.enableDrain()

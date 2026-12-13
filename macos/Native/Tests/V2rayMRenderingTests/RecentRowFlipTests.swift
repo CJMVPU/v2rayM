@@ -6,7 +6,7 @@ import RealityKit
 
 @MainActor final class RecentRowFlipTests: XCTestCase {
     private func face(_ group: Int, _ index: Int = 1) throws -> RecentRowFace {
-        RecentRowFace(try XCTUnwrap(GlobeConnection.parse(LogEntry(timestamp: "2026-11-17T00:00:00Z", source: "core",
+        RecentRowFace(try XCTUnwrap(RecentConnection.parse(LogEntry(timestamp: "2026-11-17T00:00:00Z", source: "core",
             message: "from tcp:127.0.0.1:1234 accepted tcp:192.0.\(group).\(index):443 [socks >> proxy]", sequence: 1))))
     }
     private func fixture(count: Int = 7, scale: Double = 0.06) throws -> (NSWindow, RecentRowFlipScheduler, [CachedRecentRowView]) {

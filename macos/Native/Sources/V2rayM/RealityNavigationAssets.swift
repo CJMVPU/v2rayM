@@ -109,7 +109,7 @@ enum RealityNavigationSymbol: String, CaseIterable {
             bytesPerRow: size*4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
             bitmapInfo: .init(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue), provider: provider,
             decode: nil, shouldInterpolate: true, intent: .defaultIntent)!
-        let texture = try TextureResource.generate(from: bitmap, options: .init(semantic: .color))
+        let texture = try TextureResource(image: bitmap, options: .init(semantic: .color))
         var material = SimpleMaterial(color: .white, roughness: 1, isMetallic: false)
         material.color = .init(tint: .white, texture: .init(texture))
         return material

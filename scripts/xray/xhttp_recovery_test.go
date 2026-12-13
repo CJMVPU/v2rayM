@@ -207,3 +207,40 @@ func TestV2rayMXmuxAgeAndCountDrainActiveRequests(t *testing.T) {
 		}
 	}
 }
+
+// Age the leases deterministically while a long stream stays open across
+// 48 hours of ten-minute rotations. No wall-clock sleeps or remote endpoints.
+func TestV2rayMXmuxTwoDayLeaseChurn(t *testing.T) {
+	m := NewXmuxManager(XmuxConfig{MaxConnections: &RangeConfig{From: 1, To: 1}}, func() XmuxConn { return &DefaultDialerClient{client: &http.Client{}} })
+	ctx := context.Background()
+	old := m.GetXmuxClient(ctx)
+	old.AddRunning()
+	current := old
+	for generation := 0; generation < 48*6; generation++ {
+		current.LeftRequests.Store(600)
+		current.UnreusableAt = time.Now().Add(10 * time.Minute)
+		for i := 0; i < 300; i++ {
+			lease := m.GetXmuxClient(ctx)
+			if lease != current {
+				t.Fatal("premature rotation", generation, i)
+			}
+			lease.AddRunning()
+			lease.LeftRequests.Add(-1)
+			lease.DoneRunning()
+		}
+		if generation%2 == 0 {
+			current.UnreusableAt = time.Now().Add(-time.Second)
+		} else {
+			current.LeftRequests.Store(0)
+		}
+		next := m.GetXmuxClient(ctx)
+		if next == current || old.XmuxConn.IsClosed() || (generation > 0 && !current.XmuxConn.IsClosed()) {
+			t.Fatal("retention mismatch", generation)
+		}
+		current = next
+	}
+	old.DoneRunning()
+	if !old.XmuxConn.IsClosed() {
+		t.Fatal("drained connection remained open")
+	}
+}

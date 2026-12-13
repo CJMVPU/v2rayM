@@ -5,19 +5,22 @@ import TunShared
 /// Go installs process-wide runtime handlers. The successfully loaded image must stay
 /// mapped after a proxy session closes; individual sessions can be stopped and restarted.
 public actor EmbeddedXray {
-    private typealias Version = @convention(c) () -> UnsafeMutablePointer<CChar>?
-    private typealias ValidateGeo = @convention(c) (UnsafePointer<UInt8>?, Int, Int32) -> UnsafeMutablePointer<CChar>?
-    private typealias Start = @convention(c) (UnsafePointer<CChar>, UnsafePointer<CChar>?, UnsafePointer<CChar>, Int32, Int32) -> UnsafeMutablePointer<CChar>?
-    private typealias Stop = @convention(c) () -> UnsafeMutablePointer<CChar>?
-    private typealias OpenProbe = @convention(c) (UnsafePointer<CChar>, UnsafePointer<CChar>, UnsafePointer<CChar>) -> UnsafeMutablePointer<CChar>?
-    private typealias MeasureProbe = @convention(c) (UnsafePointer<CChar>, UnsafePointer<CChar>) -> UnsafeMutablePointer<CChar>?
-    private typealias CloseProbe = @convention(c) (UnsafePointer<CChar>) -> UnsafeMutablePointer<CChar>?
-    private typealias Release = @convention(c) (UnsafeMutablePointer<CChar>) -> Void
-    private typealias ReadTraffic = @convention(c) (UnsafeMutablePointer<Int64>, Int32) -> Int32
-    private typealias Health = @convention(c) (Int32, UnsafePointer<CChar>?) -> UnsafeMutablePointer<CChar>?
+    private typealias Version = @Sendable @convention(c) () -> UnsafeMutablePointer<CChar>?
+    private typealias ValidateGeo = @Sendable @convention(c) (UnsafePointer<UInt8>?, Int, Int32) -> UnsafeMutablePointer<CChar>?
+    private typealias Start = @Sendable @convention(c) (UnsafePointer<CChar>, UnsafePointer<CChar>?, UnsafePointer<CChar>, Int32, Int32) -> UnsafeMutablePointer<CChar>?
+    private typealias Stop = @Sendable @convention(c) () -> UnsafeMutablePointer<CChar>?
+    private typealias OpenProbe = @Sendable @convention(c) (UnsafePointer<CChar>, UnsafePointer<CChar>, UnsafePointer<CChar>) -> UnsafeMutablePointer<CChar>?
+    private typealias MeasureProbe = @Sendable @convention(c) (UnsafePointer<CChar>, UnsafePointer<CChar>) -> UnsafeMutablePointer<CChar>?
+    private typealias CloseProbe = @Sendable @convention(c) (UnsafePointer<CChar>) -> UnsafeMutablePointer<CChar>?
+    private typealias Release = @Sendable @convention(c) (UnsafeMutablePointer<CChar>) -> Void
+    private typealias ReadTraffic = @Sendable @convention(c) (UnsafeMutablePointer<Int64>, Int32) -> Int32
+    private typealias Health = @Sendable @convention(c) (Int32, UnsafePointer<CChar>?) -> UnsafeMutablePointer<CChar>?
     private let health: Health
     private let readTraffic: ReadTraffic
-    private let drain: Version
+    private typealias Drain = @Sendable @convention(c) (UnsafeMutablePointer<Int32>) -> UnsafeMutablePointer<CChar>?
+    private typealias MaintainLogs = @Sendable @convention(c) (UnsafePointer<CChar>) -> Int32
+    private let drain: Drain
+    private let maintainLogs: MaintainLogs
     private let validateGeo: ValidateGeo
     private let startInstance: Start
     private let stopInstance: Stop
@@ -36,7 +39,8 @@ public actor EmbeddedXray {
         guard fields.count > 1, fields[0] == "Xray",
               fields[1].wholeMatch(of: #/[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?/#) != nil else { return nil }
         var version = String(fields[1])
-        if fields.contains(where: { $0.hasSuffix("-v2raym-darwin-bind3") }) { version += "（修复版 M3）" }
+        if fields.contains(where: { $0.hasSuffix("-v2raym-darwin-bind4") }) { version += "（修复版 M4）" }
+        else if fields.contains(where: { $0.hasSuffix("-v2raym-darwin-bind3") }) { version += "（修复版 M3）" }
         else if fields.contains(where: { $0.hasSuffix("-v2raym-darwin-bind2") }) { version += "（修复版 M2）" }
         else if fields.contains(where: { $0.hasSuffix("-v2raym-darwin-bind1") }) { version += "（修复版 M1）" }
         return version
@@ -79,11 +83,25 @@ public actor EmbeddedXray {
         return message
     }
 
+    func maintainLogDirectory(_ url: URL) throws {
+        guard maintainLogs(url.path) == 1 else { throw ClientFailure("log_maintenance_failed") }
+    }
+
     func drainLogs() -> [String] {
-        guard let result = drain() else { return [] }
+        var length: Int32 = 0
+        guard let result = drain(&length) else { return [] }
         defer { release(result) }
-        let bytes = Data(bytes: result, count: strlen(result))
-        return ((try? JSONDecoder().decode([String].self, from: bytes)) ?? []).map(Self.safeDiagnostic)
+        guard length > 0, length <= 8_050_000 else { return [] }
+        let bytes = UnsafeRawBufferPointer(start: result, count: Int(length))
+        var offset = 0, lines: [String] = []
+        while offset + 4 <= bytes.count {
+            let size = Int(UInt32(bigEndian: bytes.loadUnaligned(fromByteOffset: offset, as: UInt32.self)))
+            offset += 4
+            guard offset + size <= bytes.count else { break }
+            lines.append(Self.safeDiagnostic(String(decoding: bytes[offset..<(offset + size)], as: UTF8.self)))
+            offset += size
+        }
+        return lines
     }
 
     public init(bundle: URL) throws {
@@ -97,7 +115,8 @@ public actor EmbeddedXray {
         validateGeo = try symbol("V2rayMCoreValidateGeo", ValidateGeo.self)
         health = try symbol("V2rayMCoreHealth", Health.self)
         readTraffic = try symbol("V2rayMCoreTraffic", ReadTraffic.self)
-        drain = try symbol("V2rayMCoreDrainLogs", Version.self)
+        drain = try symbol("V2rayMCoreDrainLogFrames", Drain.self)
+        maintainLogs = try symbol("V2rayMCoreMaintainLogs", MaintainLogs.self)
         startInstance = try symbol("V2rayMCoreStartLogged", Start.self)
         stopInstance = try symbol("V2rayMCoreStop", Stop.self)
         openProbe = try symbol("V2rayMCoreOpenProbe", OpenProbe.self)
@@ -156,7 +175,7 @@ public actor EmbeddedXray {
         // The Go call can block in a network read. Keep both the actor and Swift's
         // cooperative executors available for mode switches and cancellation.
         let measure = measureProbe, close = closeProbe, free = release
-        let output: String? = await withTaskCancellationHandler {
+        let output: String? = await withTaskCancellationHandler { @Sendable in
             await withCheckedContinuation { continuation in
                 DispatchQueue.global(qos: .utility).async {
                     guard let bytes = measure(key, input) else { continuation.resume(returning: nil); return }

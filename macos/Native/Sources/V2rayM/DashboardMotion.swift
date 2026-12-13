@@ -17,7 +17,7 @@ struct DashboardSolidSurface<Front: View, Back: View>: View, Animatable {
     let back: Back
     @State private var surfaceID = UUID()
     @Environment(\.realityScene) private var scene
-    var animatableData: AnimatablePair<AnimatablePair<Double, Double>, Double> {
+    nonisolated var animatableData: AnimatablePair<AnimatablePair<Double, Double>, Double> {
         get { .init(.init(animates ? angle : 0, animates ? tilt : 0), hover) }
         set { angle = newValue.first.first; tilt = newValue.first.second; hover = newValue.second }
     }

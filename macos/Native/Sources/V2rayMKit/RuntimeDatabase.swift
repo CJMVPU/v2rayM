@@ -94,10 +94,10 @@ final class RuntimeDatabase {
         }
     }
 
-    func transaction<T>(writable: Bool = true, _ work: () throws -> T) throws -> T {
+    func transaction<T>(writable: Bool = true, _ work: (RuntimeDatabase) throws -> T) throws -> T {
         _ = try query(writable ? "BEGIN IMMEDIATE" : "BEGIN")
         do {
-            let result = try work()
+            let result = try work(self)
             _ = try query("COMMIT")
             return result
         } catch {
@@ -108,6 +108,7 @@ final class RuntimeDatabase {
 }
 
 public actor NativeConfigurationStore {
+    var statusCache = StatusCache()
     let databaseURL: URL
 
     public init(dataDirectory: URL) {

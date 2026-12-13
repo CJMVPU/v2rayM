@@ -13,7 +13,7 @@ struct LoginItemSettings: View {
     private var bundled: Bool { Bundle.main.bundleURL.pathExtension == "app" }
 
     var body: some View {
-        LoginItemStatusRow(registered: Binding(get: { registered }, set: setEnabled),
+        LoginItemStatusRow(registered: Binding(get: { registered }, set: { setEnabled($0) }),
             requiresApproval: status == .requiresApproval, bundled: bundled, updating: updating || status == nil,
             openSettings: { SMAppService.openSystemSettingsLoginItems() })
         .task(id: scenePhase) {

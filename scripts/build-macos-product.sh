@@ -42,6 +42,7 @@ if [[ -z "$library" ]]; then
 fi
 scripts/package-macos-app.sh "$core_bin" "$app" "$snapshot" "$library"
 smoke_status="not run"
+passed=null skipped=null missing=null
 if (( smoke )); then
   build=(swift build --disable-sandbox --package-path macos/Native --scratch-path "$NATIVE_SCRATCH_PATH" -c release)
   "${build[@]}" --product V2rayMCheck
@@ -51,7 +52,29 @@ if (( smoke )); then
   "$network" custom-pair "$tool_bin" "$shipped"
   "$network" embedded "$checker" "$shipped"
   "$network" dns "$app" "$checker"
-  V2RAYM_TEST_SIGNED_APP="$app" swift test --disable-sandbox --package-path macos/Native --scratch-path "$NATIVE_SCRATCH_PATH" -c release --filter CustomOutboundChainTests
+  V2RAYM_TEST_SIGNED_APP="$app" swift test --disable-sandbox --package-path macos/Native --scratch-path "$NATIVE_SCRATCH_PATH" -c release 2>&1 | tee "$output/signed-tests.log"
+  # Fail on a missing test as well as an explicit skip. Rendering benchmarks
+  # are optional, but every test that needs the packaged core must run.
+  results="$output/signed-tests.log"
+  passed=$(awk '/Test Case .* passed / {n++} END {print n+0}' "$results")
+  skipped=$(awk '/Test Case .* skipped / {n++} END {print n+0}' "$results")
+  missing=0
+  for name in \
+    testPackagedCoreTraversesBothPeersAndReachesHTTP \
+    testRunningOrdinaryProxyPollsStatusWithoutOpeningAnyHelperChannel \
+    testTunnelConflictRollsBackPersistedModeAndRelaunchesProxy \
+    testFailedJournalFinalizationReleasesRecoveredListenerBeforeUnlockingStore \
+    testCustomProfileStartupDiagnosticsHideCredentialsInHostLogs \
+    testEndpointChangesAndStatusCacheWithoutRestarting \
+    testPackagedHealthIsScopedAndChecksThroughServingProxy \
+    testPackagedOfflineDatabase; do
+    if ! grep -Eq "Test Case .*$name.* passed " "$results"; then
+      echo "Required signed-product regression did not pass: $name" >&2
+      missing=$((missing + 1))
+    fi
+  done
+  echo "Signed native suite: $passed passed, $skipped skipped, $missing missing required"
+  (( missing == 0 ))
   "$network" product "$app" "$checker"
   "$network" tun-acceptance --check-only --app "$app" --expect-app-version "$APP_VERSION" --result-dir "$output/native-host-preflight"
   smoke_status=passed
@@ -64,6 +87,7 @@ cat > "$output/verification.json" <<JSON
   "sourceDigest": "$digest",
   "build": "passed",
   "signature": "passed",
+  "signedNativeTests": {"passed": $passed, "skipped": $skipped, "missingRequired": $missing},
   "packagedLoopbackSmoke": "$smoke_status",
   "installed": false,
   "realTUN": false,

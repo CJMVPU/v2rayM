@@ -4,16 +4,16 @@ import XCTest
 
 private actor LocationRequests {
     private(set) var hosts: [String] = []
-    func lookup(_ host: String) -> GlobePlace {
+    func lookup(_ host: String) -> IPLocation {
         hosts.append(host)
-        return GlobePlace(city: host, latitude: 0, longitude: 0)
+        return IPLocation(city: host)
     }
 }
 
 final class ConnectionLocationTests: XCTestCase {
     @MainActor func testOnlyTheConfiguredNodeHostnameAndLoggedIPsReachTheResolver() async throws {
         let requests = LocationRequests()
-        let monitor = GlobeMonitor(resolver: GlobeLookupCache { await requests.lookup($0) })
+        let monitor = DashboardMonitor(resolver: CityLookupCache { await requests.lookup($0) })
         let status = try JSONDecoder().decode(RuntimeStatus.self, from: Data(#"{"runningProfileId":"node","coreRunning":true,"xrayAvailable":true,"runtimeState":"running"}"#.utf8))
         let node = try JSONDecoder().decode(Profile.self, from: Data(#"{"indexId":"node","remarks":"test","address":"node.invalid","port":1080,"protocol":"socks","network":"raw","coreType":"xray","delay":0,"isCurrent":true,"canTest":true}"#.utf8))
         let entries = [("private-proxy.invalid", "proxy"), ("private-direct.invalid", "direct"),
@@ -21,7 +21,7 @@ final class ConnectionLocationTests: XCTestCase {
             LogEntry(timestamp: "2026-11-24T00:00:00Z", source: "core",
                      message: "from test accepted tcp:\(pair.0):443 [socks >> \(pair.1)]", sequence: Int64(index))
         }
-        monitor.update(state: status, node: node, recent: GlobeConnection.recent(entries, previous: [], since: .distantPast))
+        monitor.update(state: status, node: node, recent: RecentConnection.recent(entries, previous: [], since: .distantPast))
         let deadline = ContinuousClock.now + .seconds(2)
         while (monitor.nodePlace == nil || monitor.connections.filter({ $0.place != nil }).count < 2) && ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(5))

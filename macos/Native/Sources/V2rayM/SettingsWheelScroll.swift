@@ -14,10 +14,8 @@ struct SettingsWheelScroll: NSViewRepresentable {
             detach()
             guard window != nil else { return }
             monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
-                MainActor.assumeIsolated {
-                    guard let self, let window = self.window, window === event.window else { return event }
-                    return self.consume(event, at: event.locationInWindow) ? nil : event
-                }
+                guard let self, let window = self.window, window === event.window else { return event }
+                return self.consume(event, at: event.locationInWindow) ? nil : event
             }
         }
         func consume(_ event: NSEvent, at location: NSPoint) -> Bool {

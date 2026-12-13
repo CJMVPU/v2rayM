@@ -1,13 +1,14 @@
 import Foundation
 
 extension NativeConfigurationStore {
-    private var settingsURL: URL { databaseURL.deletingLastPathComponent().appendingPathComponent("guiNConfig.json") }
+    var settingsURL: URL { databaseURL.deletingLastPathComponent().appendingPathComponent("guiNConfig.json") }
 
     func readSettings() throws -> SettingsValue {
         try JSONDecoder().decode(SettingsValue.self, from: Data(contentsOf: settingsURL))
     }
 
     func writeSettings(_ settings: SettingsValue) throws {
+        statusCache.settings = nil
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         try encoder.encode(settings).write(to: settingsURL, options: .atomic)
@@ -41,7 +42,7 @@ extension NativeConfigurationStore {
         if settings["Inbound"].items.isEmpty { settings["Inbound"] = defaults["Inbound"] }
         try prepareDatabase()
         let db = try RuntimeDatabase(url: databaseURL, writable: true)
-        try db.transaction {
+        try db.transaction { db in
             if try db.query("SELECT Id FROM RoutingItem LIMIT 1").isEmpty {
                 for (index, pair) in [("white","V4-绕过大陆(Whitelist)"), ("black","V4-黑名单(Blacklist)"), ("global","V4-全局(Global)")].enumerated() {
                     let compiled = try builtin(pair.0).items.map { item in

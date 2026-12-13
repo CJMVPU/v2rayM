@@ -1,7 +1,7 @@
 import SwiftUI
 import V2rayMKit
 
-protocol SettingsFields: View { var dirty: Bool { get nonmutating set } }
+@MainActor protocol SettingsFields: View { var dirty: Bool { get nonmutating set } }
 extension SettingsFields {
     func value(_ root: Binding<SettingsValue>, _ key: String) -> Binding<SettingsValue> {
         Binding(get: { root.wrappedValue[key] }, set: { root.wrappedValue[key] = $0; dirty = true })

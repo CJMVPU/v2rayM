@@ -2,7 +2,7 @@ import Foundation
 
 /// Blocking system resolvers run outside Swift's cooperative pool. Timed-out work
 /// retains its slot until it really exits, so repeated timeouts cannot grow a queue.
-public final class BoundedLookupExecutor: @unchecked Sendable {
+public final class BoundedLookupExecutor: Sendable {
     private let slots: DispatchSemaphore
     private let queue = DispatchQueue(label: "v2rayM.lookup", qos: .utility, attributes: .concurrent)
     private let timeout: TimeInterval
@@ -17,8 +17,10 @@ public final class BoundedLookupExecutor: @unchecked Sendable {
                 guard !Task.isCancelled, slots.wait(timeout: .now()) == .success else {
                     result.finish(nil); return
                 }
-                let deadline = DispatchWorkItem { result.finish(nil) }
-                DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeout, execute: deadline)
+                let deadline = Task { [timeout] in
+                    try await Task.sleep(for: .seconds(timeout))
+                    result.finish(nil)
+                }
                 queue.async { [slots] in
                     defer { slots.signal(); deadline.cancel() }
                     guard !result.finished else { return }

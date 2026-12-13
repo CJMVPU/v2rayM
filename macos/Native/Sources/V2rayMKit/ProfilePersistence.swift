@@ -28,7 +28,7 @@ extension NativeConfigurationStore {
             throw ClientFailure("profile_validation_failed")
         }
         let db = try RuntimeDatabase(url: databaseURL, writable: commit)
-        return try db.transaction(writable: commit) {
+        return try db.transaction(writable: commit) { db in
             guard var row = try db.query("SELECT * FROM ProfileItem WHERE IndexId = ?", [.text(id)]).first else {
                 throw ClientFailure("profile_not_found")
             }

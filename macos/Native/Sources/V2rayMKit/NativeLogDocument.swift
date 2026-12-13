@@ -37,7 +37,7 @@ import Foundation
         observe(NSApplication.didUnhideNotification, NSApp)
         didEnterWindow?()
     }
-    deinit { visibilityObservers.forEach(NotificationCenter.default.removeObserver) }
+    isolated deinit { visibilityObservers.forEach(NotificationCenter.default.removeObserver) }
 }
 
 /// This view owns the logical extent only. A TextKit view covering 170,000
@@ -92,10 +92,29 @@ private final class LogTextView: NSTextView {
     }
 }
 
+/// Absolute offsets keep prefix eviction constant time. Compact the backing
+/// slice occasionally so a long-lived reader cannot retain unbounded storage.
+private struct LineOffsets {
+    private var values = ArraySlice<Int>()
+    private var base = 0
+    var count: Int { values.count }
+    var isEmpty: Bool { values.isEmpty }
+    subscript(_ index: Int) -> Int { values[values.startIndex + index] - base }
+    mutating func append(_ value: Int) { values.append(value + base) }
+    mutating func discard(_ lines: Int, characters: Int) {
+        values.removeFirst(lines)
+        base += characters
+        if values.startIndex > max(1024, values.count) {
+            values = ArraySlice(values.map { $0 - base })
+            base = 0
+        }
+    }
+}
+
 /// Unwrapped log lines have a known height. TextKit's estimates for skipped
 /// paragraphs would otherwise move distant fragments when the user jumps.
 private final class LogLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
-    var lineStarts: [Int] = []
+    var lineStarts = LineOffsets()
     var lineHeight: CGFloat = 1
     private var prepared: Range<Int>?
 
@@ -319,7 +338,7 @@ private final class LogLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
                 }
             }
     }
-    deinit {
+    isolated deinit {
         animationTimer?.invalidate()
         if let boundsObserver { NotificationCenter.default.removeObserver(boundsObserver) }
     }
@@ -391,7 +410,7 @@ private final class LogLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
     }
     private var previousPosition: HistoryPosition?
     private var previous: [LogEntry] = []
-    private var extents: [Extent] = []
+    private var extents = ArraySlice<Extent>()
     private lazy var lineHeight = ceil(NSLayoutManager().defaultLineHeight(for: font)) + 3
     private lazy var paragraph: NSParagraphStyle = {
         let style = NSMutableParagraphStyle()
@@ -439,7 +458,8 @@ private final class LogLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
         let removedLines = expired.reduce(0) { $0 + $1.lines }
         let removedHeight = CGFloat(removedLines) * lineHeight
         extents.removeFirst(removed)
-        if removedLines > 0 { layout.lineStarts = layout.lineStarts.dropFirst(removedLines).map { $0 - cut } }
+        if extents.startIndex > max(1024, extents.count) { extents = ArraySlice(Array(extents)) }
+        if removedLines > 0 { layout.lineStarts.discard(removedLines, characters: cut) }
         var character = storage.length - cut
         var appendedText = ""
         var colorRuns: [(kind: LogKind, start: Int)] = []

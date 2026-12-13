@@ -27,9 +27,9 @@ import V2rayMKit
         observations.removeAll()
         guard let window else { freeze(); return }
         for name in [Notification.Name.dashboardWillFreeze, .dashboardDidThaw] {
-            observations.append(NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] note in
+            observations.append(NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
-                    if note.name == .dashboardWillFreeze { self?.freeze() }
+                    if name == .dashboardWillFreeze { self?.freeze() }
                     else { self?.thaw() }
                 }
             })
@@ -47,7 +47,7 @@ import V2rayMKit
     func withoutActions(_ body: () -> Void) {
         CATransaction.begin(); CATransaction.setDisableActions(true); body(); CATransaction.commit()
     }
-    deinit { observations.forEach { NotificationCenter.default.removeObserver($0) } }
+    isolated deinit { observations.forEach { NotificationCenter.default.removeObserver($0) } }
 }
 
 struct DashboardRing: View {
@@ -313,7 +313,7 @@ struct DashboardTrendPlot: NSViewRepresentable {
         clock.thaw()
         if let configuration { present(configuration, at: Date()) }
     }
-    deinit { if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) } }
+    isolated deinit { if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) } }
     override func layout() {
         super.layout()
         withoutActions {

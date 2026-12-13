@@ -1,3 +1,4 @@
+import V2rayMDomain
 import CryptoKit
 import Darwin
 import Foundation
@@ -12,27 +13,34 @@ enum FileProfileImport {
         row["ConfigType"] == .integer(2) || row["ConfigType"] == .integer(13)
     }
 
-    static func decode(_ text: String, subscriptionName: String?) throws -> [RuntimeDatabase.Row] {
+    static func decode(_ text: String, subscriptionName: String?, maximumNodes: Int = .max) throws -> [RuntimeDatabase.Row] {
         let decoder = JSONDecoder()
         decoder.allowsJSON5 = true
         let value = try decoder.decode(SettingsValue.self, from: Data(text.utf8))
-        if let rows = try ShareLinkImport.sip008(value) { return rows }
+        if let rows = try ShareLinkImport.sip008(value, maximumNodes: maximumNodes) { return rows }
+        var remaining = maximumNodes
+        func account(_ row: RuntimeDatabase.Row) throws -> RuntimeDatabase.Row {
+            guard remaining > 0 else { throw SubscriptionLimit.nodes }
+            remaining -= 1
+            return row
+        }
         func visit(_ input: SettingsValue) throws -> [RuntimeDatabase.Row] {
+            try Task.checkCancellation()
             if case .array(let items) = input { return try items.flatMap(visit) }
             guard case .object = input else { throw ClientFailure("profile_config_file_invalid") }
             let members = input["outbounds"].items
             if case .array = input["inbounds"], members.contains(where: isOutbound) {
                 guard members.allSatisfy({ protocols.contains($0["protocol"].text.lowercased()) }) else { throw ClientFailure("outbound_unsupported") }
                 let name = input["remarks"].text
-                return [try record(input, full: true, name: name.isEmpty ? (subscriptionName ?? "v2ray_custom") : name)]
+                return [try account(record(input, full: true, name: name.isEmpty ? (subscriptionName ?? "v2ray_custom") : name))]
             }
             if case .array = input["outbounds"] {
-                let rows = try members.compactMap { try standalone($0) }
+                let rows = try members.compactMap { try standalone($0).map(account) }
                 guard !rows.isEmpty else { throw ClientFailure("share_format_unsupported") }
                 return rows
             }
             guard let row = try standalone(input) else { throw ClientFailure("share_format_unsupported") }
-            return [row]
+            return [try account(row)]
         }
         let rows = try visit(value)
         guard !rows.isEmpty else { throw ClientFailure("profile_import_empty") }
@@ -119,7 +127,7 @@ enum FileProfileImport {
     /// A failed transaction may have created files just before SQLite rolled back. Check
     /// reachability under the same writer lock as import before removing any generated file.
     static func prune(_ directory: URL, db: RuntimeDatabase) throws {
-        try db.transaction {
+        try db.transaction { db in
             let fm = FileManager.default
             let files = try fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isSymbolicLinkKey, .isRegularFileKey])
             let candidates = files.filter { $0.lastPathComponent.wholeMatch(of: #/v2raym-import-[0-9a-f]{64}\.json/#) != nil }

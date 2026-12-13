@@ -9,7 +9,7 @@ package main
 import "C"
 
 import (
-	"encoding/json"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"math"
@@ -139,26 +139,41 @@ func V2rayMCoreTraffic(output *C.longlong, capacity C.int) C.int {
 	return 1
 }
 
-//export V2rayMCoreDrainLogs
-func V2rayMCoreDrainLogs() *C.char {
+// Each message is length-prefixed so newlines, NULs and duplicate records survive.
+// Allocate directly in the caller-owned C buffer. Swift releases it after decoding.
+//
+//export V2rayMCoreDrainLogFrames
+func V2rayMCoreDrainLogFrames(length *C.int) *C.char {
 	console.Lock()
+	defer console.Unlock()
+	*length = 0
 	if console.count == 0 {
-		console.Unlock()
 		return nil
 	}
-	lines := make([]string, 0, console.count)
+	var notice string
+	size := console.bytes + 4*console.count
 	if console.dropped > 0 {
-		lines = append(lines, fmt.Sprintf("[Warning] 日志缓冲区已满，已移除最早的 %d 条记录", console.dropped))
+		notice = fmt.Sprintf("[Warning] 日志缓冲区已满，已移除最早的 %d 条记录", console.dropped)
+		size += 4 + len(notice)
+	}
+	raw := C.malloc(C.size_t(size))
+	buf := unsafe.Slice((*byte)(raw), size)
+	appendLine := func(line string) {
+		binary.BigEndian.PutUint32(buf, uint32(len(line)))
+		copy(buf[4:], line)
+		buf = buf[4+len(line):]
+	}
+	if notice != "" {
+		appendLine(notice)
 	}
 	for i := 0; i < console.count; i++ {
 		at := (console.first + i) % len(console.lines)
-		lines = append(lines, console.lines[at])
+		appendLine(console.lines[at])
 		console.lines[at] = ""
 	}
 	console.first, console.count, console.bytes, console.dropped = 0, 0, 0, 0
-	console.Unlock()
-	data, _ := json.Marshal(lines)
-	return C.CString(string(data))
+	*length = C.int(size)
+	return (*C.char)(raw)
 }
 
 //export V2rayMCoreVersion
@@ -353,6 +368,7 @@ func V2rayMCoreStop() *C.char {
 	engine.Lock()
 	defer engine.Unlock()
 	stopServingCheck()
+	totals = healthTotals{}
 	finishProbesLocked()
 	if diagnosticOnly {
 		if err := closeIdleCoreLocked(); err != nil {

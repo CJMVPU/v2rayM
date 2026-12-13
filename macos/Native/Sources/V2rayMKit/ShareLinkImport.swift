@@ -1,18 +1,27 @@
+import V2rayMDomain
 import Foundation
 
 /// Decode the share link into the existing SQLite representation before opening a write transaction.
 struct ShareLinkImport {
-    static func decode(_ content: String, subscriptionName: String? = nil) throws -> [RuntimeDatabase.Row] {
+    static func decode(_ content: String, subscriptionName: String? = nil,
+                       maximumBytes: Int = .max, maximumNodes: Int = .max) throws -> [RuntimeDatabase.Row] {
         let padding = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{FEFF}"))
         var text = content.trimmingCharacters(in: padding)
         if !text.contains("://"), let decoded = base64Text(text.components(separatedBy: .whitespacesAndNewlines).joined()) {
             text = decoded.trimmingCharacters(in: padding)
         }
-        if let peers = try WireGuardImport.decodeIfPresent(text) { return peers }
-        if text.hasPrefix("{") || text.hasPrefix("[") { return try FileProfileImport.decode(text, subscriptionName: subscriptionName) }
-        let links = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-        guard !links.isEmpty else { throw ClientFailure("profile_import_empty") }
-        let rows = try links.map(decodeLink)
+        guard text.utf8.count <= maximumBytes else { throw SubscriptionLimit.bytes }
+        if let peers = try WireGuardImport.decodeIfPresent(text, maximumNodes: maximumNodes) { return peers }
+        if text.hasPrefix("{") || text.hasPrefix("[") { return try FileProfileImport.decode(text, subscriptionName: subscriptionName, maximumNodes: maximumNodes) }
+        var rows = [RuntimeDatabase.Row]()
+        for line in text.split(whereSeparator: \.isNewline) {
+            try Task.checkCancellation()
+            let link = line.trimmingCharacters(in: .whitespaces)
+            guard !link.isEmpty else { continue }
+            guard rows.count < maximumNodes else { throw SubscriptionLimit.nodes }
+            rows.append(try decodeLink(link))
+        }
+        guard !rows.isEmpty else { throw ClientFailure("profile_import_empty") }
         guard rows.contains(where: { $0["IndexId"] != nil || ProfileTransfer.isGroup($0) }) else { return rows }
         return try ProfileTransfer.rekey(rows, ids: rows.map { _ in UUID().uuidString }, subscription: "self")
     }
@@ -142,7 +151,7 @@ extension NativeConfigurationStore {
         let db = try RuntimeDatabase(url: databaseURL, writable: true)
         let directory = databaseURL.deletingLastPathComponent()
         defer { try? FileProfileImport.prune(directory, db: db) }
-        return try db.transaction {
+        return try db.transaction { db in
             let subscription: Subscription?
             if group.isEmpty { subscription = nil }
             else {

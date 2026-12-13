@@ -33,6 +33,7 @@ struct RealityTextFieldStyle: TextFieldStyle {
 
 /// The native editor remains first responder; the recess follows its focus.
 struct RealityEditorSurface: ViewModifier {
+    nonisolated init() {}
     @FocusState private var focused: Bool
     func body(content: Content) -> some View {
         content.focused($focused).realityField(highlighted: focused)

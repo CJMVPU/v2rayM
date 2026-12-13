@@ -5,7 +5,7 @@ enum NativeMaintenance {
     /// Active core configurations live below their private per-session directories.
     static func clean(in root: URL, now: Date) throws {
         let fm = FileManager.default
-        for (name, hours, contains) in [("binConfigs", 1, "Test"), ("guiLogs", 168, ""), ("guiTemps", 168, "")] {
+        for (name, hours, contains) in [("binConfigs", 1, "Test"), ("guiTemps", 168, "")] {
             let dir = root.appendingPathComponent(name)
             guard fm.fileExists(atPath: dir.path), try dir.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true else { continue }
             let deadline = now.addingTimeInterval(-Double(hours * 3600))

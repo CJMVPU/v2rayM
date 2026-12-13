@@ -1,3 +1,4 @@
+import os
 import Foundation
 import Darwin
 
@@ -30,7 +31,7 @@ public final class NativeCore: ManagedCore {
         return !running && value != 0 ? value : nil
     }
 
-    public init(_ launch: PreparedLaunch, log: @escaping (String) -> Void) throws {
+    public init(_ launch: PreparedLaunch, log: @escaping @Sendable (String) -> Void) throws {
         var actions: posix_spawn_file_actions_t?
         var attributes: posix_spawnattr_t?
         func checked(_ result: Int32, _ step: String) throws {
@@ -111,11 +112,10 @@ public final class SlotLimiter {
 /// One XPC connection owns one Core. There is no API accepting a PID to kill.
 public final class TunSession {
     private let lock = NSLock()
-    private let logLock = NSLock()
     private let id = UUID()
     private let limiter: SlotLimiter
     private let prepare: (HelperRequest) throws -> PreparedLaunch
-    private let launch: (PreparedLaunch, @escaping (String) -> Void) throws -> ManagedCore
+    private let launch: (PreparedLaunch, @escaping @Sendable (String) -> Void) throws -> ManagedCore
     private let network: any ManagedTunNetwork
     private var cleanupFailure: String?
     private var core: ManagedCore?
@@ -127,13 +127,13 @@ public final class TunSession {
     // into a successful stop merely because the process is no longer running.
     private enum ExitEvidence { case notStarted, running, graceful, unconfirmed }
     private var exitEvidence = ExitEvidence.notStarted
-    private var logs = BoundedCoreLogs()
+    private let logs = OSAllocatedUnfairLock(initialState: BoundedCoreLogs())
     private let graceSeconds: TimeInterval
 
     public init(limiter: SlotLimiter, graceSeconds: TimeInterval = 8,
                 network: any ManagedTunNetwork = TemporaryTunDNS(),
                 prepare: @escaping (HelperRequest) throws -> PreparedLaunch,
-                launch: @escaping (PreparedLaunch, @escaping (String) -> Void) throws -> ManagedCore = { try NativeCore($0, log: $1) }) {
+                launch: @escaping (PreparedLaunch, @escaping @Sendable (String) -> Void) throws -> ManagedCore = { try NativeCore($0, log: $1) }) {
         self.limiter = limiter; self.prepare = prepare; self.launch = launch; self.graceSeconds = graceSeconds
         self.network = network
     }
@@ -161,7 +161,9 @@ public final class TunSession {
                 do {
                     let prepared = try prepare(request)
                     self.prepared = prepared
-                    core = try launch(prepared, { [weak self] in self?.appendLog($0) })
+                    core = try launch(prepared, { [logs] line in
+                        logs.withLock { $0.append(String(line.prefix(16_384))) }
+                    })
                     exitEvidence = .running
                     try network.install(prepared.tunDNS)
                     guard core?.isRunning == true else { throw HelperFailure("core_exited_during_start") }
@@ -247,18 +249,12 @@ public final class TunSession {
         state = cleanupConfirmedLocked ? "stopped" : "faulted"
     }
 
-    private func appendLog(_ text: String) {
-        logLock.lock(); defer { logLock.unlock() }
-        let entry = String(text.prefix(16_384))
-        logs.append(entry)
-    }
-
     private func response() -> HelperResponse {
         var result = HelperResponse(success: state != "faulted", code: cleanupFailure ?? (forced ? "forced_stop_cleanup_unconfirmed" : (state == "faulted" ? "core_failed" : "ok")), state: state)
         result.pid = core?.pid
         result.executablePath = prepared?.executable.path
         result.forced = forced
-        logLock.lock(); result.logs = logs.drain(); logLock.unlock()
+        result.logs = logs.withLock { $0.drain() }
         return result
     }
 }

@@ -14,7 +14,7 @@
     "version": "26.11.9",
     "revision": "676eaf66f8f05d4d558ee7a74b4736623d3feeb9",
     "sourceSHA256": "3932cefef227439f569eb3988ca206b505467be075967a4397452a3ffe9ef033",
-    "buildMarker": "676eaf6-v2raym-darwin-bind3",
+    "buildMarker": "676eaf6-v2raym-darwin-bind4",
     "patches": {
       "darwin-process-lookup.patch": "6cc29cf712da02ac2b7f33a9b602a43f0a59f44abe9bcbe696f7aa5bd76973c5"
     }

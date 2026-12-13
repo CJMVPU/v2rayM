@@ -28,7 +28,7 @@ extension NativeConfigurationStore {
     func generateGroups(subscription id: String, regions: Bool) throws -> SettingsValue {
         guard !id.isEmpty else { throw ClientFailure("profile_group_empty") }
         let db = try RuntimeDatabase(url: databaseURL, writable: true)
-        return try db.transaction {
+        return try db.transaction { db in
             guard let subscription = try db.query("SELECT Remarks FROM SubItem WHERE Id=?", [.text(id)]).first else {
                 throw ClientFailure("subscription_not_found")
             }

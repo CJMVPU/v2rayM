@@ -1,7 +1,8 @@
+import V2rayMDomain
 import Foundation
 
 enum WireGuardImport {
-    static func decodeIfPresent(_ text: String) throws -> [RuntimeDatabase.Row]? {
+    static func decodeIfPresent(_ text: String, maximumNodes: Int = .max) throws -> [RuntimeDatabase.Row]? {
         guard let first = text.first, "[#;".contains(first) else { return nil }
         let lines = text.split(whereSeparator: \.isNewline).lazy.map {
             $0.prefix { $0 != "#" && $0 != ";" }.trimmingCharacters(in: .whitespaces)
@@ -12,6 +13,7 @@ enum WireGuardImport {
         var peers: [[String: String]] = []
         for line in lines.dropFirst() {
             if line.lowercased() == "[peer]" {
+                guard peers.count < maximumNodes else { throw SubscriptionLimit.nodes }
                 peers.append([:])
                 continue
             }

@@ -1,22 +1,22 @@
 import Foundation
 
 /// One cache owns expiry, including short-lived failures. Concurrent callers share a lookup.
-public actor GlobeLookupCache {
-    private struct Cached { let expires: Date; let place: GlobePlace?; let inserted: Date }
+public actor CityLookupCache {
+    private struct Cached { let expires: Date; let place: IPLocation?; let inserted: Date }
     private var cached: [String: Cached] = [:]
-    private var pending: [String: Task<GlobePlace?, Never>] = [:]
-    private let lookup: @Sendable (String) async -> GlobePlace?
+    private var pending: [String: Task<IPLocation?, Never>] = [:]
+    private let lookup: @Sendable (String) async -> IPLocation?
     private let now: @Sendable () -> Date
     private let successTTL: TimeInterval
     private let failureTTL: TimeInterval
     private let capacity: Int
     public init(capacity: Int = 512, successTTL: TimeInterval = 3600, failureTTL: TimeInterval = 30,
                 now: @escaping @Sendable () -> Date = { Date() },
-                lookup: @escaping @Sendable (String) async -> GlobePlace?) {
+                lookup: @escaping @Sendable (String) async -> IPLocation?) {
         self.capacity = max(1, capacity); self.successTTL = successTTL; self.failureTTL = failureTTL
         self.now = now; self.lookup = lookup
     }
-    public func resolve(_ host: String) async -> GlobePlace? {
+    public func resolve(_ host: String) async -> IPLocation? {
         if let entry = cached[host], now() < entry.expires { return entry.place }
         if let task = pending[host] { return await task.value }
         let task = Task { await lookup(host) }

@@ -152,7 +152,7 @@ enum NativeBackupArchive {
         let db = try RuntimeDatabase(url: backupDB, writable: true)
         let root = directory.standardizedFileURL.resolvingSymlinksInPath()
         var included = Set(try fm.contentsOfDirectory(atPath: snapshot.path))
-        try db.transaction {
+        try db.transaction { db in
             // An older or partially initialized database may contain settings tables only.
             let columns = try db.query("PRAGMA table_info(ProfileItem)").compactMap { row -> String? in
                 guard case let .text(name) = row["name"] else { return nil }

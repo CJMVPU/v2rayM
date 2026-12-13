@@ -30,6 +30,8 @@ jobs:
           go -C scripts/loopback test ./...
       - name: Prepare pinned offline city data
         run: scripts/project-tool prepare-macos-geo
+      - name: Check strict concurrency in the native product
+        run: swift build --package-path macos/Native --scratch-path "$RUNNER_TEMP/strict" -Xswiftc -strict-concurrency=complete -Xswiftc -warnings-as-errors
       - name: Test native client and signed-helper policies without installing services
         run: |
           swift test --package-path macos/TunHelper --scratch-path "$RUNNER_TEMP/helper-tests"
@@ -38,7 +40,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: macos-geodata
-          path: macos/Native/Sources/V2rayM/Resources/Globe
+          path: macos/Native/Sources/V2rayM/Resources/CityData
 
   product:
     needs: validate
@@ -55,7 +57,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: macos-geodata
-          path: macos/Native/Sources/V2rayM/Resources/Globe
+          path: macos/Native/Sources/V2rayM/Resources/CityData
       - name: Prepare pinned Xray Geo data
         shell: bash
         run: |
@@ -71,5 +73,6 @@ jobs:
           path: |
             ${{ runner.temp }}/v2rayM-development.zip
             ${{ runner.temp }}/product/verification.json
+            ${{ runner.temp }}/product/signed-tests.log
             ${{ runner.temp }}/product/source-snapshot.json
             ${{ runner.temp }}/product/product-manifest.json

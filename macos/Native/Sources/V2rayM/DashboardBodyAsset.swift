@@ -135,7 +135,7 @@ enum DashboardBodyAsset: String, CaseIterable {
                   let image = CGImage(width: length, height: length, bitsPerComponent: 8, bitsPerPixel: 32,
                     bytesPerRow: length*4, space: space, bitmapInfo: .init(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
                     provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent) else { throw CocoaError(.coderInvalidValue) }
-            let texture = try TextureResource.generate(from: image, options: .init(semantic: .color))
+            let texture = try TextureResource(image: image, options: .init(semantic: .color))
             var face = UnlitMaterial(applyPostProcessToneMap: false)
             face.color = .init(tint: .white, texture: .init(texture))
             materials[4] = face
@@ -146,11 +146,12 @@ enum DashboardBodyAsset: String, CaseIterable {
     #if SWIFT_PACKAGE
     @MainActor private static var templates: [Self: Entity] = [:]
     @MainActor static let cardMaterials: [any Material]? = {
-        func materials(in entity: Entity) -> [any Material]? {
+        @MainActor func materials(in entity: Entity) -> [any Material]? {
             if let slots = (entity as? ModelEntity)?.model?.materials, slots.count >= 5 { return slots }
             return entity.children.lazy.compactMap { materials(in: $0) }.first
         }
-        return (try? Self.card.load()).flatMap(materials)
+        guard let card = try? Self.card.load() else { return nil }
+        return materials(in: card)
     }()
     @MainActor static var cardFace: (any Material)? { cardMaterials?[4] }
     @MainActor func load() throws -> Entity {

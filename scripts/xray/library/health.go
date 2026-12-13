@@ -23,6 +23,31 @@ type healthSample struct {
 	ProbeMS                 int
 }
 
+// Totals belong to the serving generation and survive interleaved pool actions.
+// A probe result is consumed exclusively by a read, never by a rotate command.
+type healthTotals struct {
+	ok, failed, dnsOK, dnsFailed int64
+	dial, tls, header, dns       int64
+}
+
+var totals healthTotals
+
+func (t *healthTotals) record(s *healthSample, read bool) {
+	t.ok += s.OK
+	t.failed += s.Failed
+	t.dnsOK += s.DNSOK
+	t.dnsFailed += s.DNSFailed
+	t.dial = max(t.dial, s.DialMS)
+	t.tls = max(t.tls, s.TLSMS)
+	t.header = max(t.header, s.HeaderMS)
+	t.dns = max(t.dns, s.DNSMS)
+	s.OK, s.Failed, s.DNSOK, s.DNSFailed = t.ok, t.failed, t.dnsOK, t.dnsFailed
+	s.DialMS, s.TLSMS, s.HeaderMS, s.DNSMS = t.dial, t.tls, t.header, t.dns
+	if read {
+		t.dial, t.tls, t.header, t.dns = 0, 0, 0, 0
+	}
+}
+
 type servingCheck struct {
 	cancel context.CancelFunc
 	result chan int
@@ -72,7 +97,7 @@ type dohSampler interface {
 }
 
 // Flags: 1 drain XHTTP, 2 rotate DoH, 4 cancel the previous generation's check.
-// A nil endpoint only samples. An empty endpoint never starts an external check.
+// Only flags=0 and a nil endpoint consumes pending probe/timing results.
 //
 //export V2rayMCoreHealth
 func V2rayMCoreHealth(flags C.int, endpoint *C.char) *C.char {
@@ -103,7 +128,9 @@ func V2rayMCoreHealth(flags C.int, endpoint *C.char) *C.char {
 			s.DNSMS = max(s.DNSMS, ms)
 		}
 	}
-	if activeCheck != nil {
+	read := flags == 0 && endpoint == nil
+	totals.record(&s, read)
+	if read && activeCheck != nil {
 		select {
 		case s.ProbeMS = <-activeCheck.result:
 			activeCheck = nil

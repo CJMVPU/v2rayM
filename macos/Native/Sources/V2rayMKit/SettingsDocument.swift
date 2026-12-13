@@ -1,7 +1,7 @@
 import Foundation
 
 /// Round-trip all upstream properties, including fields not exposed in the Mac UI.
-public enum SettingsValue: Codable, Equatable {
+public enum SettingsValue: Codable, Equatable, Sendable {
     case object([String: SettingsValue]), array([SettingsValue]), string(String), number(Double), integer64(Int64), unsigned64(UInt64), bool(Bool), null
     public init(from decoder: Decoder) throws {
         let c = try decoder.singleValueContainer()

@@ -20,6 +20,7 @@ import AppKit
         guard pendingWindow === window else { return }
         defer { cancel(for: window) }
         guard window.isVisible, !window.isMiniaturized, !NSApp.isHidden else { return }
+        NotificationCenter.default.post(name: .windowMinimizeSubmitted, object: window)
         minimize(window)
     }
 
@@ -33,5 +34,6 @@ import AppKit
 
 extension Notification.Name {
     static let windowMinimizePreparationBegan = Notification.Name("v2rayM.windowMinimizePreparationBegan")
+    static let windowMinimizeSubmitted = Notification.Name("v2rayM.windowMinimizeSubmitted")
     static let windowMinimizePreparationEnded = Notification.Name("v2rayM.windowMinimizePreparationEnded")
 }

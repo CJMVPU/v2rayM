@@ -1,8 +1,8 @@
 /// Applies a validated change to the serving node while its caller holds the runtime mutation lease.
 package enum ServingProfileReplacement {
-    package static func apply(next: String?, disconnect: @escaping () async throws -> Void,
+    package static func apply(isolation: isolated (any Actor)? = #isolation, next: String?, disconnect: @escaping @Sendable () async throws -> Void,
                               launch: (String) async throws -> Void, commit: () async throws -> Void,
-                              restorePrevious: @escaping () async throws -> Void) async throws -> Bool {
+                              restorePrevious: @escaping @Sendable () async throws -> Void) async throws -> Bool {
         try await disconnect()
         do {
             try Task.checkCancellation()

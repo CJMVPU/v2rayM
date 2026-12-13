@@ -11,6 +11,8 @@ import V2rayMDomain
     func synchronizeProxyPort() async throws
 }
 
+public enum RecoveryDeferral: Error { case busy, superseded, cancelled }
+
 public enum RecoveryAttemptResult: Equatable { case waiting, completed, proxyRecoveryRequired, coreStartFailed }
 
 /// The host serializes this use case with user mutations and owns task lifetime.
@@ -49,7 +51,16 @@ public enum RecoveryAttemptResult: Equatable { case waiting, completed, proxyRec
             state = runtime.observation
             guard !state.updating, decision(state) == .restart else { return .waiting }
             runtime.recovery.submitted(identity: state.coreIdentity, generation: generation)
-            try await runtime.startOrRestartCore(restart: state.runtimeState == "running" || state.runtimeState == "faulted")
+            do {
+                try await runtime.startOrRestartCore(restart: state.runtimeState == "running" || state.runtimeState == "faulted")
+            } catch let reason as RecoveryDeferral {
+                guard try current() else { return .waiting }
+                switch reason {
+                case .busy: runtime.recovery.retry(now: now)
+                case .superseded, .cancelled: runtime.recovery.complete(generation: generation)
+                }
+                return .waiting
+            }
             guard try current() else { return .waiting }
             runtime.recovery.restarted(generation: generation)
         case .verify: break

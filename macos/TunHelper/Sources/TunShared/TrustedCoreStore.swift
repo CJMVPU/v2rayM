@@ -1,3 +1,4 @@
+import os
 import Foundation
 import CryptoKit
 import Darwin
@@ -67,7 +68,7 @@ private final class NoOfficialRedirects: NSObject, URLSessionTaskDelegate {
 
 /// Only the root helper creates this store. Callers supply a fixed official release URL and package;
 /// the helper independently authenticates the package digest before extracting a single executable.
-public final class TrustedCoreStore {
+public final class TrustedCoreStore: Sendable {
     private struct Manifest: Codable {
         var kind: String
         var token: String
@@ -80,16 +81,16 @@ public final class TrustedCoreStore {
     private let root: URL
     private let owner: uid_t
     private let lock = NSLock()
-    private var activeTokens = Set<String>()
-    private var rolledBackTokens = Set<String>()
-    private let metadataLoader: ((String, String, HelperOperationContext) throws -> OfficialCoreRelease)?
-    private let toolRunner: ((String, [String], Int, HelperOperationContext) throws -> Data)?
+    private let activeTokens = OSAllocatedUnfairLock(initialState: Set<String>())
+    private let rolledBackTokens = OSAllocatedUnfairLock(initialState: Set<String>())
+    private let metadataLoader: (@Sendable (String, String, HelperOperationContext) throws -> OfficialCoreRelease)?
+    private let toolRunner: (@Sendable (String, [String], Int, HelperOperationContext) throws -> Data)?
     public convenience init(root: URL, owner: uid_t = 0) {
         self.init(root: root, owner: owner, metadataLoader: nil, toolRunner: nil)
     }
     init(root: URL, owner: uid_t,
-         metadataLoader: ((String, String, HelperOperationContext) throws -> OfficialCoreRelease)?,
-         toolRunner: ((String, [String], Int, HelperOperationContext) throws -> Data)?) {
+         metadataLoader: (@Sendable (String, String, HelperOperationContext) throws -> OfficialCoreRelease)?,
+         toolRunner: (@Sendable (String, [String], Int, HelperOperationContext) throws -> Data)?) {
         self.root = root; self.owner = owner
         self.metadataLoader = metadataLoader; self.toolRunner = toolRunner
     }
@@ -115,8 +116,8 @@ public final class TrustedCoreStore {
         if FileManager.default.fileExists(atPath: current.path) {
             let manifest = try read(current)
             guard manifest.kind == kind else { throw HelperFailure("update_store_invalid") }
-            if !manifest.committed && !activeTokens.contains(manifest.token) {
-                rolledBackTokens.insert(manifest.token)
+            if !manifest.committed && !activeTokens.withLock({ $0.contains(manifest.token) }) {
+                _ = rolledBackTokens.withLock { $0.insert(manifest.token) }
                 try FileManager.default.removeItem(at: current)
                 if FileManager.default.fileExists(atPath: previous.path) { try directory(previous); try FileManager.default.moveItem(at: previous, to: current) }
             } else if manifest.committed && FileManager.default.fileExists(atPath: previous.path) {
@@ -167,14 +168,15 @@ public final class TrustedCoreStore {
         request.setValue("v2rayM-privileged-updater", forHTTPHeaderField: "User-Agent")
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         let semaphore = DispatchSemaphore(value: 0)
-        let resultLock = NSLock()
-        var result: Result<Data, Error>?
+        let outcome = OSAllocatedUnfairLock<Result<Data, Error>?>(initialState: nil)
         let task = session.dataTask(with: request) { data, response, error in
-            resultLock.lock(); defer { resultLock.unlock(); semaphore.signal() }
+            defer { semaphore.signal() }
+            let result: Result<Data, Error>
             if let error { result = .failure(error) }
             else if let response = response as? HTTPURLResponse, response.statusCode == 200,
                     let data, data.count <= 4 * 1024 * 1024 { result = .success(data) }
             else { result = .failure(HelperFailure("official_release_unavailable")) }
+            outcome.withLock { $0 = result }
         }
         task.resume()
         defer { task.cancel() }
@@ -184,7 +186,7 @@ public final class TrustedCoreStore {
             guard ProcessInfo.processInfo.systemUptime < deadline else { throw HelperFailure("official_release_timeout") }
         }
         try context.check()
-        resultLock.lock(); let value = result; resultLock.unlock()
+        let value = outcome.withLock { $0 }
         return try JSONDecoder().decode(OfficialCoreRelease.self, from: value!.get())
     }
     func tool(_ path: String, _ arguments: [String], limit: Int = 2 * 1024 * 1024, context: HelperOperationContext) throws -> Data {
@@ -292,17 +294,17 @@ public final class TrustedCoreStore {
             if FileManager.default.fileExists(atPath: current.path) { try directory(current); try FileManager.default.moveItem(at: current, to: previous) }
             do { try FileManager.default.moveItem(at: stage, to: current) }
             catch { if FileManager.default.fileExists(atPath: previous.path) { try? FileManager.default.moveItem(at: previous, to: current) }; throw error }
-            activeTokens.insert(token)
+            _ = activeTokens.withLock { $0.insert(token) }
             DispatchQueue.global().asyncAfter(deadline: .now() + 120) { [weak self] in self?.expire(kind: kind, token: token) }
         case "update-rollback":
-            if rolledBackTokens.contains(token) { return HelperResponse(state: "ready") }
+            if rolledBackTokens.withLock({ $0.contains(token) }) { return HelperResponse(state: "ready") }
             let manifest = try read(current)
             guard manifest.token == token else { throw HelperFailure("update_token_mismatch") }
             // A successful finish may lose its XPC acknowledgement. Its previous
             // version has already been discarded; a late rollback cannot restore
             // it and must never delete the only committed selection.
             guard !manifest.committed else { throw HelperFailure("update_already_committed") }
-            activeTokens.remove(token); rolledBackTokens.insert(token)
+            _ = activeTokens.withLock { $0.remove(token) }; _ = rolledBackTokens.withLock { $0.insert(token) }
             try FileManager.default.removeItem(at: current)
             if FileManager.default.fileExists(atPath: previous.path) { try directory(previous); try FileManager.default.moveItem(at: previous, to: current) }
         case "update-finish":
@@ -312,7 +314,7 @@ public final class TrustedCoreStore {
             let manifestURL = current.appendingPathComponent("manifest.json")
             try JSONEncoder().encode(manifest).write(to: manifestURL, options: .atomic)
             try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: manifestURL.path)
-            activeTokens.remove(token)
+            _ = activeTokens.withLock { $0.remove(token) }
             if FileManager.default.fileExists(atPath: previous.path) { try directory(previous); try FileManager.default.removeItem(at: previous) }
         case "update-discard":
             if FileManager.default.fileExists(atPath: stage.path) { try directory(stage); try FileManager.default.removeItem(at: stage) }
@@ -322,7 +324,7 @@ public final class TrustedCoreStore {
     }
     private func expire(kind: String, token: String) {
         lock.lock(); defer { lock.unlock() }
-        guard activeTokens.remove(token) != nil else { return }
+        guard activeTokens.withLock({ $0.remove(token) }) != nil else { return }
         // base() recovers an activation that never received its successful restart acknowledgement.
         _ = try? base(kind)
     }

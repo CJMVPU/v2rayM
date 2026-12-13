@@ -1,0 +1,64 @@
+import Foundation
+import V2rayMApplication
+import V2rayMDomain
+
+extension NativeRuntimeHost {
+    func refreshHealthEndpoint(_ settings: SettingsValue) async {
+        guard let session = serving, session.supportsRenewal else { return }
+        let endpoint = HealthEndpoint.validated(settings["SpeedTestItem"]["SpeedPingTestUrl"].text)
+        guard endpoint != session.healthEndpoint else { return }
+        serving?.healthEndpoint = endpoint
+        // The edit is already committed. Finish cancelling even if the editor disappears.
+        let core = embedded
+        let baseline = await Task { await core?.transportSample(for: session.sessionID, flags: 4) }.value
+        guard serving?.sessionID == session.sessionID else { return }
+        transportHealth.reset(to: baseline)
+        if endpoint == nil { history.append(source: "runtime", lines: ["自动健康检查暂停，延迟测试地址需使用 HTTPS"]) }
+    }
+
+    public func maintainTransport(session: UUID, wake: Bool) async -> TransportMaintenanceResult {
+        let endpoint = healthEndpoint
+        func blocked() -> TransportMaintenanceResult? {
+            if Task.isCancelled || closing { return .cancelled }
+            guard initialized, serving?.sessionID == session else { return .staleSession }
+            if operation != nil || tasks.updateTask != nil || tasks.regionTask != nil || tasks.speedTest != nil || endpoint != healthEndpoint { return .busy }
+            guard runtimeFailure == nil else { return .unhealthy }
+            if wake && serving?.supportsRenewal != true { return .unsupported }
+            return nil
+        }
+        if let reason = blocked() { return reason }
+        guard maintaining == nil else { return .busy }
+        guard let embedded else { return .unhealthy }
+        maintaining = session
+        defer { maintaining = nil }
+        let totals = await embedded.transportSample(for: session, flags: wake ? 7 : 0, endpoint: wake ? endpoint : nil)
+        if let reason = blocked() { return reason }
+        guard let totals else { return .unhealthy }
+        if wake {
+            transportHealth.reset(to: totals)
+            history.append(source: "runtime", lines: ["网络唤醒，已更新 XHTTP 和 DoH 连接池，保留当前代理会话"])
+            return .renewed
+        }
+        let (sample, action) = transportHealth.consume(totals, now: Date())
+        let now = Date()
+        if sample.ProbeMS != 0 {
+            let result = sample.ProbeMS > 0 ? "响应耗时 " + String(sample.ProbeMS) + "ms" : "未收到响应"
+            history.append(source: "runtime", lines: ["代理 HTTPS 检查 " + result])
+        }
+        if action.restart && now >= restartAllowed && serving?.supportsRenewal == true {
+            restartAllowed = now.addingTimeInterval(600)
+            history.append(source: "runtime", lines: ["[Warning] 连接池更新后代理仍连续失败，申请恢复会话。" + sample.summary])
+            return .unhealthy
+        }
+        if action.flags != 0 || action.probe {
+            let endpoint = action.probe ? healthEndpoint : nil
+            guard action.flags != 0 || endpoint != nil else { return .healthy }
+            let updated = await embedded.transportSample(for: session, flags: action.flags, endpoint: endpoint)
+            if let blocked = blocked() { return blocked }
+            guard updated != nil else { return .unhealthy }
+            let detail = (action.xhttp ? "已更新 XHTTP。 " : "") + (action.dns ? "已更新 DoH。 " : "")
+            history.append(source: "runtime", lines: ["[Warning] " + detail + sample.summary])
+        }
+        return action.flags != 0 ? .renewed : .healthy
+    }
+}

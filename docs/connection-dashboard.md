@@ -23,7 +23,7 @@ dark background/panel colors; system light appearance does not select a light th
   positions; the redundant current-connection heading is omitted. Hover slightly enlarges and tilts the disc inside its fixed hit region. The node and recent-connection cards use the same depth effect. Hover is tested against the inset disc radius,
   excluding ring tracks and square bounding-box corners. Gauge tooltips and the
   Settings home-display explanation section are removed. Source attribution
-  remains bundled in Resources/Globe/ATTRIBUTION.txt.
+  remains bundled in Resources/CityData/ATTRIBUTION.txt.
   Diameter is bounded by both width and the space remaining above the trend.
   Protocol and mode labels surround the circle; latency is explicitly the last
   node test, not a live path measurement.
@@ -77,16 +77,20 @@ points, centering the displayed rows. Long hosts truncate in the middle while th
 hover retains the complete destination and estimated location. Empty-state
 messages, record ordering and Reduce Motion behavior are unchanged.
 
-## Location and historical map
+## Offline city lookup
 
 The selected node can use system DNS to look up its city. Recent connections use the
 IP already present in the access record and the offline city database. A domain-only
 destination keeps its name with an unknown location. Viewing these records issues
 no DNS queries. The location database maps IPv4 and IPv6 change points and an
-indexed places.bin table. A gap marker represents uncovered addresses. Both the
-source attribution and the original location coordinates are retained.
+indexed places.bin table. A gap marker represents uncovered addresses. Each group of
+64 change points has a searchable starting offset. Records share address prefixes,
+omit trailing zeroes and use three-byte place identifiers. Place records share
+country and city labels. Coordinates are discarded during generation. The
+DB-IP attribution and pinned source hash ship with the tables. The Xray routing
+files geoip.dat and geosite.dat have an independent update cycle.
 Regenerate missing geographic resources with `scripts/project-tool prepare-macos-geo`;
-verify fixed input/output digests with `--verify-only`. Retired map designs remain in Git history.
+verify fixed input/output digests with `--verify-only`.
 
 ## Verification
 

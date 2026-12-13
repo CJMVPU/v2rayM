@@ -10,15 +10,15 @@ private final class LookupClock: @unchecked Sendable {
 }
 private actor LookupFixture {
     var calls = 0
-    func lookup(_ host: String) -> GlobePlace? {
+    func lookup(_ host: String) -> IPLocation? {
         calls += 1
-        return calls == 1 ? nil : GlobePlace(city: "Location \(calls)", latitude: 1, longitude: 2)
+        return calls == 1 ? nil : IPLocation(city: "Location \(calls)")
     }
 }
-final class GlobeLookupCacheTests: XCTestCase {
+final class CityLookupCacheTests: XCTestCase {
     func testFailureRetriesThenSuccessfulLocationExpiresForTheSameHost() async {
         let clock = LookupClock(), fixture = LookupFixture()
-        let cache = GlobeLookupCache(successTTL: 100, failureTTL: 10, now: { clock.now() }) { await fixture.lookup($0) }
+        let cache = CityLookupCache(successTTL: 100, failureTTL: 10, now: { clock.now() }) { await fixture.lookup($0) }
         let first = await cache.resolve("example.com")
         XCTAssertNil(first)
         clock.advance(9)
@@ -36,7 +36,7 @@ final class GlobeLookupCacheTests: XCTestCase {
     }
     func testCapacityEvictsOldestWithoutClearingOtherCachedHosts() async {
         let clock = LookupClock(), fixture = LookupFixture()
-        let cache = GlobeLookupCache(capacity: 2, now: { clock.now() }) { await fixture.lookup($0) }
+        let cache = CityLookupCache(capacity: 2, now: { clock.now() }) { await fixture.lookup($0) }
         _ = await cache.resolve("first.example"); clock.advance(1)
         _ = await cache.resolve("second.example"); clock.advance(1)
         _ = await cache.resolve("third.example")

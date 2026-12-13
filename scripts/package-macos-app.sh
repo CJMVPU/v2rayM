@@ -10,7 +10,7 @@ fi
 "$repo_root/scripts/project-tool" check-macos-product-boundaries
 "$repo_root/scripts/project-tool" prepare-macos-geo --verify-only
 for resource in ipv4.bin ipv6.bin places.bin ATTRIBUTION.txt; do
-  if [[ ! -s "$repo_root/macos/Native/Sources/V2rayM/Resources/Globe/$resource" ]]; then
+  if [[ ! -s "$repo_root/macos/Native/Sources/V2rayM/Resources/CityData/$resource" ]]; then
     echo "Missing geolocation resource: $resource. See docs/connection-dashboard.md before packaging." >&2
     exit 1
   fi

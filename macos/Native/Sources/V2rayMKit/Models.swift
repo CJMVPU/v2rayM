@@ -1,6 +1,6 @@
 import Foundation
 
-public struct RuntimeStatus: Codable, Equatable {
+public struct RuntimeStatus: Codable, Sendable, Equatable {
     public var coreRunning: Bool
     public var currentProfileId: String?
     public var currentProfileName: String?
@@ -21,7 +21,7 @@ public struct RuntimeStatus: Codable, Equatable {
     public var capabilities: [String]?
     public var coreProcessIds: [Int32]?
 }
-public struct Profile: Codable, Identifiable, Equatable {
+public struct Profile: Codable, Sendable, Identifiable, Equatable {
     public var id: String { indexId }
     public var indexId: String
     public var remarks: String
@@ -45,7 +45,7 @@ public struct Profile: Codable, Identifiable, Equatable {
     public var todayDown: Double?
 }
 /// Fast-changing observations are separate from the full node document.
-public struct ProfileObservation: Codable, Equatable {
+public struct ProfileObservation: Codable, Sendable, Equatable {
     public var indexId: String
     public var delay: Int
     public var totalUp: Double
@@ -62,7 +62,7 @@ public struct ProfileObservation: Codable, Equatable {
         }
     }
 }
-public struct Subscription: Codable, Identifiable, Equatable {
+public struct Subscription: Codable, Sendable, Identifiable, Equatable {
     public var id: String
     public var remarks: String
     public var url: String
@@ -87,7 +87,7 @@ public struct ProfileRemovalResult: Equatable, Sendable {
     public let stoppedServing: Bool
 }
 
-public struct LogEntry: Codable, Identifiable, Equatable {
+public struct LogEntry: Codable, Sendable, Identifiable, Equatable {
     public var timestamp: String
     public var source: String
     public var message: String
@@ -99,12 +99,12 @@ public struct LogEntry: Codable, Identifiable, Equatable {
     }
     public var displayMessage: String { message.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n") }
 }
-public struct LogTail: Codable {
+public struct LogTail: Codable, Sendable {
     public var items: [LogEntry]
     public var latestSequence: Int64
     public var generation: Int64
 }
-public struct RoutingProfile: Codable, Identifiable, Equatable {
+public struct RoutingProfile: Codable, Sendable, Identifiable, Equatable {
     public var id: String
     public var remarks: String
     public var isActive: Bool

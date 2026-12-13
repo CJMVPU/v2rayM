@@ -18,3 +18,4 @@ public typealias CommandFailurePolicy = V2rayMDomain.CommandFailurePolicy
 public typealias NativePollingRuntime = V2rayMApplication.NativePollingRuntime
 public typealias NativePollingService = V2rayMApplication.NativePollingService
 public typealias NativeModuleUpdateCompletion = V2rayMDomain.NativeModuleUpdateCompletion
+public typealias RecoveryDeferral = V2rayMApplication.RecoveryDeferral

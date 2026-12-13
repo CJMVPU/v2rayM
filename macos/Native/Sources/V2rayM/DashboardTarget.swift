@@ -5,12 +5,12 @@ enum PageLayout {
 }
 
 private struct OpenDashboardPage: EnvironmentKey {
-    static let defaultValue: (Page) -> Void = { _ in }
+    static let defaultValue: @MainActor @Sendable (Page) -> Void = { _ in }
 }
 
 extension EnvironmentValues {
     @Entry var dashboardNavigationLocked = false
-    var openDashboardPage: (Page) -> Void {
+    var openDashboardPage: @MainActor @Sendable (Page) -> Void {
         get { self[OpenDashboardPage.self] }
         set { self[OpenDashboardPage.self] = newValue }
     }

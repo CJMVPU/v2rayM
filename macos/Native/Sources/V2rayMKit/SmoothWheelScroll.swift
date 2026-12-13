@@ -80,5 +80,5 @@ import QuartzCore
         link = nil
         movement = nil
     }
-    deinit { link?.invalidate() }
+    isolated deinit { link?.invalidate() }
 }

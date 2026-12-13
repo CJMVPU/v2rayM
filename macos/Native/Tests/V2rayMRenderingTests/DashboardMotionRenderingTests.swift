@@ -8,7 +8,7 @@ import SwiftUI
 @MainActor private final class MotionFixture: ObservableObject {
     @Published var active = false
     @Published var ready = false
-    @Published var rows: [GlobeConnection] = []
+    @Published var rows: [RecentConnection] = []
 }
 private struct MotionFixtureView: View {
     @ObservedObject var fixture: MotionFixture
@@ -30,9 +30,9 @@ final class DashboardMotionRenderingTests: XCTestCase {
             throw XCTSkip("Set V2RAYM_MOTION_RENDER_DIRECTORY to capture live animation phases")
         }
         AppFont.register()
-        func rows(_ group: Int) throws -> [GlobeConnection] {
+        func rows(_ group: Int) throws -> [RecentConnection] {
             try (1...7).map { index in
-                try XCTUnwrap(GlobeConnection.parse(LogEntry(timestamp: "2026-11-16T12:00:00Z", source: "core",
+                try XCTUnwrap(RecentConnection.parse(LogEntry(timestamp: "2026-11-16T12:00:00Z", source: "core",
                     message: "from tcp:127.0.0.1:1234 accepted tcp:192.0.\(group).\(index):443 [socks >> proxy]", sequence: Int64(index))))
             }
         }

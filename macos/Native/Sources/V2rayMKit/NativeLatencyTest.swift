@@ -91,7 +91,7 @@ extension NativeConfigurationStore {
     func recordLatency(_ delay: Int, for profile: Profile, speed: Double? = nil, ipInfo: String? = nil,
                        original: SettingsValue? = nil, attempt: NativeDiagnosticAttempt? = nil) throws -> Bool {
         let db = try RuntimeDatabase(url: databaseURL, writable: true)
-        return try db.transaction {
+        return try db.transaction { db in
             try Task.checkCancellation()
             guard let row = try db.query("SELECT * FROM ProfileItem WHERE IndexId=?", [.text(profile.id)]).first else { return false }
             if let original, Self.nodeDocument(from: row) != original { return false }

@@ -7,12 +7,12 @@ final class GeoTests: XCTestCase {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? fm.removeItem(at: root) }
-        let target = root.appendingPathComponent("macos/Native/Sources/V2rayM/Resources/Globe")
+        let target = root.appendingPathComponent("macos/Native/Sources/V2rayM/Resources/CityData")
         try fm.createDirectory(at: target, withIntermediateDirectories: true)
         try fm.createDirectory(at: lockFile(root).deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data("DB-IP".utf8).write(to: target.appendingPathComponent("ATTRIBUTION.txt"))
         let archive = root.appendingPathComponent("fixture.csv.gz")
-        let sample = "1.0.0.1,1.0.0.2,NA,US,,\"Some, City\",41,-87\r\n::1,::2,EU,FR,,Paris,48,2\r\n"
+        let sample = "1.0.0.1,1.0.0.2,NA,US,,\"Some, City\",41,-87\r\n1.0.0.3,1.0.0.4,NA,US,,\"Some, City\",42,-88\r\n::1,::2,EU,FR,,Paris,48,2\r\n"
         try output(["/usr/bin/gzip", "-c"], input: Data(sample.utf8)).write(to: archive)
         let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let server = Process(), control = Pipe(), ready = Pipe()
@@ -39,6 +39,9 @@ final class GeoTests: XCTestCase {
         try setPin(sha)
         try prepareGeo(root: root, args: [])
         try prepareGeo(root: root, args: ["--verify-only"])
+        let places = try Data(contentsOf: target.appendingPathComponent("places.bin"))
+        XCTAssertEqual(String(decoding: places.prefix(8), as: UTF8.self), "V2MLOC02")
+        XCTAssertEqual(Array(places[8..<12]), [0, 0, 0, 2], "Coordinates must not split a country/city pair")
         let before = try geoNames.map { try fileDigest(target.appendingPathComponent($0)) }
         try prepareGeo(root: root, args: ["--source", archive.path])
         XCTAssertEqual(try geoNames.map { try fileDigest(target.appendingPathComponent($0)) }, before)

@@ -13,6 +13,20 @@ final class RollingLogBufferTests: XCTestCase {
         XCTAssertEqual(buffer.entries.map(\.sequence), [1, 2, 3])
         XCTAssertEqual(buffer.entries[0].id, first)
     }
+    func testRepeatedWrapAndCharacterPressure() {
+        let logs = NativeRuntimeLog()
+        let batch = (0..<1000).map { "entry-\($0)" }
+        for _ in 0..<120 { logs.append(source: "test", lines: batch) }
+        let tail = logs.tail(after: 119998, limit: 10000)
+        XCTAssertEqual(tail.items.map(\.sequence), [119999,120000])
+        let retained = logs.snapshot()
+        XCTAssertEqual(retained.entries.count, 10000)
+        XCTAssertEqual(retained.head, 110000)
+        XCTAssertEqual(retained.entries.first?.sequence, 110001)
+        logs.append(source: "test", lines: Array(repeating: String(repeating: "x", count: 10000), count: 900))
+        XCTAssertLessThan(logs.snapshot().entries.count, 800)
+    }
+
     func testOnlyTheOldestRowsAreEvictedAtCapacity() throws {
         var buffer = RollingLogBuffer(maximumLines: 3)
         buffer.append(try (1...4).map(entry))

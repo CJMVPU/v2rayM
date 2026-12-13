@@ -2,6 +2,23 @@ import XCTest
 @testable import V2rayMKit
 
 final class TransportHealthTests: XCTestCase {
+    func testCumulativeCountersOnlyAdvanceOnConsumption() {
+        var policy = TransportHealth()
+        let now = Date()
+        let first = TransportSample(OK: 6, Failed: 3, DNSFailed: 2)
+        let second = TransportSample(OK: 8, Failed: 4, DNSFailed: 3)
+        _ = policy.consume(first, now: now)
+        let delta = policy.consume(second, now: now + 2).0
+        XCTAssertEqual(delta.OK, 2)
+        XCTAssertEqual(delta.Failed, 1)
+        XCTAssertEqual(delta.DNSFailed, 1)
+        XCTAssertEqual(policy.consume(second, now: now + 4).0.OK, 0)
+        policy.reset(to: second)
+        XCTAssertEqual(policy.consume(second, now: now + 6).1, TransportAction())
+        XCTAssertNil(HealthEndpoint.validated("https://user:pass@localhost/"))
+        XCTAssertNil(HealthEndpoint.validated("http://localhost/"))
+    }
+
     func testIndependentWindowsAndProbeFailuresRequiredForEscalation() {
         var policy = TransportHealth()
         let now = Date()

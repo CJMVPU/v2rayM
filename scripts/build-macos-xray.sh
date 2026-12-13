@@ -59,6 +59,7 @@ if (( library )); then
   "$go" test ./infra/conf ./app/dns ./transport/internet/splithttp -run '^TestV2rayM' -count=1 -timeout=60s -v
   mkdir v2raymlib
   cp "$repo"/scripts/xray/library/*.go v2raymlib/
+  "$go" test ./v2raymlib -run "^TestV2rayM" -count=1 -timeout=90s -v
   binary="$out/libV2rayMXray.dylib"
   "$go" build "${flags[@]}" -buildmode=c-shared -o "$binary" ./v2raymlib
   install_name_tool -id @rpath/libV2rayMXray.dylib "$binary"

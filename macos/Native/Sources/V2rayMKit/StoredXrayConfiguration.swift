@@ -14,7 +14,7 @@ extension NativeConfigurationStore {
         let directory = databaseURL.deletingLastPathComponent()
         let settings = try readSettings()
         let db = try RuntimeDatabase(url: databaseURL)
-        let snapshot = try db.transaction(writable: false) {
+        let snapshot = try db.transaction(writable: false) { db in
             let route = try db.query("SELECT * FROM RoutingItem ORDER BY COALESCE(IsActive, 0) DESC, rowid LIMIT 1").first
             let dns = try db.query("SELECT * FROM DNSItem WHERE CoreType = 2 LIMIT 1").first
             let template = try db.query("SELECT * FROM FullConfigTemplateItem WHERE CoreType = 2 LIMIT 1").first

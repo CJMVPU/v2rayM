@@ -25,9 +25,6 @@ struct ProjectTool {
                 for name in try verifiedPatchNames(root: root, pin: readObject(lockFile(root)), library: args.dropFirst().contains("--library")) { print(name) }
             case "xray-library-receipt":
                 try writeLibraryReceipt(root: root, binary: optionURL("--library", in: args))
-            case "prepare-globe-geo":
-                guard args.count == 3 else { throw ToolFailure("Expected source archive and output directory") }
-                try compileGeo(URL(fileURLWithPath: args[1]), to: URL(fileURLWithPath: args[2]))
             case "prepare-macos-geo":
                 try prepareGeo(root: root, args: Array(args.dropFirst()))
             case "macos-build-manifest":

@@ -4,8 +4,8 @@ import Network
 /// Observe physical paths separately so our own utun restart does not trigger
 /// another recovery. No SSIDs or network credentials are read.
 @MainActor protocol NetworkEvents: AnyObject {
-    func observe(sleep: @escaping @MainActor (Bool) -> Void, change: @escaping @MainActor (Bool) -> Void,
-                 resume: @escaping @MainActor () -> Void)
+    func observe(sleep: @escaping @MainActor @Sendable (Bool) -> Void, change: @escaping @MainActor @Sendable (Bool) -> Void,
+                 resume: @escaping @MainActor @Sendable () -> Void)
 }
 
 @MainActor final class NetworkLifecycle: NetworkEvents {
@@ -13,8 +13,8 @@ import Network
     private var observers: [NSObjectProtocol] = []
     private var paths: [Int: String] = [:]
     private var signature: String?
-    func observe(sleep: @escaping @MainActor (Bool) -> Void,
-         change: @escaping @MainActor (Bool) -> Void, resume: @escaping @MainActor () -> Void) {
+    func observe(sleep: @escaping @MainActor @Sendable (Bool) -> Void,
+         change: @escaping @MainActor @Sendable (Bool) -> Void, resume: @escaping @MainActor @Sendable () -> Void) {
         let center = NSWorkspace.shared.notificationCenter
         for (name, asleep) in [(NSWorkspace.willSleepNotification, true), (NSWorkspace.didWakeNotification, false)] {
             observers.append(center.addObserver(forName: name, object: nil, queue: .main) { _ in
@@ -46,7 +46,7 @@ import Network
             monitors.append(monitor)
         }
     }
-    deinit {
+    isolated deinit {
         monitors.forEach { $0.cancel() }
         for observer in observers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
     }

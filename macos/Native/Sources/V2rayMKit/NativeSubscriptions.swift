@@ -1,4 +1,6 @@
 import Foundation
+import V2rayMDomain
+import V2rayMApplication
 
 extension NativeConfigurationStore {
     func subscription(id: String) throws -> Subscription {
@@ -35,7 +37,7 @@ extension NativeConfigurationStore {
         _ = try SubscriptionDownload.headers(input["requestHeaders"].text)
         let db = try RuntimeDatabase(url: databaseURL, writable: true)
         let key = id ?? UUID().uuidString
-        return try db.transaction {
+        return try db.transaction { db in
             if id == nil {
                 _ = try db.query("INSERT INTO SubItem (Id,Enabled,UserAgent,Sort,AutoUpdateInterval,UpdateTime) VALUES (?,1,'',0,0,0)", [.text(key)])
             }
@@ -94,7 +96,9 @@ enum SubscriptionDownload {
 }
 
 extension SubscriptionDownload {
-    static func fetch(_ subscription: Subscription, proxyEndpoints: ProxyEndpoints?, converter: String) async throws -> [RuntimeDatabase.Row] {
+    static func fetch(_ subscription: Subscription, route: SubscriptionRoute, proxyEndpoints: ProxyEndpoints?,
+                      converter: String, limits: SubscriptionBudget = .init()) async throws -> [RuntimeDatabase.Row] {
+        var budget = limits
         var addresses = [subscription.url]
         if let target = subscription.convertTarget, !target.isEmpty {
             guard !converter.isEmpty, converter.contains("{0}"),
@@ -117,14 +121,14 @@ extension SubscriptionDownload {
             request.setValue("*/*", forHTTPHeaderField: "Accept")
             if !subscription.userAgent.isEmpty { request.setValue(subscription.userAgent, forHTTPHeaderField: "User-Agent") }
             for (key, value) in try headers(subscription.requestHeaders ?? "") { request.setValue(value, forHTTPHeaderField: key) }
-            let content: String
-            do { content = try await download(request, proxyEndpoints: proxyEndpoints) }
-            catch {
-                try Task.checkCancellation()
-                guard proxyEndpoints != nil else { throw error }
-                content = try await download(request, proxyEndpoints: nil)
+            let content = try await SubscriptionTransfer.load(route: route, endpoints: proxyEndpoints) { endpoints in
+                try await download(request, proxyEndpoints: endpoints, maximumBytes: budget.remainingBytes)
             }
-            rows += try ShareLinkImport.decode(content, subscriptionName: subscription.remarks)
+            try Task.checkCancellation()
+            let batch = try ShareLinkImport.decode(content, subscriptionName: subscription.remarks,
+                                                   maximumBytes: budget.remainingBytes, maximumNodes: budget.remainingNodes)
+            try budget.consume(bytes: content.utf8.count, nodes: batch.count)
+            rows += batch
         }
         if let pattern = subscription.filter, !pattern.isEmpty {
             let regex = try NSRegularExpression(pattern: pattern)
@@ -137,16 +141,26 @@ extension SubscriptionDownload {
         return rows
     }
 
-    static func download(_ request: URLRequest, proxyEndpoints: ProxyEndpoints?) async throws -> String {
+    static func download(_ request: URLRequest, proxyEndpoints: ProxyEndpoints?, maximumBytes: Int = 16 * 1024 * 1024) async throws -> String {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpCookieStorage = nil
         configuration.urlCache = nil
         configuration.connectionProxyDictionary = SystemProxyController.connectionProxyDictionary(proxyEndpoints)
         let session = URLSession(configuration: configuration)
         defer { session.invalidateAndCancel() }
-        let (file, response) = try await session.download(for: request)
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-              let text = String(data: try Data(contentsOf: file), encoding: .utf8) else { throw ClientFailure("subscription_download_failed") }
+        let (stream, response) = try await session.bytes(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw ClientFailure("subscription_download_failed")
+        }
+        guard response.expectedContentLength <= Int64(maximumBytes) else { throw SubscriptionLimit.bytes }
+        var bytes = Data()
+        for try await byte in stream {
+            guard bytes.count < maximumBytes else { throw SubscriptionLimit.bytes }
+            if bytes.count.isMultiple(of: 16384) { try Task.checkCancellation() }
+            bytes.append(byte)
+        }
+        try Task.checkCancellation()
+        guard let text = String(data: bytes, encoding: .utf8) else { throw ClientFailure("subscription_download_failed") }
         return text
     }
 }
@@ -236,7 +250,7 @@ extension NativeConfigurationStore {
 
     func commitSubscription(_ plan: SubscriptionReplacement) throws {
         let db = try RuntimeDatabase(url: databaseURL, writable: true)
-        try db.transaction {
+        try db.transaction { db in
             guard try subscriptionRows(plan.subscription, db: db) == plan.previous else {
                 throw ClientFailure("subscription_edit_conflict")
             }

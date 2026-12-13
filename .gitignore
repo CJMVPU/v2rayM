@@ -22,6 +22,5 @@ DerivedData/
 *.code-workspace
 .history/
 
-# Generated offline globe lookup tables
-macos/Native/Sources/V2rayM/Resources/Globe/*.bin
-macos/Native/Sources/V2rayM/Resources/Globe/places.json
+# Generated offline city lookup tables
+macos/Native/Sources/V2rayM/Resources/CityData/*.bin

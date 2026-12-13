@@ -13,11 +13,24 @@ import V2rayMKit
 }
 @MainActor final class LogObservation: ObservableObject {
     @Published var entries: [LogEntry] = [] { didSet { position = nil } }
+    private weak var source: NativeRuntimeHost?
     private var epoch = UUID()
+
+    func invalidate(from host: NativeRuntimeHost) {
+        source = host
+        objectWillChange.send()
+    }
+
+    func snapshot() -> ([LogEntry], NativeLogDocument.HistoryPosition?) {
+        guard let source else { return (entries, position) }
+        let value = source.logSnapshot()
+        return (value.entries, .init(epoch: epoch, headOffset: value.head))
+    }
     private(set) var position: NativeLogDocument.HistoryPosition?
 
-    func restartHistory() { epoch = UUID(); position = nil }
+    func restartHistory() { source = nil; epoch = UUID(); position = nil }
     func publish(_ history: RollingLogBuffer) {
+        source = nil
         entries = history.entries
         position = .init(epoch: epoch, headOffset: history.headOffset)
     }
@@ -28,9 +41,10 @@ import V2rayMKit
 struct ObservedLogConsole: View {
     @ObservedObject var state: LogObservation
     var body: some View {
-        LogConsole(entries: state.entries, position: state.position, document: state.document)
+        let (entries, position) = state.snapshot()
+        LogConsole(entries: entries, position: position, document: state.document)
             .overlay {
-                if state.entries.isEmpty {
+                if entries.isEmpty {
                     Text("暂无日志").font(AppFont.body).foregroundStyle(DashboardTheme.muted)
                         .allowsHitTesting(false)
                 }

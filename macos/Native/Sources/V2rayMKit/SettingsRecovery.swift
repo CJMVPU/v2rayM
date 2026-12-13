@@ -21,7 +21,7 @@ extension NativeConfigurationStore {
     func beginEdit(table: ConfigurationTable?, regional: RegionalRecovery? = nil) throws {
         guard !FileManager.default.fileExists(atPath: editJournal.path) else { throw ClientFailure("settings_recovery_required") }
         let db = try RuntimeDatabase(url: databaseURL)
-        let snapshot = try db.transaction(writable: false) {
+        let snapshot = try db.transaction(writable: false) { db in
             let rows = try table.map { try db.query("SELECT * FROM " + $0.rawValue + " ORDER BY rowid") } ?? []
             let dns = regional == nil ? nil : try db.query("SELECT * FROM DNSItem ORDER BY rowid")
             return EditSnapshot(settings: try readSettings(), table: table, rows: rows, regional: regional, regionalDNS: dns)
@@ -43,7 +43,7 @@ extension NativeConfigurationStore {
         guard let saved = try pendingEdit() else { return }
         if let table = saved.table {
             let db = try RuntimeDatabase(url: databaseURL, writable: true)
-            func restore(_ table: ConfigurationTable, rows: [RuntimeDatabase.Row]) throws {
+            func restore(_ db: RuntimeDatabase, _ table: ConfigurationTable, rows: [RuntimeDatabase.Row]) throws {
                 _ = try db.query("DELETE FROM " + table.rawValue)
                 for row in rows {
                     let keys = row.keys.sorted()
@@ -52,9 +52,9 @@ extension NativeConfigurationStore {
                     _ = try db.query("INSERT INTO " + table.rawValue + " (" + columns + ") VALUES (" + params + ")", keys.compactMap { row[$0] })
                 }
             }
-            try db.transaction {
-                try restore(table, rows: saved.rows)
-                if let dns = saved.regionalDNS { try restore(.dns, rows: dns) }
+            try db.transaction { db in
+                try restore(db, table, rows: saved.rows)
+                if let dns = saved.regionalDNS { try restore(db, .dns, rows: dns) }
             }
         }
         if let region = saved.regional {

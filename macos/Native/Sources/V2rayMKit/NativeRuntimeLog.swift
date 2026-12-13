@@ -33,8 +33,12 @@ final class NativeRuntimeLog: @unchecked Sendable {
         let cursor = after > sequence ? 0 : max(0, after)
         // append assigns consecutive sequence numbers and both retention limits evict from the front.
         let count = min(sequence - cursor, Int64(min(10_000, max(1, limit))))
-        return LogTail(items: Array(buffer.entries.suffix(Int(count))), latestSequence: sequence, generation: generation)
+        return LogTail(items: buffer.latest(Int(count)), latestSequence: sequence, generation: generation)
     }
+    func snapshot() -> (entries: [LogEntry], head: Int) {
+        lock.withLock { (buffer.entries, buffer.headOffset) }
+    }
+
     private func filteredSnapshot(_ filter: String?) -> [LogEntry] {
         let snapshot = lock.withLock { buffer.entries }
         return RuntimeSearch.filter(snapshot, pattern: filter, budget: .milliseconds(200)) { [$0.source + " " + $0.message] }
@@ -58,4 +62,10 @@ final class NativeRuntimeLog: @unchecked Sendable {
         buffer = RollingLogBuffer()
         generation += 1
     }
+}
+
+extension NativeRuntimeHost {
+    /// Called only while the log reader needs a display snapshot. The runtime
+    /// owns the sole history and its lock covers both the entries and position.
+    public nonisolated func logSnapshot() -> (entries: [LogEntry], head: Int) { history.snapshot() }
 }

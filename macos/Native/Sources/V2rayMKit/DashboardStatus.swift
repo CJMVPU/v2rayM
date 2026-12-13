@@ -1,6 +1,6 @@
 import Foundation
 
-public struct RuntimeTraffic: Codable, Equatable {
+public struct RuntimeTraffic: Codable, Sendable, Equatable {
     public var proxyUp: Double
     public var proxyDown: Double
     public var directUp: Double
@@ -17,7 +17,7 @@ public struct RuntimeTraffic: Codable, Equatable {
     }
 }
 
-public enum DashboardStatus: Equatable {
+public enum DashboardStatus: Equatable, Sendable {
     case recovering, offline, updating, changing, faulted, stale, tun, system, local, stopped
     public static func resolve(ready: Bool, updating: Bool, busy: Bool, recovery: Bool,
                                state: RuntimeStatus?, tunRunning: Bool, systemProxy: Bool,

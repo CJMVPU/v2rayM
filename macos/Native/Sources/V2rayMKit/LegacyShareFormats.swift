@@ -1,3 +1,4 @@
+import V2rayMDomain
 import Foundation
 
 extension ShareLinkImport {
@@ -76,7 +77,7 @@ extension ShareLinkImport {
 }
 
 extension ShareLinkImport {
-    static func sip008(_ document: SettingsValue) throws -> [RuntimeDatabase.Row]? {
+    static func sip008(_ document: SettingsValue, maximumNodes: Int = .max) throws -> [RuntimeDatabase.Row]? {
         let servers: [SettingsValue]
         if case .array(let items) = document["servers"], document["outbounds"] == .null {
             servers = items
@@ -86,6 +87,7 @@ extension ShareLinkImport {
             return nil
         }
         guard !servers.isEmpty else { throw ClientFailure("profile_import_empty") }
+        guard servers.count <= maximumNodes else { throw SubscriptionLimit.nodes }
         return try servers.map { item in
             guard case .string(let host) = item["server"], !host.isEmpty,
                   let port = Int64(item["server_port"].text), (1...65535).contains(port),

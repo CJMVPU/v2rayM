@@ -42,7 +42,7 @@ extension NativeConfigurationStore {
     func saveCoreConfigurationProfile(_ kind: CoreConfigurationProfile, input: SettingsValue) throws {
         try kind.validate(input)
         let db = try RuntimeDatabase(url: databaseURL, writable: true)
-        try db.transaction {
+        try db.transaction { db in
             guard let row = try db.query("SELECT Id FROM " + kind.table.rawValue + " WHERE CoreType=2 ORDER BY rowid LIMIT 1").first,
                   let id = row["Id"] else { throw ClientFailure(kind.invalid) }
             var fields = [String]()

@@ -34,7 +34,7 @@ private struct DashboardSession: View {
             .onAppear {
                 let duration = visibility.catchUpDuration
                 let reduceMotion = reduced, overridden = visibilityOverride != nil
-                visibility.phaseChanged = { [weak source] phase in
+                visibility.phaseChanged = { [weak source = self.source] phase in
                     guard !overridden else { return }
                     // Prepare the latest snapshot/replay before the render gate thaws.
                     withAnimation(phase == .catchingUp && !reduceMotion ? .easeInOut(duration: duration) : nil) {
@@ -53,7 +53,7 @@ private struct DashboardSession: View {
 }
 
 private struct DashboardContent: View, Equatable {
-    static func == (lhs: Self, rhs: Self) -> Bool { lhs.data == rhs.data && lhs.model === rhs.model }
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool { lhs.data == rhs.data && lhs.model === rhs.model }
     let data: DashboardSnapshot
     let model: AppModel
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -231,7 +231,7 @@ struct DashboardTrafficMetric: View {
 
 struct RecentConnectionsCard: View {
     @StateObject private var rowScheduler = RecentRowFlipScheduler()
-    let connections: [GlobeConnection]
+    let connections: [RecentConnection]
     let coreRunning: Bool
     var dataReady = true
     var hovered = false
@@ -241,7 +241,7 @@ struct RecentConnectionsCard: View {
             rows(displayed, active: presentedActive)
         }
     }
-    private func rows(_ connections: [GlobeConnection], active: Bool) -> some View {
+    private func rows(_ connections: [RecentConnection], active: Bool) -> some View {
         GeometryReader { geometry in
             if connections.isEmpty {
                 Text(coreRunning ? "等待新的连接记录" : "开启代理后显示连接")
@@ -262,7 +262,7 @@ struct RecentConnectionsCard: View {
 }
 
 struct RecentConnectionRow: View {
-    let connection: GlobeConnection
+    let connection: RecentConnection
     let slot: Int
     let rowOffset: CGFloat
     let scheduler: RecentRowFlipScheduler

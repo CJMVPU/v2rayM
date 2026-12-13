@@ -41,7 +41,7 @@ final class RuntimeDatabaseTests: XCTestCase {
         let routes = try await store.routingProfiles()
         XCTAssertEqual(routes.map(\.id), ["a", "b"])
         XCTAssertEqual(routes.map(\.isActive), [true, false])
-        XCTAssertThrowsError(try db.transaction {
+        XCTAssertThrowsError(try db.transaction { db in
             _ = try db.query("UPDATE ProfileItem SET Remarks='changed'")
             _ = try db.query("INSERT INTO ProfileItem(IndexId) VALUES (?)", [.text(id)])
         })

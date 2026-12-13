@@ -34,7 +34,7 @@ extension RuntimeDatabase {
             ("ProfileGroupItem", "IndexId",
                 "ChildItems varchar, SubChildItems varchar, Filter varchar, MultipleLoad integer"),
         ]
-        try transaction {
+        try transaction { _ in
             for table in tables {
                 let definitions = table.columns.components(separatedBy: ", ")
                 let primary = table.primaryKey + " varchar PRIMARY KEY NOT NULL"

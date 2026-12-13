@@ -5,10 +5,20 @@ import V2rayMDomain
 
 final class NativeMaintenanceTests: XCTestCase {
     func testLegacyCadenceAndGroupScopedFilesystemCleanup() async throws {
-        XCTAssertEqual(MaintenanceAction.due(minute: 1, geoHours: 2), [.subscriptions])
-        XCTAssertEqual(MaintenanceAction.due(minute: 60, geoHours: 2), [.subscriptions, .saveState, .cleanFiles])
-        XCTAssertEqual(MaintenanceAction.due(minute: 120, geoHours: 2), [.subscriptions, .saveState, .cleanFiles, .geo])
-        XCTAssertEqual(MaintenanceAction.due(minute: 1441, geoHours: 0), [.subscriptions])
+        let base = Date()
+        var schedule = MaintenanceSchedule(start: base)
+        XCTAssertEqual(schedule.ready(at: base + 60, geoHours: 2), [.subscriptions])
+        schedule.finish(.subscriptions, .success, at: base + 70)
+        XCTAssertEqual(schedule.delay(at: base + 70), 50)
+        XCTAssertEqual(schedule.ready(at: base + 3600, geoHours: 2), [.subscriptions, .saveState, .cleanFiles])
+        schedule.finish(.cleanFiles, .deferred, at: base + 3600)
+        XCTAssertFalse(schedule.ready(at: base + 3604, geoHours: 2).contains(.cleanFiles))
+        XCTAssertTrue(schedule.ready(at: base + 3605, geoHours: 2).contains(.cleanFiles))
+        XCTAssertEqual(schedule.ready(at: base + 7200, geoHours: 2), [.subscriptions, .saveState, .cleanFiles, .geo])
+        schedule.finish(.geo, .failed, at: base + 7200)
+        XCTAssertFalse(schedule.ready(at: base + 7499, geoHours: 2).contains(.geo))
+        XCTAssertTrue(schedule.ready(at: base + 7500, geoHours: 2).contains(.geo))
+        XCTAssertFalse(schedule.ready(at: base + 86460, geoHours: 0).contains(.geo))
 
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -30,7 +40,7 @@ final class NativeMaintenanceTests: XCTestCase {
                 if name != "Test-new.json" { try fm.setAttributes([.modificationDate: Date(timeIntervalSince1970: 0)], ofItemAtPath: url.path) }
             }
             try fm.createSymbolicLink(at: root.appendingPathComponent("guiTemps"), withDestinationURL: configs)
-            await host.runMaintenance(minute: 60)
+            await host.runMaintenance(now: Date() + 3601)
             XCTAssertFalse(fm.fileExists(atPath: configs.appendingPathComponent("Test-old.json").path))
             XCTAssertTrue(fm.fileExists(atPath: configs.appendingPathComponent("Test-new.json").path))
             XCTAssertTrue(fm.fileExists(atPath: configs.appendingPathComponent("config.json").path))

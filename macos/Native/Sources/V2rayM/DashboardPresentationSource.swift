@@ -4,15 +4,15 @@ import V2rayMKit
 
 /// One value snapshot isolates the retained surface from background telemetry.
 /// The model keeps collecting data; only presentation is suspended.
-struct DashboardSnapshot: Equatable {
+struct DashboardSnapshot: Equatable, Sendable {
     var now: Date
     var state: DashboardStatus
     var status: RuntimeStatus?
     var profiles: [Profile]
     var trend: TrafficTrend
     var trendCatchUp: TrafficTrendCatchUp?
-    var connections: [GlobeConnection]
-    var nodePlace: GlobePlace?
+    var connections: [RecentConnection]
+    var nodePlace: IPLocation?
     var helperReady: Bool
     var connecting: Bool
     @MainActor init(model: AppModel, now: Date = Date()) {
@@ -79,5 +79,5 @@ struct DashboardSnapshot: Equatable {
         latest.trendCatchUp = catchUp
         snapshot = latest
     }
-    deinit { timer?.invalidate() }
+    isolated deinit { timer?.invalidate() }
 }

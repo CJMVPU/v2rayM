@@ -22,7 +22,7 @@ import XCTest
         let logs = ["proxy", "direct"].enumerated().map { i, route in
             LogEntry(timestamp: stamp, source: "core", message: "from test accepted tcp:192.0.2.\(i + 1):443 [socks >> \(route)]", sequence: Int64(i))
         }
-        model.dashboard.update(state: status, node: nil, recent: GlobeConnection.recent(logs, previous: [], since: .distantPast))
+        model.dashboard.update(state: status, node: nil, recent: RecentConnection.recent(logs, previous: [], since: .distantPast))
         let host = NSHostingView(rootView: ContentView().environmentObject(model)
             .environment(\.dashboardVisibilityOverride, true).environment(\.presentsInitialDashboard, true).preferredColorScheme(.dark)
             .background(WindowTracker { _ in }))

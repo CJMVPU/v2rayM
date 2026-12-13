@@ -4,7 +4,7 @@ extension NativeConfigurationStore {
     func copyProfiles(_ ids: [String]) throws {
         let db = try RuntimeDatabase(url: databaseURL, writable: true)
         let wanted = Set(ids)
-        try db.transaction {
+        try db.transaction { db in
             let rows = try db.query("SELECT * FROM ProfileItem ORDER BY rowid").filter {
                 guard case .text(let id) = $0["IndexId"] else { return false }
                 return wanted.contains(id)
@@ -29,7 +29,7 @@ extension NativeConfigurationStore {
 
     func moveProfiles(_ ids: [String], group: String) throws {
         let db = try RuntimeDatabase(url: databaseURL, writable: true)
-        try db.transaction {
+        try db.transaction { db in
             try Self.checkGroup(group, db)
             var found = false
             for id in Set(ids) {
@@ -69,7 +69,7 @@ extension NativeConfigurationStore {
         } else if let field = text[key] { order = "COALESCE(" + field + ",'') COLLATE NOCASE" }
         else { throw ClientFailure("profile_sort_invalid") }
         let db = try RuntimeDatabase(url: databaseURL, writable: true)
-        try db.transaction {
+        try db.transaction { db in
             let filter = id.isEmpty ? "" : "WHERE p.Subid=? "
             let invalidLast = ["delayval","speedval"].contains(key) ? "(" + order + " <= 0), " : ""
             let join = needsTraffic ? "LEFT JOIN " + Self.datedTrafficRelation + " s ON s.IndexId=p.IndexId " : ""
@@ -86,7 +86,7 @@ extension NativeConfigurationStore {
     func moveProfile(id: String, direction: String, position: Int) throws {
         let group = try readSettings()["SubIndexId"].text
         let db = try RuntimeDatabase(url: databaseURL, writable: true)
-        try db.transaction {
+        try db.transaction { db in
             let sql = "SELECT p.IndexId FROM ProfileItem p LEFT JOIN ProfileExItem x ON x.IndexId=p.IndexId "
                 + (group.isEmpty ? "" : "WHERE p.Subid=? ") + "ORDER BY COALESCE(x.Sort,0),p.rowid"
             var ids = try db.query(sql, group.isEmpty ? [] : [.text(group)]).compactMap { $0["IndexId"] }

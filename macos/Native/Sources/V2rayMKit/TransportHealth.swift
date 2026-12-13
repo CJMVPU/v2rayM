@@ -1,7 +1,7 @@
 import Foundation
 
 public enum TransportMaintenanceResult: Sendable {
-    case unavailable, healthy, restart
+    case healthy, renewed, busy, unsupported, staleSession, cancelled, unhealthy
 }
 
 public protocol TransportMaintenance: Sendable {
@@ -11,6 +11,15 @@ public protocol TransportMaintenance: Sendable {
 struct TransportSample: Decodable, Sendable {
     var OK = 0, Failed = 0, Available = 0, DialMS = 0, TLSMS = 0, HeaderMS = 0
     var DNSOK = 0, DNSFailed = 0, DNSMS = 0, ProbeMS = 0
+    func delta(since previous: Self) -> Self {
+        var sample = self
+        sample.OK = max(0, OK - previous.OK)
+        sample.Failed = max(0, Failed - previous.Failed)
+        sample.DNSOK = max(0, DNSOK - previous.DNSOK)
+        sample.DNSFailed = max(0, DNSFailed - previous.DNSFailed)
+        return sample
+    }
+
     var summary: String {
         "XHTTP 成功 \(OK) 失败 \(Failed) 可用 \(Available)，建连 \(DialMS)ms，TLS \(TLSMS)ms，响应头 \(HeaderMS)ms，DoH 成功 \(DNSOK) 失败 \(DNSFailed) 耗时 \(DNSMS)ms"
     }
@@ -24,6 +33,20 @@ struct TransportAction: Equatable {
 /// The counters are deltas. A burst within one poll counts as one observation.
 /// No traffic and a failed check of a single HTTPS endpoint cannot trigger restart.
 struct TransportHealth {
+    private var previous = TransportSample()
+
+    mutating func consume(_ totals: TransportSample, now: Date) -> (TransportSample, TransportAction) {
+        let sample = totals.delta(since: previous)
+        previous = totals
+        return (sample, observe(sample, now: now))
+    }
+
+    mutating func reset(to totals: TransportSample?) {
+        let baseline = totals ?? previous
+        self = TransportHealth()
+        previous = baseline
+    }
+
     private var lastXFailure: Date?
     private var lastDNSFailure: Date?
     private var lastRenewal: Date?
@@ -72,5 +95,13 @@ struct TransportHealth {
             probeAfter = now.addingTimeInterval(15)
         }
         return action
+    }
+}
+
+public enum HealthEndpoint {
+    public static func validated(_ raw: String) -> String? {
+        guard let url = try? SubscriptionDownload.address(raw), url.scheme?.lowercased() == "https",
+              url.user == nil, url.password == nil, !raw.contains("\0") else { return nil }
+        return url.absoluteString
     }
 }

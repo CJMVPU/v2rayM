@@ -78,6 +78,11 @@ struct ParameterSettingsFields: SettingsFields {
                     number("测速并发数", speed, "mixedConcurrencyCount", range: 1...100)
                     field("测速下载地址", speed, "speedTestUrl")
                     field("延迟测试地址", speed, "speedPingTestUrl")
+                        .help("XHTTP 自动健康检查仅使用不含账号密码的 HTTPS 地址。")
+                    if HealthEndpoint.validated(speed.wrappedValue["speedPingTestUrl"].text) == nil {
+                        Text("自动健康检查已停用，请使用不含账号密码的 HTTPS 地址。")
+                            .font(AppFont.caption).foregroundStyle(.orange)
+                    }
                 }
             } else {
                 SettingsFormSection(title: "原生 TUN", subtitle: "仅使用 Xray 原生虚拟网卡。") {

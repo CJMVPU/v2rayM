@@ -7,7 +7,7 @@ struct RecentRowFace: Equatable {
     let host: String
     let route: String
     let title: String
-    init(_ connection: GlobeConnection) {
+    init(_ connection: RecentConnection) {
         host = connection.host; route = connection.route; title = connection.routeTitle
     }
     var color: NSColor { NSColor(route == "proxy" ? DashboardTheme.proxyUpload : route == "direct" ? DashboardTheme.directUpload : DashboardTheme.warning) }
