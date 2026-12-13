@@ -2,34 +2,39 @@ import XCTest
 @testable import V2rayM
 @testable import V2rayMKit
 
-private actor LocationRequests {
-    private(set) var hosts: [String] = []
-    func lookup(_ host: String) -> IPLocation {
-        hosts.append(host)
-        return IPLocation(city: host)
+@MainActor final class ConnectionLocationTests: XCTestCase {
+    func testCityFollowsDisplayedNodeAndDefaultsToUnknown() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let model = AppModel(dataDirectory: root)
+        model.profiles = try JSONDecoder().decode([Profile].self, from: Data(#"""
+        [{"indexId":"a","remarks":"A","address":"node.invalid","port":1080,"protocol":"socks","network":"raw","coreType":"xray","delay":0,"isCurrent":true,"canTest":true},
+         {"indexId":"b","remarks":"B","address":"node.invalid","port":1080,"protocol":"socks","network":"raw","coreType":"xray","delay":0,"isCurrent":false,"canTest":true,"city":"洛杉矶"}]
+        """#.utf8))
+        func city() -> String { DashboardSnapshot(model: model).nodeCity }
+        XCTAssertEqual(city(), "未知")
+        model.status = try JSONDecoder().decode(RuntimeStatus.self, from: Data(#"{"currentProfileId":"a","runningProfileId":"b","coreRunning":true,"xrayAvailable":true,"runtimeState":"running"}"#.utf8))
+        XCTAssertEqual(city(), "洛杉矶")
+        model.profiles[1].city = "  "
+        XCTAssertEqual(city(), "未知")
+        model.profiles[0].city = "东京"
+        model.status?.coreRunning = false
+        XCTAssertEqual(city(), "东京")
     }
-}
 
-final class ConnectionLocationTests: XCTestCase {
-    @MainActor func testOnlyTheConfiguredNodeHostnameAndLoggedIPsReachTheResolver() async throws {
-        let requests = LocationRequests()
-        let monitor = DashboardMonitor(resolver: CityLookupCache { await requests.lookup($0) })
-        let status = try JSONDecoder().decode(RuntimeStatus.self, from: Data(#"{"runningProfileId":"node","coreRunning":true,"xrayAvailable":true,"runtimeState":"running"}"#.utf8))
-        let node = try JSONDecoder().decode(Profile.self, from: Data(#"{"indexId":"node","remarks":"test","address":"node.invalid","port":1080,"protocol":"socks","network":"raw","coreType":"xray","delay":0,"isCurrent":true,"canTest":true}"#.utf8))
+    func testRecentConnectionsKeepDestinationsAndClearOnSessionChange() throws {
+        let monitor = DashboardMonitor()
+        var status = try JSONDecoder().decode(RuntimeStatus.self, from: Data(#"{"runningProfileId":"node","coreRunning":true,"xrayAvailable":true,"runtimeState":"running"}"#.utf8))
         let entries = [("private-proxy.invalid", "proxy"), ("private-direct.invalid", "direct"),
                        ("192.0.2.12", "proxy"), ("[2001:db8::57]", "direct")].enumerated().map { index, pair in
             LogEntry(timestamp: "2026-11-24T00:00:00Z", source: "core",
                      message: "from test accepted tcp:\(pair.0):443 [socks >> \(pair.1)]", sequence: Int64(index))
         }
-        monitor.update(state: status, node: node, recent: RecentConnection.recent(entries, previous: [], since: .distantPast))
-        let deadline = ContinuousClock.now + .seconds(2)
-        while (monitor.nodePlace == nil || monitor.connections.filter({ $0.place != nil }).count < 2) && ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        let hosts = await requests.hosts
-        XCTAssertEqual(Set(hosts), ["node.invalid", "192.0.2.12", "2001:db8::57"])
-        XCTAssertEqual(monitor.nodePlace?.city, "node.invalid")
-        XCTAssertEqual(monitor.connections.count, 4)
-        XCTAssertTrue(monitor.connections.filter { $0.host.hasSuffix(".invalid") }.allSatisfy { $0.place == nil })
+        monitor.update(state: status, recent: RecentConnection.recent(entries, previous: [], since: .distantPast))
+        XCTAssertEqual(monitor.connections.map(\.host), ["2001:db8::57", "192.0.2.12", "private-direct.invalid", "private-proxy.invalid"])
+        XCTAssertEqual(monitor.connections.map(\.routeTitle), ["直连", "代理", "直连", "代理"])
+        status.coreSessionID = UUID()
+        monitor.update(state: status, recent: [])
+        XCTAssertTrue(monitor.connections.isEmpty)
     }
 }

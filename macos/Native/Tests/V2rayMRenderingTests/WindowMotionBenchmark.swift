@@ -93,7 +93,7 @@ private final class FrameSampler: NSObject, SCStreamOutput {
         for i in 0...60 { try traffic(now.addingTimeInterval(Double(i-60)*5), 1000 + i%5*500) }
         let entries = (1...90).map { LogEntry(timestamp: formatter.string(from: now), source: "core",
             message: "from tcp:127.0.0.1:1234 accepted tcp:192.0.2.\($0):443 [socks >> proxy]", sequence: Int64($0)) }
-        model.dashboard.update(state: try XCTUnwrap(model.status), node: nil, recent: RecentConnection.recent(entries, previous: [], since: .distantPast))
+        model.dashboard.update(state: try XCTUnwrap(model.status), recent: RecentConnection.recent(entries, previous: [], since: .distantPast))
         model.logState.entries = entries
         let window = NSWindow(contentRect: .init(x: 100, y: 100, width: 860, height: 600),
             styleMask: [.borderless], backing: .buffered, defer: false)

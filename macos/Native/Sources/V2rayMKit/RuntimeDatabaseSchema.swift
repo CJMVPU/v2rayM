@@ -17,7 +17,7 @@ extension RuntimeDatabase {
                 "Fingerprint varchar, PublicKey varchar, ShortId varchar, SpiderX varchar, Mldsa65Verify varchar, " +
                 "Extra varchar, MuxEnabled integer, Cert varchar, CertSha varchar, EchConfigList varchar, " +
                 "VerifyPeerCertByName varchar, Finalmask varchar, ProtoExtra varchar, TransportExtra varchar, " +
-                "Ports varchar, AlterId integer, Flow varchar, Id varchar, Security varchar"),
+                "Ports varchar, AlterId integer, Flow varchar, Id varchar, Security varchar, City varchar"),
             ("ServerStatItem", "IndexId",
                 "TotalUp integer, TotalDown integer, TodayUp integer, TodayDown integer, DateNow integer"),
             ("RoutingItem", "Id",

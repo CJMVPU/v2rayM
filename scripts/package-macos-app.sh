@@ -8,13 +8,6 @@ if [[ ! "$APP_VERSION" =~ ^[0-9]\.[0-9]\.[0-9]$ || "$APP_BUILD" != "$APP_VERSION
   exit 1
 fi
 "$repo_root/scripts/project-tool" check-macos-product-boundaries
-"$repo_root/scripts/project-tool" prepare-macos-geo --verify-only
-for resource in ipv4.bin ipv6.bin places.bin ATTRIBUTION.txt; do
-  if [[ ! -s "$repo_root/macos/Native/Sources/V2rayM/Resources/CityData/$resource" ]]; then
-    echo "Missing geolocation resource: $resource. See docs/connection-dashboard.md before packaging." >&2
-    exit 1
-  fi
-done
 core_bin="${1:?Usage: package-macos-app.sh <verified-core-bin> <new-output.app> <source-snapshot.json>}"
 app="${2:?Specify a new output .app directory}"
 snapshot="${3:?Specify the pre-build source snapshot}"

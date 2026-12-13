@@ -12,13 +12,20 @@ struct DashboardSnapshot: Equatable, Sendable {
     var trend: TrafficTrend
     var trendCatchUp: TrafficTrendCatchUp?
     var connections: [RecentConnection]
-    var nodePlace: IPLocation?
+    var node: Profile? {
+        let id = status?.coreRunning == true ? status?.runningProfileId : status?.currentProfileId
+        return profiles.first { $0.id == id }
+    }
+    var nodeCity: String {
+        let city = node?.city?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return city.isEmpty ? "未知" : city
+    }
     var helperReady: Bool
     var connecting: Bool
     @MainActor init(model: AppModel, now: Date = Date()) {
         self.now = now; state = model.displayStatus(at: now); status = model.status
         profiles = model.profiles; trend = model.trafficTrend
-        connections = model.dashboard.connections; nodePlace = model.dashboard.nodePlace
+        connections = model.dashboard.connections
         helperReady = model.ready && model.tun?.helperAvailable == true
         connecting = model.connecting
     }

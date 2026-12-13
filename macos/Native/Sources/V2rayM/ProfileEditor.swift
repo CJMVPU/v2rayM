@@ -41,10 +41,12 @@ struct ProfileEditor: View {
                 ScrollView(showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 12) {
                         if !simple {
-                            Text("此节点使用完整配置或节点组。当前可修改名称；协议内容请通过重新导入更新。")
+                            Text("此节点使用完整配置或节点组。可修改名称和城市，协议内容请通过重新导入更新。")
                             field("节点名称", "remarks")
+                            field("城市名称", "city", placeholder: "未知")
                         } else if section == "基本信息" {
                             field("节点名称", "remarks")
+                            field("城市名称", "city", placeholder: "未知")
                             LabeledContent("协议", value: profile.protocol.uppercased())
                             field("服务器", "address")
                             field("端口", "port")
@@ -142,8 +144,8 @@ struct ProfileEditor: View {
             }))
         }
     }
-    private func field(_ label: String, _ key: String) -> some View {
-        HStack { Text(label).frame(width: 110, alignment: .leading); TextField(label, text: binding(key)) }
+    private func field(_ label: String, _ key: String, placeholder: String? = nil) -> some View {
+        HStack { Text(label).frame(width: 110, alignment: .leading); TextField(label, text: binding(key), prompt: Text(placeholder ?? label)) }
     }
     @MainActor private func load() async {
         failed = false; result = ""

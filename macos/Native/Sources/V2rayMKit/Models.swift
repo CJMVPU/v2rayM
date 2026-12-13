@@ -43,6 +43,7 @@ public struct Profile: Codable, Sendable, Identifiable, Equatable {
     public var ipInfo: String?
     public var todayUp: Double?
     public var todayDown: Double?
+    public var city: String?
 }
 /// Fast-changing observations are separate from the full node document.
 public struct ProfileObservation: Codable, Sendable, Equatable {

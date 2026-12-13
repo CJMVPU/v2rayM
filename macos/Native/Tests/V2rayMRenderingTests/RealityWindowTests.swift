@@ -614,7 +614,7 @@ private struct RealityInteractionView: View {
          {"id":"all","remarks":"全局代理","isActive":false}]
         """.utf8))
         model.profiles = try JSONDecoder().decode([Profile].self, from: Data("""
-        [{"indexId":"fixture","remarks":"测试节点","protocol":"vless","address":"example.invalid","port":443,
+        [{"indexId":"fixture","remarks":"测试节点","city":"洛杉矶","protocol":"vless","address":"example.invalid","port":443,
         "network":"xhttp","streamSecurity":"tls","coreType":"Xray","delay":42,"isCurrent":true,"totalUp":1024,"totalDown":2048,"canTest":true}]
         """.utf8))
         let now = Date(), formatter = ISO8601DateFormatter()
@@ -633,7 +633,7 @@ private struct RealityInteractionView: View {
         }
         let entries = (1...7).map { i in LogEntry(timestamp: formatter.string(from: now), source: "core",
             message: "from tcp:127.0.0.1:1234 accepted tcp:192.0.2.\(i):443 [socks >> \(i > 4 ? "direct" : "proxy")]", sequence: Int64(i)) }
-        model.dashboard.update(state: try XCTUnwrap(model.status), node: nil, recent: RecentConnection.recent(entries, previous: [], since: .distantPast))
+        model.dashboard.update(state: try XCTUnwrap(model.status), recent: RecentConnection.recent(entries, previous: [], since: .distantPast))
         model.logState.entries = entries
         let window = NSWindow(contentRect: CGRect(x: 100, y: 100, width: 860, height: 600), styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false

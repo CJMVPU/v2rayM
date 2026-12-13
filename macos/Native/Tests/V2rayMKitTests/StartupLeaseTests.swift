@@ -150,6 +150,44 @@ final class StartupLeaseTests: XCTestCase {
         try await host.stop()
     }
 
+    func testPackagedManualCityPreservesRunningSession() async throws {
+        guard let app = ProcessInfo.processInfo.environment["V2RAYM_TEST_SIGNED_APP"] else {
+            throw XCTSkip("Requires a signed product")
+        }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let host = NativeRuntimeHost(bundle: URL(fileURLWithPath: app), dataDirectory: root,
+                                     mayContactHelper: false, automaticMaintenance: false)
+        let api = try await host.startClient()
+        do {
+            var inbound = try await api.settingsSection(.inbound)
+            inbound["localPort"] = .number(Double(try Self.freePort()))
+            try await api.saveSettings(.inbound, inbound)
+            _ = try await api.importProfiles("socks://127.0.0.1:51001#Local", group: nil, isSubscription: false)
+            let nodes = try await api.profileMetadata()
+            let profile = try XCTUnwrap(nodes.first)
+            XCTAssertNil(profile.city)
+            try await api.selectProfile(profile.id, connect: true)
+            let before = try await api.runtimeStatus()
+            let session = try XCTUnwrap(before.coreSessionID)
+            let original = try await api.profileDocument(id: profile.id)
+            var updated = original
+            updated["city"] = .string("  洛杉矶  ")
+            let saved = try await api.saveProfile(id: profile.id, original: original, edited: updated)
+            let catalog = try await api.profileMetadata()
+            XCTAssertEqual(catalog.first?.city, "洛杉矶")
+            updated["city"] = .string("洛杉矶")
+            XCTAssertEqual(saved, updated)
+            updated["city"] = .string(" ")
+            _ = try await api.saveProfile(id: profile.id, original: saved, edited: updated)
+            let cleared = try await api.profileMetadata()
+            XCTAssertNil(cleared.first?.city)
+            let after = try await api.runtimeStatus()
+            XCTAssertEqual(after.coreSessionID, session)
+        } catch { try await host.stop(); throw error }
+        try await host.stop()
+    }
+
     func testEndpointChangesAndStatusCacheWithoutRestarting() async throws {
         guard let app = ProcessInfo.processInfo.environment["V2RAYM_TEST_SIGNED_APP"] else {
             throw XCTSkip("Requires a signed product")

@@ -62,10 +62,7 @@ private struct DashboardContent: View, Equatable {
     @State private var nodeHovered = false
     @State private var logsHovered = false
     @State private var alpn = ""
-    private var node: Profile? {
-        let id = data.status?.coreRunning == true ? data.status?.runningProfileId : data.status?.currentProfileId
-        return data.profiles.first { $0.id == id }
-    }
+    private var node: Profile? { data.node }
     private var nodeName: String {
         let name = node?.remarks ?? data.status?.runningProfileName ?? data.status?.currentProfileName ?? "尚未选择"
         return name.isEmpty ? "未命名节点" : name
@@ -91,7 +88,7 @@ private struct DashboardContent: View, Equatable {
                     // Reserve the same card slots through idle, loading and live telemetry.
                     let cardSpace = max(0, geometry.size.height - 24 - 2 * 12)
                     HStack(spacing: 0) {
-                        ConnectionDashboard(state: state, city: data.nodePlace?.displayCity ?? "位置未知",
+                        ConnectionDashboard(state: state, city: data.nodeCity,
                             nodeName: nodeName, startedAt: data.status?.coreStartedAt,
                             coreRunning: data.status?.coreRunning == true, rates: rates,
                             trend: data.trend, catchUp: data.trendCatchUp, trafficEnabled: data.status?.trafficEnabled,
@@ -153,7 +150,7 @@ private struct DashboardContent: View, Equatable {
                 .font(AppFont.caption).foregroundStyle(DashboardTheme.muted).padding(.top, 11)
                 .accessibilityLabel("当前节点，延迟" + (latency ?? "未知"))
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(data.nodePlace?.displayCity ?? "位置未知").font(AppFont.size(21)).lineLimit(1).minimumScaleFactor(0.75)
+                Text(data.nodeCity).font(AppFont.size(21)).lineLimit(1).minimumScaleFactor(0.75)
                 Text("·")
                 Text(nodeName).font(AppFont.size(14))
                     .lineLimit(1).truncationMode(.tail).frame(maxWidth: .infinity, alignment: .leading).help(nodeName)
@@ -271,12 +268,11 @@ struct RecentConnectionRow: View {
     @Environment(\.dashboardMotionEnabled) private var motion
     @Environment(\.dashboardFlipsEnabled) private var flips
     var body: some View {
-        let location = connection.place.map { " · " + $0.displayCity + "（IP 估计）" } ?? " · 位置未知"
         CachedRecentRow(face: RecentRowFace(connection), slot: slot, rowOffset: rowOffset, scheduler: scheduler,
                         motion: motion, flips: flips && active, reduced: reduced)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(connection.host + "，" + connection.routeTitle)
-            .help(connection.host + ":\(connection.port) · " + connection.routeTitle + location)
+            .help(connection.host + ":\(connection.port) · " + connection.routeTitle)
     }
 }
 

@@ -10,7 +10,7 @@ let package = Package(
         .target(name: "V2rayMDomain"),
         .target(name: "V2rayMApplication", dependencies: ["V2rayMDomain"]),
         .target(name: "V2rayMKit", dependencies: [.product(name: "CSystemArchive", package: "SystemArchive"), "V2rayMDomain", "V2rayMApplication", .product(name: "TunShared", package: "TunHelper")], resources: [.copy("RuntimeDefaults")]),
-        .executableTarget(name: "V2rayM", dependencies: ["V2rayMKit"], resources: [.copy("Resources/Fonts"), .copy("Resources/CityData"), .copy("Resources/Navigation"), .copy("Resources/Dashboard"), .copy("Resources/Controls")]),
+        .executableTarget(name: "V2rayM", dependencies: ["V2rayMKit"], resources: [.copy("Resources/Fonts"), .copy("Resources/Navigation"), .copy("Resources/Dashboard"), .copy("Resources/Controls")]),
         .executableTarget(name: "V2rayMCheck", dependencies: ["V2rayMKit"]),
         .testTarget(name: "V2rayMKitTests", dependencies: ["V2rayMKit", "V2rayMDomain"], resources: [.copy("Fixtures")]),
         .testTarget(name: "V2rayMApplicationTests", dependencies: ["V2rayMApplication"]),

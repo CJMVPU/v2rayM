@@ -5,11 +5,6 @@
     "geosite.dat": "15272a5503020d67199bec2e5b1c26b8de98ed0c9fe65d390a5ecd66acf1b430"
   },
   "goVersion": "1.27.3",
-  "geolocation": {
-    "file": "dbip-city-lite-2026-10.csv.gz",
-    "sourceURL": "https://download.db-ip.com/free/dbip-city-lite-2026-10.csv.gz",
-    "sha256": "d0a4d9446c1e5b826b95f99ed3b3ce151b9844df0044fe223a636cde26c75f2a"
-  },
   "xray": {
     "version": "26.11.9",
     "revision": "676eaf66f8f05d4d558ee7a74b4736623d3feeb9",

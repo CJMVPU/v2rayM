@@ -22,8 +22,7 @@ dark background/panel colors; system light appearance does not select a light th
   height, with no accumulated offsets. The four badges and trend retain their
   positions; the redundant current-connection heading is omitted. Hover slightly enlarges and tilts the disc inside its fixed hit region. The node and recent-connection cards use the same depth effect. Hover is tested against the inset disc radius,
   excluding ring tracks and square bounding-box corners. Gauge tooltips and the
-  Settings home-display explanation section are removed. Source attribution
-  remains bundled in Resources/CityData/ATTRIBUTION.txt.
+  Settings home-display explanation section are removed.
   Diameter is bounded by both width and the space remaining above the trend.
   Protocol and mode labels surround the circle; latency is explicitly the last
   node test, not a live path measurement.
@@ -73,24 +72,17 @@ Import is available on the Nodes page; the redundant title-bar import icon is re
 The card shows up to seven records without a heading in evenly spaced rows, with a continuous
 route-colored background from the host to its route label: cyan for proxy,
 green for direct and orange for blocked connections. All card insets are twelve
-points, centering the displayed rows. Long hosts truncate in the middle while the route label remains visible;
-hover retains the complete destination and estimated location. Empty-state
+points, centering the displayed rows. Long hosts truncate in the middle while the route label remains visible.
+Hover shows the full host, port and route. Empty-state
 messages, record ordering and Reduce Motion behavior are unchanged.
 
-## Offline city lookup
+## Node city
 
-The selected node can use system DNS to look up its city. Recent connections use the
-IP already present in the access record and the offline city database. A domain-only
-destination keeps its name with an unknown location. Viewing these records issues
-no DNS queries. The location database maps IPv4 and IPv6 change points and an
-indexed places.bin table. A gap marker represents uncovered addresses. Each group of
-64 change points has a searchable starting offset. Records share address prefixes,
-omit trailing zeroes and use three-byte place identifiers. Place records share
-country and city labels. Coordinates are discarded during generation. The
-DB-IP attribution and pinned source hash ship with the tables. The Xray routing
-files geoip.dat and geosite.dat have an independent update cycle.
-Regenerate missing geographic resources with `scripts/project-tool prepare-macos-geo`;
-verify fixed input/output digests with `--verify-only`.
+The city is an optional, locally edited value on each profile. Both dashboard
+labels follow the running profile while connected and the selected profile
+while stopped. Missing or blank values display “未知”. Displaying these labels
+and recent connections requires no location database or DNS lookups.
+The Xray routing files geoip.dat and geosite.dat retain their independent updates.
 
 ## Verification
 
@@ -112,8 +104,7 @@ its first valid sample shows four small colored starting dots at the plot edge;
 these are presentation placeholders, never inserted into traffic history.
 
 Recent records use up to seven stable row slots. Changed host/route identities flip
-vertically, swapping text at the edge; location-only updates do not trigger a
-flip. A newer identity cancels an in-flight swap. Empty and partial groups remain
+vertically, swapping text at the edge. A newer identity cancels an in-flight swap. Empty and partial groups remain
 centered. Reduce Motion suppresses these turns and numeric transitions.
 
 Live motion captures use the window compositor because NSHostingView bitmap

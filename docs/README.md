@@ -8,7 +8,7 @@
 | 节点如何变成运行会话，停止或切网时如何恢复 | [运行架构](macos-architecture.md) |
 | 哪些功能属于领域层、应用层、宿主或系统适配器 | [DDD 模块边界](ddd-architecture.md) · [功能扩展指南](ddd-extension-guide.md) |
 | TUN 助手何时启动，如何授权和验证恢复 | [TUN 助手](macos-tun-helper.md) |
-| 如何维护流量趋势、近期连接、离线定位和动画 | [主页实现](connection-dashboard.md) |
+| 如何维护流量趋势、近期连接、节点城市和动画 | [主页实现](connection-dashboard.md) |
 | 哪些上游改动可以移植，Xray 保留了哪些 Darwin 修复 | [上游合并规则](upstream-merge-policy.md) · [出口绑定](xray-darwin-binding-fix.md) · [进程查询](xray-process-lookup-fix.md) |
 
 ## 历史记录

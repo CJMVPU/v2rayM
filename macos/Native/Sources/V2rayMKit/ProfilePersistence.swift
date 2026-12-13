@@ -12,11 +12,16 @@ extension NativeConfigurationStore {
               edited["configType"] == original["configType"], edited["coreType"] == original["coreType"] else {
             throw ClientFailure("profile_identity_changed")
         }
-        let allColumns = ["Remarks", "Address", "Port", "Username", "Password", "Network", "StreamSecurity",
+        let allColumns = ["Remarks", "City", "Address", "Port", "Username", "Password", "Network", "StreamSecurity",
                           "AllowInsecure", "Sni", "Alpn", "Fingerprint", "PublicKey", "ShortId", "CertSha", "VerifyPeerCertByName",
                           "ProtoExtra", "TransportExtra"]
         let basic = !["custom", "outbound", "policygroup", "proxychain"].contains(original["configType"].text.lowercased())
-        let validated = basic ? try ProfileDocument(edited).validated() : edited
+        var validated = basic ? try ProfileDocument(edited).validated() : edited
+        if case .string(let text) = validated["city"] {
+            let city = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !city.contains(where: { $0.isNewline }) else { throw ClientFailure("profile_validation_failed") }
+            validated["city"] = city.isEmpty ? .null : .string(city)
+        }
         if basic, edited["certSha"] != original["certSha"], !edited["certSha"].text.isEmpty {
             let pins = edited["certSha"].text.components(separatedBy: ",")
             guard pins.allSatisfy({ pin in
@@ -33,7 +38,7 @@ extension NativeConfigurationStore {
                 throw ClientFailure("profile_not_found")
             }
             if ProfileTransfer.isGroup(row) {
-                // The group editor changes the name only. Older groups keep
+                // Editing the name or city must preserve older groups that keep
                 // their actual member filter in a separate SQLite table.
                 let stored = try Self.profileWithLegacyGroup(row, db: db)
                 let proto = Self.nodeDocument(from: stored)["protoExtra"].text
@@ -44,7 +49,7 @@ extension NativeConfigurationStore {
             }
             var assignments: [String] = []
             var bindings: [RuntimeDatabase.Value] = []
-            for column in basic ? allColumns : ["Remarks"] {
+            for column in basic ? allColumns : ["Remarks", "City"] {
                 let key = column.prefix(1).lowercased() + column.dropFirst()
                 guard original[key] != validated[key] else { continue }
                 func stored(_ value: SettingsValue) throws -> RuntimeDatabase.Value {

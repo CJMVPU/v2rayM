@@ -25,8 +25,6 @@ struct ProjectTool {
                 for name in try verifiedPatchNames(root: root, pin: readObject(lockFile(root)), library: args.dropFirst().contains("--library")) { print(name) }
             case "xray-library-receipt":
                 try writeLibraryReceipt(root: root, binary: optionURL("--library", in: args))
-            case "prepare-macos-geo":
-                try prepareGeo(root: root, args: Array(args.dropFirst()))
             case "macos-build-manifest":
                 try buildManifest(root: root, args: Array(args.dropFirst()))
             case "select-macos-signing-identity":

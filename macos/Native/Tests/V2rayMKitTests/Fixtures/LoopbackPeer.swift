@@ -196,12 +196,5 @@ case "webdav":
     let root = URL(fileURLWithPath: CommandLine.arguments[2])
     try emit(listener { try webDAV($0, root: root) }); _ = readLine()
 case "chain": try chain()
-case "build-geo":
-    try emit(listener { fd in
-        let req = try Request(fd)
-        guard req.path == "/archive", req.headers["user-agent"]?.hasPrefix("v2rayM-build/") == true else { return try reply(fd, 403) }
-        try reply(fd, 200, Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2])))
-    })
-    _ = readLine()
 default: throw PeerError()
 }

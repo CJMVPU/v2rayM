@@ -182,7 +182,7 @@ final class ConnectionDashboardRenderingTests: XCTestCase {
             LogEntry(timestamp: formatter.string(from: now), source: "core",
                 message: "from tcp:127.0.0.1:1234 accepted tcp:192.0.2.\(index):443 [socks >> \(index > 4 ? "direct" : "proxy")]", sequence: Int64(index))
         }
-        model.dashboard.update(state: try XCTUnwrap(model.status), node: nil, recent: RecentConnection.recent(entries, previous: [], since: .distantPast))
+        model.dashboard.update(state: try XCTUnwrap(model.status), recent: RecentConnection.recent(entries, previous: [], since: .distantPast))
         for dark in [true, false] {
             let home = NSHostingView(rootView: HomeDashboard().environmentObject(model).environment(\.dashboardVisibilityOverride, true)
                 .font(AppFont.body).frame(width: 860, height: 568)

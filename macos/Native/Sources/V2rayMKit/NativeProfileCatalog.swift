@@ -10,7 +10,7 @@ extension NativeConfigurationStore {
         let join = statistics ? "LEFT JOIN " + Self.datedTrafficRelation + " st ON st.IndexId = p.IndexId" : ""
         let filter = group.isEmpty ? "" : "WHERE p.Subid = ?"
         let sql = """
-            SELECT p.IndexId, p.ConfigType, p.CoreType, p.Remarks, p.Address, p.Port, p.Network,
+            SELECT p.IndexId, p.ConfigType, p.CoreType, p.Remarks, p.City, p.Address, p.Port, p.Network,
                    p.StreamSecurity, p.Subid, s.Remarks AS GroupName, x.Delay, x.Sort, x.Speed, x.IpInfo, \(totals)
             FROM ProfileItem p LEFT JOIN SubItem s ON s.Id = p.Subid
             LEFT JOIN ProfileExItem x ON x.IndexId = p.IndexId \(join) \(filter)
@@ -35,7 +35,8 @@ extension NativeConfigurationStore {
                            canTest: !["custom", "outbound", "policyGroup", "proxyChain"].contains(kind) && port > 0,
                            sort: Int(value["sort"].text) ?? 0, speed: Double(value["speed"].text) ?? 0,
                            ipInfo: value["ipInfo"] == .null ? nil : value["ipInfo"].text,
-                           todayUp: Double(value["todayUp"].text) ?? 0, todayDown: Double(value["todayDown"].text) ?? 0)
+                           todayUp: Double(value["todayUp"].text) ?? 0, todayDown: Double(value["todayDown"].text) ?? 0,
+                           city: value["city"] == .null ? nil : value["city"].text)
         }
         return RuntimeSearch.filter(rows, pattern: search?.trimmingCharacters(in: .whitespacesAndNewlines),
                                     budget: .seconds(2)) { [$0.remarks, $0.address] }

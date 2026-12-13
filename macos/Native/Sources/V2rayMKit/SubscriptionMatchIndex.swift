@@ -21,7 +21,7 @@ struct SubscriptionMatchIndex {
         if pass == .exact {
             guard !complex else { return nil }
             var values = row.filter { $0.value != .null }
-            for key in ["IndexId", "IsSub", "Subid", "ConfigVersion"] { values.removeValue(forKey: key) }
+            for key in ["IndexId", "IsSub", "Subid", "ConfigVersion", "City"] { values.removeValue(forKey: key) }
             return .exact(values)
         }
         // WireGuard imports derive display names from the peer order and share the interface secret.

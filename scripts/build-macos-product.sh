@@ -32,7 +32,6 @@ export SWIFTPM_MODULECACHE_OVERRIDE="$output/module-cache"
 "$tool" check-macos-product-boundaries
 "$tool" check-ddd-boundaries
 "$tool" generate-helper-contract --check
-if ! "$tool" prepare-macos-geo --verify-only; then "$tool" prepare-macos-geo; fi
 snapshot="$output/source-snapshot.json"
 app="$output/v2rayM.app"
 "$tool" macos-build-manifest snapshot --output "$snapshot"
@@ -67,7 +66,7 @@ if (( smoke )); then
     testCustomProfileStartupDiagnosticsHideCredentialsInHostLogs \
     testEndpointChangesAndStatusCacheWithoutRestarting \
     testPackagedHealthIsScopedAndChecksThroughServingProxy \
-    testPackagedOfflineDatabase; do
+    testPackagedManualCityPreservesRunningSession; do
     if ! grep -Eq "Test Case .*$name.* passed " "$results"; then
       echo "Required signed-product regression did not pass: $name" >&2
       missing=$((missing + 1))

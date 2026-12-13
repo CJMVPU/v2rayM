@@ -199,11 +199,10 @@ func buildManifest(root: URL, args: [String]) throws {
             for bundle in ["V2rayMNative_V2rayM.bundle", "V2rayMNative_V2rayMKit.bundle"] {
                 try visitFiles(resources.appendingPathComponent(bundle)) { file, path in
                     resourceDigests["Contents/Resources/\(bundle)/\(path)"] = try fileDigest(file)
-                    if file.lastPathComponent == "geodata-manifest.json" { receipt["geolocation"] = try readObject(file) }
                 }
             }
-            guard receipt["geolocation"] != nil, resourceDigests.keys.contains(where: { $0.contains("V2rayMNative_V2rayMKit.bundle/") && $0.hasSuffix("/RuntimeDefaults/settings.json") }) else {
-                throw ToolFailure("Missing bundled geolocation or runtime defaults")
+            guard resourceDigests.keys.contains(where: { $0.contains("V2rayMNative_V2rayMKit.bundle/") && $0.hasSuffix("/RuntimeDefaults/settings.json") }) else {
+                throw ToolFailure("Missing bundled runtime defaults")
             }
             receipt["resourceDigests"] = resourceDigests
             receipt["verification"] = ["signature": "verify externally after bundle signing", "realTUN": false, "notarized": false] as Object

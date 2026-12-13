@@ -26,27 +26,4 @@ final class RecentConnectionTests: XCTestCase {
         XCTAssertEqual(updated.filter { $0.host == "host9990.example" }.count, 1)
         XCTAssertTrue(RecentConnection.recent(entries, previous: recent, since: .distantFuture).isEmpty)
     }
-    func testPrivateAndFakeIPDoNotGetInventedLocations() {
-        for ip in ["127.0.0.1", "10.1.1.1", "198.18.0.1", "172.18.0.2", "192.168.0.1", "::1", "fc00::1", "fe80::1", "::ffff:192.168.1.1"] {
-            XCTAssertFalse(IPCityDatabase.isPublic(IPCityDatabase.addressBytes(ip)!))
-        }
-        XCTAssertTrue(IPCityDatabase.isPublic(IPCityDatabase.addressBytes("1.1.1.1")!))
-        XCTAssertNil(IPCityDatabase.addressBytes("example.com"))
-    }
-    func testRangeBoundariesAndMissingRanges() throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: root) }
-        let ranges: [UInt8] = [1,1,1,0, 0,0,0,0, 1,1,2,0, 255,255,255,255,
-                               8,8,8,8, 0,0,0,1, 8,8,8,9, 255,255,255,255]
-        try rangeTable(ranges, width: 4).write(to: root.appendingPathComponent("ipv4.bin"))
-        try rangeTable([], width: 16).write(to: root.appendingPathComponent("ipv6.bin"))
-        try encodePlaces([IPLocation(city: "A"), IPLocation(city: "B")])
-            .write(to: root.appendingPathComponent("places.bin"))
-        let db = try IPCityDatabase(directory: root)
-        XCTAssertEqual(db.lookup("1.1.1.0")?.city, "A")
-        XCTAssertEqual(db.lookup("1.1.1.255")?.city, "A")
-        XCTAssertEqual(db.lookup("8.8.8.8")?.city, "B")
-        XCTAssertNil(db.lookup("1.1.2.0")); XCTAssertNil(db.lookup("8.8.8.9")); XCTAssertNil(db.lookup("1.1.0.255"))
-    }
 }

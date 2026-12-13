@@ -16,7 +16,7 @@ v2rayM 是基于 [v2rayN](https://github.com/2dust/v2rayN) 的原生 macOS 代�
 
 在子页面概览点击标题栏签名或按 Esc 返回主页。关闭窗口后，代理继续在菜单栏运行。应用使用独立数据目录 `~/Library/Application Support/v2rayM/`。日志跨模式切换保留，最多 10,000 条，另有字符总量限制。开启内核文件日志后可在该目录的 `guiLogs/` 查看。应用管理的访问日志和错误日志按日或单文件 16 MiB 轮转，两类文件合计上限 128 MiB，保留最多 7 天。旧版超限日志会在启动清理时按时间从早到晚移除。
 
-离线城市库供主页显示节点和近期连接的国家或地区、城市。近期连接使用日志已有的 IP，只有域名时显示未知，不为补全位置额外查询 DNS。节点域名仍可通过系统 DNS 解析。城市库随应用更新，GeoIP 和 GeoSite 两份分流数据仍可在设置中独立更新。
+在「节点 → 配置节点」的「节点名称」下填写「城市名称」。主页圆盘和节点卡片显示所用节点的城市，留空显示「未知」。城市仅用于本地显示，不影响连接和分流。近期连接显示目标和分流结果，不再估算位置。GeoIP 和 GeoSite 分流数据仍可在设置中独立更新。
 
 自动订阅更新要求有可用的本地代理。代理不可用时保留原节点，稍后重试。明确选择直连的更新走直连。每份订阅的下载与解码结果分别限制在 16 MiB 以内，默认最多 10,000 个节点。配置项 `ConstItem.SubscriptionNodeLimit` 可在 1 至 100,000 之间调整。
 
@@ -40,4 +40,4 @@ SwiftUI 与 AppKit 管理窗口、输入和文本，RealityKit 绘制界面。Sw
 
 [构建与打包指南](docs/build-and-test.md)包含从干净检出生成签名 App 和 DMG 的命令、原生测试和隔离回环入口。开发签名包用于本机验证，公开分发还需 Developer ID 签名、公证与干净机器验收。
 
-维护者可从[文档目录](docs/README.md)查找模块职责、上游同步政策及历次审查记录。项目保留上游 Git 历史和 [GPL-3.0 许可证](LICENSE)。随包字体采用 [SIL Open Font License](macos/Native/Sources/V2rayM/Resources/Fonts/OFL.txt)，离线定位数据保留 [DB-IP 归属](macos/Native/Sources/V2rayM/Resources/CityData/ATTRIBUTION.txt)。
+维护者可从[文档目录](docs/README.md)查找模块职责、上游同步政策及历次审查记录。项目保留上游 Git 历史和 [GPL-3.0 许可证](LICENSE)。随包字体采用 [SIL Open Font License](macos/Native/Sources/V2rayM/Resources/Fonts/OFL.txt)。

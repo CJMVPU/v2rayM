@@ -143,8 +143,7 @@ extension AppModel {
             logCursor = tail.latestSequence
             clearObservationError("logs")
             if let state = status {
-                let id = state.coreRunning ? state.runningProfileId : state.currentProfileId
-                dashboard.update(state: state, node: profiles.first { $0.id == id }, recent: recent)
+                dashboard.update(state: state, recent: recent)
             }
         }
         schedule("profiles", interval: 30) { [self] in
@@ -154,8 +153,7 @@ extension AppModel {
             let value = profileObservations.map { ProfileObservation.applying($0, to: metadata, selectedID: observedSelection) } ?? metadata
             if profiles != value { profiles = value }; clearObservationError("profiles")
             if let state = status {
-                let id = state.coreRunning ? state.runningProfileId : state.currentProfileId
-                dashboard.update(state: state, node: profiles.first { $0.id == id }, recent: [])
+                dashboard.update(state: state, recent: [])
             }
         }
         schedule("profile-observations", interval: 5) { [self] in

@@ -6,7 +6,6 @@ public struct RecentConnection: Identifiable, Equatable, Sendable {
     public let port: Int
     public let route: String
     public let timestamp: Date
-    public var place: IPLocation?
     public var isProxy: Bool { route == "proxy" }
     public var routeTitle: String { route == "proxy" ? "代理" : route == "direct" ? "直连" : route == "block" ? "阻断" : route }
     /// Newest unique connections win; the dashboard never needs an unbounded intermediate list.
@@ -17,10 +16,8 @@ public struct RecentConnection: Identifiable, Equatable, Sendable {
         guard limit > 0 else { return [] }
         var result: [Self] = []
         var seen = Set<String>()
-        let places = Dictionary(previous.map { ($0.host, $0.place) }, uniquingKeysWith: { first, _ in first })
-        for var item in newest {
+        for item in newest {
             guard item.timestamp >= start, seen.insert(item.id).inserted else { continue }
-            item.place = places[item.host] ?? nil
             result.append(item)
             if result.count == limit { return result }
         }

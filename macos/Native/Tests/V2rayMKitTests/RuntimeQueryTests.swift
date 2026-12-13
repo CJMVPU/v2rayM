@@ -173,6 +173,33 @@ final class RuntimeQueryTests: XCTestCase {
         XCTAssertEqual(byTotal.map(\.id), ["undated", "yesterday", "today"])
     }
 
+    func testLegacyNodeCityMigrationPreservesOpaqueFieldsAndDetectsConflicts() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let folder = root.appendingPathComponent("guiConfigs")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let db = try RuntimeDatabase(url: folder.appendingPathComponent("guiNDB.db"), writable: true, create: true)
+        _ = try db.query("CREATE TABLE ProfileItem(IndexId varchar PRIMARY KEY NOT NULL, ConfigType integer, Remarks varchar, Address varchar, Opaque varchar)")
+        _ = try db.query("INSERT INTO ProfileItem VALUES ('legacy',2,'Manual','local.json','keep')")
+        let store = NativeConfigurationStore(dataDirectory: root)
+        try await store.initializeRuntimeStore()
+        let original = try await store.profileDocument(id: "legacy")
+        XCTAssertEqual(original["city"], .null)
+        var edited = original
+        edited["city"] = .string("洛杉矶")
+        try await store.updateProfile(id: "legacy", original: original, edited: edited)
+        let reopened = NativeConfigurationStore(dataDirectory: root)
+        try await reopened.prepareDatabase()
+        let saved = try await reopened.profileDocument(id: "legacy")
+        XCTAssertEqual(saved, edited)
+        XCTAssertEqual(saved["opaque"].text, "keep")
+        edited["city"] = .string("东京")
+        do {
+            try await store.updateProfile(id: "legacy", original: original, edited: edited)
+            XCTFail("Stale edit overwrote the stored city")
+        } catch let error as ClientFailure { XCTAssertEqual(error.code, "profile_edit_conflict") }
+    }
+
     func testProfileListingPreservesStoredResultsAndDistinguishesOmittedGroupFromAll() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

@@ -1,8 +1,0 @@
-IP geolocation
-IP Geolocation by DB-IP: https://db-ip.com
-DB-IP City Lite, October 2026. Creative Commons Attribution 4.0 International.
-https://creativecommons.org/licenses/by/4.0/
-https://db-ip.com/db/download/ip-to-city-lite
-Source: https://download.db-ip.com/free/dbip-city-lite-2026-10.csv.gz
-Transformed by scripts/project-tool prepare-macos-geo into block-indexed IP ranges and deduplicated country and city labels. Coordinates omitted.
-City estimates do not identify physical packet routes.

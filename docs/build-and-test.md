@@ -20,7 +20,7 @@ bash scripts/package-macos-dmg.sh "$out/product/v2rayM.app" \
 cp "$out/product/"{source-snapshot.json,product-manifest.json,verification.json,signed-tests.log} "$report/"
 ```
 
-构建脚本检查产品与 DDD 边界、助手契约、两份 DAT 和离线定位数据的摘要，构建带本地补丁的 Xray 动态库并签名。随后使用临时数据和本地对端验证 DNS、两跳出站及整包代理转发，并执行 TUN 只读预检。运行中的 App 可以继续使用。DMG 脚本验证 App 签名和镜像校验和。
+构建脚本检查产品与 DDD 边界、助手契约、两份分流 DAT 的摘要，构建带本地补丁的 Xray 动态库并签名。随后使用临时数据和本地对端验证 DNS、两跳出站及整包代理转发，并执行 TUN 只读预检。运行中的 App 可以继续使用。DMG 脚本验证 App 签名和镜像校验和。
 
 `source-snapshot.json` 记录提交和源码摘要，`product-manifest.json` 记录签名后各文件的摘要，`verification.json` 汇总本地构建与回环结果。三份文件都在 `$out/product/`。安装前可只读挂载镜像，对卷内 App 执行 `codesign --verify --deep --strict`。
 
@@ -36,13 +36,12 @@ scripts/project-tool check-ddd-boundaries
 scripts/project-tool generate-helper-contract --check
 swift test --package-path scripts/ProjectTools
 go -C scripts/loopback test ./...
-scripts/project-tool prepare-macos-geo
 swift test --package-path macos/TunHelper
 swift build --package-path macos/Native -Xswiftc -strict-concurrency=complete -Xswiftc -warnings-as-errors
 swift test --package-path macos/Native
 ```
 
-如已有清单中指定的城市数据源，可用 `scripts/project-tool prepare-macos-geo --source <CSV.gz>` 离线生成资源。已有生成物可用 `--verify-only` 校验。需要签名包的原生用例通过环境变量 `V2RAYM_TEST_SIGNED_APP` 指向刚构建的 App。GitHub Actions 的验证顺序和产物见[工作流](../.github/workflows/macos-product.yml)。
+需要签名包的原生用例通过环境变量 `V2RAYM_TEST_SIGNED_APP` 指向刚构建的 App。GitHub Actions 的验证顺序和产物见[工作流](../.github/workflows/macos-product.yml)。
 
 ## 单独验收
 
