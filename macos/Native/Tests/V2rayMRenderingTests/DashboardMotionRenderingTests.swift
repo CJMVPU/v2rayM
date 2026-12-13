@@ -70,8 +70,7 @@ final class DashboardMotionRenderingTests: XCTestCase {
             capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
             let url = URL(fileURLWithPath: directory).appendingPathComponent(name + "-screen.png")
             capture.arguments = ["-x", "-o", "-l", String(window.windowNumber), url.path]
-            try capture.run(); capture.waitUntilExit()
-            XCTAssertEqual(capture.terminationStatus, 0)
+            try runWindowCapture(capture)
             return url
         }
         try await Task.sleep(for: .milliseconds(100))

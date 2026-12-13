@@ -194,8 +194,7 @@ final class ConnectionDashboardRenderingTests: XCTestCase {
             capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
             capture.arguments = ["-x", "-l", String(window.windowNumber),
                 target.deletingPathExtension().path + "-screen.png"]
-            try capture.run(); capture.waitUntilExit()
-            XCTAssertEqual(capture.terminationStatus, 0)
+            try runWindowCapture(capture)
         }
     }
 }

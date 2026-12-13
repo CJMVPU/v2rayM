@@ -81,9 +81,7 @@ import XCTest
             let capture = Process()
             capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
             capture.arguments = ["-x", "-o", "-l", String(window.windowNumber), captureURL.path]
-            try capture.run()
-            capture.waitUntilExit()
-            XCTAssertEqual(capture.terminationStatus, 0)
+            try runWindowCapture(capture)
             let image = try XCTUnwrap(NSBitmapImageRep(data: Data(contentsOf: captureURL))?.cgImage)
             // Sample the interior, excluding the bevel. A blank 3D plate cannot
             // pass merely because the SwiftUI accessibility tree has a label.

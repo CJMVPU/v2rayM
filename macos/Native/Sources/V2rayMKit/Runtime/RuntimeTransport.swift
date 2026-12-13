@@ -53,7 +53,11 @@ extension NativeRuntimeHost {
             history.append(source: "runtime", lines: ["网络唤醒，已更新 XHTTP 和 DoH 连接池，保留当前代理会话"])
             return .renewed
         }
-        let (sample, action) = transportHealth.consume(totals, now: Date())
+        let now = Date()
+        let (sample, action) = transportHealth.consume(totals, now: now)
+        if let line = transportHealth.takeDNSReport(now: now) {
+            history.append(source: "runtime", lines: [line])
+        }
         if sample.ProbeMS != 0 {
             let result = sample.ProbeMS > 0 ? "响应耗时 " + String(sample.ProbeMS) + "ms" : "未收到响应"
             history.append(source: "runtime", lines: ["代理 HTTPS 检查 " + result])
@@ -77,8 +81,6 @@ extension NativeRuntimeHost {
             history.append(source: "runtime", lines: ["[Warning] " + detail + sample.summary])
         } else if transportHealth.reportStall(sample) {
             history.append(source: "runtime", lines: ["[Warning] XHTTP 等待响应头缓慢或超时。" + sample.summary])
-        } else if transportHealth.reportDNS(sample) {
-            history.append(source: "runtime", lines: ["DoH 查询统计。" + sample.summary])
         }
         return action.flags != 0 ? .renewed : .healthy
     }

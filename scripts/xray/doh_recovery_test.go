@@ -122,6 +122,10 @@ func TestV2rayMDoHWakeDrain(t *testing.T) {
 }
 
 func stallPeer(t *testing.T, stuck *atomic.Bool, first chan struct{}) *Client {
+	return countedPeer(t, stuck, first, new(atomic.Int64))
+}
+
+func countedPeer(t *testing.T, stuck *atomic.Bool, first chan struct{}, calls *atomic.Int64) *Client {
 	l, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -131,6 +135,7 @@ func stallPeer(t *testing.T, stuck *atomic.Bool, first chan struct{}) *Client {
 		if err != nil {
 			return
 		}
+		calls.Add(1)
 		if stuck.Load() {
 			select {
 			case first <- struct{}{}:
@@ -275,37 +280,110 @@ func TestV2rayMDoHRejectsLatePublication(t *testing.T) {
 func TestV2rayMDoHJoinedDeadline(t *testing.T) {
 	var stuck atomic.Bool
 	stuck.Store(true)
-	first := make(chan struct{}, 3)
-	client := stallPeer(t, &stuck, first)
+	var calls atomic.Int64
+	first := make(chan struct{}, 1)
+	client := countedPeer(t, &stuck, first, &calls)
 	d := &DNS{clients: []*Client{client}}
 	query := func(ctx context.Context) error {
-		_, _, err := client.QueryIP(ctx, "joined.invalid", fdns.IPOption{IPv4Enable: true})
+		ips, _, err := client.QueryIP(ctx, "joined.invalid", fdns.IPOption{IPv4Enable: true})
+		if err == nil && len(ips) != 1 {
+			return errors.New("missing IP")
+		}
 		return err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	done := make(chan error, 2)
-	go func() { done <- query(ctx) }()
+	leader := make(chan error, 1)
+	go func() { leader <- query(ctx) }()
 	select {
 	case <-first:
 	case <-ctx.Done():
 		t.Fatal("query missing")
 	}
-	go func() { done <- query(context.Background()) }()
+	const followers = 24
+	done := make(chan error, followers)
+	for range followers {
+		go func() { done <- query(context.Background()) }()
+	}
 	short, stop := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer stop()
 	start := time.Now()
 	if !errors.Is(query(short), context.DeadlineExceeded) || time.Since(start) > 700*time.Millisecond {
 		t.Fatal("follower ignored deadline")
 	}
-	for range 2 {
-		if !errors.Is(<-done, context.DeadlineExceeded) {
-			t.Fatal("shared result missing")
+	stuck.Store(false)
+	if !errors.Is(<-leader, context.DeadlineExceeded) {
+		t.Fatal("initial deadline lost")
+	}
+	for range followers {
+		if err := <-done; err != nil {
+			t.Fatal("late waiter failed", err)
 		}
 	}
 	_, _, joined, _ := d.SampleDoHDiagnostics()
-	if joined != 1 || len(first) != 0 {
-		t.Fatalf("joins %d duplicate exchanges %d", joined, len(first))
+	if joined < followers || calls.Load() != 2 {
+		t.Fatalf("joins %d exchanges %d", joined, calls.Load())
+	}
+}
+
+func TestV2rayMDoHRepeatedTimeoutClassification(t *testing.T) {
+	var stuck atomic.Bool
+	stuck.Store(true)
+	a, b := stallPeer(t, &stuck, nil), stallPeer(t, &stuck, nil)
+	a.timeoutMs, b.timeoutMs = 100*time.Millisecond, 100*time.Millisecond
+	d := &DNS{ctx: context.Background(), clients: []*Client{a, b}}
+	for i := range 8 {
+		d.parallelQuery("timeout.invalid", fdns.IPOption{IPv4Enable: true})
+		single, dual, _, _ := d.SampleDoHDiagnostics()
+		if single != 0 || dual != 1 {
+			t.Fatalf("round %d: single %d dual %d", i, single, dual)
+		}
+		// QueryIP may return before its transport records the failure.
+		deadline := time.Now().Add(time.Second)
+		var failed int64
+		for failed < 2 {
+			_, n, _ := d.SampleDoH(false)
+			failed += n
+			if time.Now().After(deadline) {
+				t.Fatal("missing transport failure")
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}
+}
+
+func TestV2rayMDoHNoRetryOnRetirement(t *testing.T) {
+	var stuck atomic.Bool
+	stuck.Store(true)
+	var calls atomic.Int64
+	c := countedPeer(t, &stuck, nil, &calls)
+	d := &DNS{clients: []*Client{c}}
+	done := make(chan error, 2)
+	for range 2 {
+		go func() {
+			_, _, e := c.QueryIP(context.Background(), "retire.invalid", fdns.IPOption{IPv4Enable: true})
+			done <- e
+		}()
+	}
+	deadline := time.Now().Add(time.Second)
+	for {
+		_, _, joined, _ := d.SampleDoHDiagnostics()
+		if joined == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("not joined")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	d.SampleDoH(true)
+	for range 2 {
+		if !errors.Is(<-done, context.Canceled) {
+			t.Fatal("retired flight retried")
+		}
+	}
+	if calls.Load() > 1 {
+		t.Fatal("duplicate query")
 	}
 }
 

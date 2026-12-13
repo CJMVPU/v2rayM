@@ -19,9 +19,7 @@ import XCTest
         let capture = Process()
         capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
         capture.arguments = ["-x", "-o", "-l", String(window.windowNumber), file.path]
-        try capture.run()
-        capture.waitUntilExit()
-        XCTAssertEqual(capture.terminationStatus, 0)
+        try runWindowCapture(capture)
     }
 
     func testSavedLogsStayVisibleWhileRuntimeReconnects() async throws {

@@ -19,7 +19,7 @@ extension AppModel {
         let missedWake = sleepDetector.sample()
         if sleepState == .backgroundWake && !lifecycle.displaysAsleep {
             recordSystemWake()
-        } else if missedWake && sleepState != .backgroundWake && proxyRequested && !shuttingDown {
+        } else if missedWake && sleepState != .backgroundWake && (proxyRequested || pendingDisconnect) && !shuttingDown {
             recordSystemWake()
         }
         await NativePollingService().poll(PollingAdapter(self))
@@ -40,7 +40,12 @@ extension AppModel {
     @MainActor private final class PollingAdapter: NativePollingRuntime {
         let owner: AppModel
         init(_ owner: AppModel) { self.owner = owner }
-        var canObserve: Bool { !owner.busy && !owner.sleeping && !owner.shuttingDown }
+        var canObserve: Bool {
+            guard !owner.busy, !owner.shuttingDown else { return false }
+            // A pending user stop takes precedence over the background wake gate.
+            // NativePollingService returns after cleanup, before any active recovery.
+            return !owner.sleeping || (owner.sleepState == .backgroundWake && owner.pendingDisconnect)
+        }
         var connection: ConnectionCoordinator { owner.connection }
         var observation: RecoveryObservation { owner.recoveryObservation }
         var now: Date { owner.clock.now() }

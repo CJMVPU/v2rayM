@@ -50,7 +50,33 @@ struct TransportSample: Decodable, Sendable {
     }
 
     var summary: String {
-        "XHTTP 成功 \(OK) 失败 \(Failed) 可用 \(Available)，新建 \(Fresh) 复用 \(Reused) 慢复用 \(Slow) 超时 \(Timeouts)，建连 \(DialMS)ms，TLS \(TLSMS)ms，响应头 \(HeaderMS)ms，DoH 成功 \(DNSOK) 失败 \(DNSFailed) 耗时 \(DNSMS)ms，单路超时 \(DNSSingle) 同查询双路超时 \(DNSDual) 合并等待 \(DNSJoined) 换池 \(DNSRenewals)"
+        "XHTTP 成功 \(OK) 失败 \(Failed) 可用 \(Available)，新建 \(Fresh) 复用 \(Reused) 慢复用 \(Slow) 超时 \(Timeouts)，建连 \(DialMS)ms，TLS \(TLSMS)ms，响应头 \(HeaderMS)ms，DoH 成功 \(DNSOK) 失败 \(DNSFailed) 耗时 \(DNSMS)ms"
+    }
+}
+
+/// Health decisions use individual samples. Logging keeps its own interval so
+/// quiet polls, rate limiting and interleaved pool operations do not lose counts.
+private struct DNSDiagnostics {
+    var single = 0, dual = 0, joined = 0, renewals = 0
+    var start: Date?
+    var next = ContinuousClock.now
+
+    mutating func add(_ delta: TransportSample, now: Date) {
+        if start == nil { start = now }
+        single += delta.DNSSingle
+        dual += delta.DNSDual
+        joined += delta.DNSJoined
+        renewals += delta.DNSRenewals
+    }
+
+    mutating func take(now: Date, at instant: ContinuousClock.Instant) -> String? {
+        guard let start, instant >= next, single > 0 || dual > 0 || joined > 0 || renewals > 0 else { return nil }
+        let interval = "\(start.formatted(date: .omitted, time: .standard)) 至 \(now.formatted(date: .omitted, time: .standard))"
+        let line = "DoH 查询统计（\(interval)）单路超时 \(single) 同查询双路超时 \(dual) 合并等待 \(joined) 换池 \(renewals)"
+        self = DNSDiagnostics()
+        self.start = now
+        next = instant + .seconds(60)
+        return line
     }
 }
 
@@ -63,16 +89,23 @@ struct TransportAction: Equatable {
 /// No traffic and a failed check of a single HTTPS endpoint cannot trigger restart.
 struct TransportHealth {
     private var previous = TransportSample()
+    private var diagnostics = DNSDiagnostics()
 
     mutating func consume(_ totals: TransportSample, now: Date) -> (TransportSample, TransportAction) {
         let sample = totals.delta(since: previous)
         previous = totals
+        diagnostics.add(sample, now: now)
         return (sample, observe(sample, now: now))
     }
 
     mutating func reset(to totals: TransportSample?) {
         let baseline = totals ?? previous
+        // A wake or endpoint edit changes the decision baseline within the
+        // same session. A new serving session creates a fresh TransportHealth.
+        diagnostics.add(baseline.delta(since: previous), now: Date())
+        let retained = diagnostics
         self = TransportHealth()
+        diagnostics = retained
         previous = baseline
     }
 
@@ -83,12 +116,8 @@ struct TransportHealth {
         return true
     }
 
-    private var nextDNSDiagnostic = ContinuousClock.now
-    mutating func reportDNS(_ sample: TransportSample, at now: ContinuousClock.Instant = .now) -> Bool {
-        guard now >= nextDNSDiagnostic,
-              sample.DNSSingle > 0 || sample.DNSDual > 0 || sample.DNSRenewals > 0 else { return false }
-        nextDNSDiagnostic = now + .seconds(60)
-        return true
+    mutating func takeDNSReport(now: Date, at instant: ContinuousClock.Instant = .now) -> String? {
+        diagnostics.take(now: now, at: instant)
     }
 
     private var lastXFailure: Date?
@@ -138,7 +167,7 @@ struct TransportHealth {
         if shared {
             pendingDualTimeout = nil
             if let previous = lastSharedFailure, now.timeIntervalSince(previous) <= 45,
-               now >= renewAfter, now >= dnsAfter {
+               now >= renewAfter {
                 action.xhttp = true
                 renewAfter = now.addingTimeInterval(90)
             }

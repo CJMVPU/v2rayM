@@ -1131,6 +1131,61 @@ private actor HeldConnectionBatch: RecentConnectionParsing {
             _ = await model.shutdown()
         }
     }
+    func testPendingStopRetriesDuringBackgroundWakeWithoutReconnecting() async {
+        for mode in [ProxyMode.system, .tun] {
+            let (model, api, _, _, clock, network) = await fixture()
+            await api.enableDrain()
+            model.setProxyMode(mode)
+            await settle(model)
+            await api.failStops(with: [ClientFailure("operation_in_progress")])
+            model.setProxyMode(.off)
+            await settle(model)
+            XCTAssertTrue(model.pendingDisconnect)
+            network.sleep?(true)
+            clock.advance(4)
+            await model.pollOnce()
+            let sleepingCalls = await api.stopCalls
+            XCTAssertEqual(sleepingCalls, 1)
+            network.displaysAsleep = true
+            network.change?(false)
+            network.sleep?(false)
+            await model.pollOnce()
+            await settle(model)
+            let running = await api.running, calls = await api.stopCalls
+            XCTAssertFalse(running || model.pendingDisconnect)
+            XCTAssertEqual(calls, 2)
+            XCTAssertEqual(model.desiredMode, .off)
+            network.change?(true)
+            network.displaysAsleep = false
+            network.resume?()
+            clock.advance(5)
+            await model.pollOnce()
+            let restarts = await api.restarts, drains = await api.wakeDrains
+            XCTAssertEqual(restarts + drains, 0)
+            _ = await model.shutdown()
+        }
+    }
+
+    func testModeCardDoesNotWaitForFirstConnectionOrSpeedSample() async {
+        for mode in [ProxyMode.system, .tun] {
+            let (model, _, _, _, clock, _) = await fixture()
+            model.setProxyMode(mode)
+            await settle(model)
+            var data = DashboardSnapshot(model: model, now: clock.now())
+            data.status?.trafficEnabled = false
+            XCTAssertTrue(data.connections.isEmpty)
+            XCTAssertNil(data.rates)
+            XCTAssertTrue(data.modeReady)
+            let card = DashboardCardPresentation(value: data.state, idle: .stopped,
+                active: data.status?.coreRunning == true, ready: data.modeReady, slot: 0)
+            XCTAssertEqual(card.displayed, mode == .tun ? .tun : .system)
+            data.status?.trafficEnabled = true
+            XCTAssertNil(data.rates)
+            XCTAssertTrue(data.modeReady)
+            _ = await model.shutdown()
+        }
+    }
+
     func testStopContentionAndTimeoutKeepOffIntentAndNeverRestartOldMode() async {
         for mode in [ProxyMode.system, .tun] {
             let (model, api, _, proxy, clock, network) = await fixture()

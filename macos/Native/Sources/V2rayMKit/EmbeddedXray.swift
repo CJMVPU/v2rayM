@@ -39,7 +39,8 @@ public actor EmbeddedXray {
         guard fields.count > 1, fields[0] == "Xray",
               fields[1].wholeMatch(of: #/[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?/#) != nil else { return nil }
         var version = String(fields[1])
-        if fields.contains(where: { $0.hasSuffix("-v2raym-darwin-bind5") }) { version += "（修复版 M5）" }
+        if fields.contains(where: { $0.hasSuffix("-v2raym-darwin-bind6") }) { version += "（修复版 M6）" }
+        else if fields.contains(where: { $0.hasSuffix("-v2raym-darwin-bind5") }) { version += "（修复版 M5）" }
         else if fields.contains(where: { $0.hasSuffix("-v2raym-darwin-bind4") }) { version += "（修复版 M4）" }
         else if fields.contains(where: { $0.hasSuffix("-v2raym-darwin-bind3") }) { version += "（修复版 M3）" }
         else if fields.contains(where: { $0.hasSuffix("-v2raym-darwin-bind2") }) { version += "（修复版 M2）" }

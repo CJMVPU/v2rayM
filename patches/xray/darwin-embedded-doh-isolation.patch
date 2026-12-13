@@ -146,14 +146,7 @@
  	"time"
 
  	utls "github.com/refraction-networking/utls"
-@@ -26,15 +27,17 @@
- 	"github.com/xtls/xray-core/features/routing"
- 	"github.com/xtls/xray-core/transport/internet"
- 	"golang.org/x/net/http2"
-+	"golang.org/x/sync/singleflight"
- )
-
- // DoHNameServer implemented DNS over HTTPS (RFC8484) Wire Format,
+@@ -32,9 +33,10 @@
  // which is compatible with traditional dns over udp(RFC1035),
  // thus most of the DOH implementation is copied from udpns.go
  type DoHNameServer struct {
@@ -165,7 +158,7 @@
  	newHTTPClient      func() *http.Client
  	firstTimeout       time.Time
  	born               time.Time
-@@ -58,7 +61,7 @@
+@@ -58,7 +60,7 @@
  	}
  	s.newHTTPClient = func() *http.Client { return s.makeHTTPClient(url.Hostname(), dispatcher, h2c) }
  	s.born = time.Now()
@@ -174,7 +167,7 @@
  	return s
  }
 
-@@ -180,6 +183,11 @@
+@@ -180,6 +182,11 @@
  		return
  	}
 
@@ -186,7 +179,7 @@
  	var deadline time.Time
  	if d, ok := ctx.Deadline(); ok {
  		deadline = d
-@@ -234,7 +242,9 @@
+@@ -234,7 +241,9 @@
  				}
  				return
  			}
@@ -197,7 +190,7 @@
  		}(req)
  	}
  }
-@@ -251,17 +261,11 @@
+@@ -251,17 +260,18 @@
  	utils.TryDefaultHeadersWith(req.Header, "fetch")
  	req.Header.Set("X-Padding", utils.H2Base62Pad(crypto.RandBetween(100, 1000)))
 
@@ -219,8 +212,15 @@
 +	hc := pool.client
  	started := time.Now()
  	response, err := exchangeDOH(hc, req.WithContext(ctx))
++	// A second timeout may retire this pool inside recordExchange. Mark
++	// its own flight first, without misclassifying other canceled lookups.
++	if stderrors.Is(err, context.DeadlineExceeded) {
++		if f, _ := ctx.Value(dohFlightKey{}).(*dohFlight); f != nil {
++			f.timedOut.Store(true)
++		}
++	}
  	s.recordExchange(hc, started, err)
-@@ -272,7 +276,7 @@
+@@ -272,7 +282,7 @@
  // must not retire a resolver. Late results from a drained pool are irrelevant.
  func (s *DoHNameServer) recordExchange(hc *http.Client, started time.Time, err error) {
  	s.clientMu.Lock()
@@ -229,7 +229,7 @@
  		s.clientMu.Unlock()
  		return
  	}
-@@ -321,14 +325,98 @@
+@@ -321,14 +331,150 @@
  }
 
  func (s *DoHNameServer) rotateLocked() *http.Client {
@@ -250,14 +250,14 @@
 +	client  *http.Client
 +	ctx     context.Context
 +	cancel  context.CancelFunc
-+	queries singleflight.Group
++	queries map[string]*dohFlight
 +}
 +
 +type dohPoolKey struct{}
 +
 +func newDoHPool(client *http.Client) *dohPool {
 +	ctx, cancel := context.WithCancel(context.Background())
-+	return &dohPool{client: client, ctx: ctx, cancel: cancel}
++	return &dohPool{client: client, ctx: ctx, cancel: cancel, queries: make(map[string]*dohFlight)}
 +}
 +
 +// Detect a missed sleep notification before joining any old in-flight lookup.
@@ -276,41 +276,93 @@
 +	return pool
 +}
 +
++type dohFlightKey struct{}
++
++// The pool owns active flights only. Waiters retain a completed flight and
++// its one shared retry until they return, including when the retry is fast.
++type dohFlight struct {
++	done     chan struct{}
++	value    result // published by closing done
++	timedOut atomic.Bool
++	retry    *dohFlight // protected by clientMu, like pool.queries
++}
++
++func (s *DoHNameServer) joinFlight(ctx context.Context, pool *dohPool, key, fqdn string, option dns_feature.IPOption, previous *dohFlight) (*dohFlight, bool) {
++	s.clientMu.Lock()
++	defer s.clientMu.Unlock()
++	if s.pool != pool || ctx.Err() != nil {
++		return nil, false
++	}
++	if previous != nil && previous.retry != nil {
++		return previous.retry, true
++	}
++	f := pool.queries[key]
++	joined := f != nil
++	if !joined {
++		f = &dohFlight{done: make(chan struct{})}
++		pool.queries[key] = f
++		go func() {
++			query, cancel := context.WithCancel(context.WithValue(context.WithValue(ctx, dohPoolKey{}, pool), dohFlightKey{}, f))
++			stop := context.AfterFunc(pool.ctx, cancel)
++			defer stop()
++			defer cancel()
++			if pool.ctx.Err() != nil || query.Err() != nil {
++				f.value = result{error: context.Canceled}
++			} else {
++				f.value = doFetch(query, s, fqdn, option)
++			}
++			s.clientMu.Lock()
++			delete(pool.queries, key)
++			close(f.done)
++			s.clientMu.Unlock()
++		}()
++	} else if previous == nil {
++		s.joined++
++	}
++	if previous != nil {
++		previous.retry = f
++	}
++	return f, joined
++}
++
 +func (s *DoHNameServer) fetchCurrent(ctx context.Context, key, fqdn string, option dns_feature.IPOption) ([]net.IP, uint32, error) {
 +	if err := ctx.Err(); err != nil {
 +		return nil, 0, err
 +	}
 +	pool := s.currentPool()
-+	var leader atomic.Bool
-+	done := pool.queries.DoChan(key, func() (any, error) {
-+		leader.Store(true)
-+		query, cancel := context.WithCancel(context.WithValue(ctx, dohPoolKey{}, pool))
-+		stop := context.AfterFunc(pool.ctx, cancel)
-+		defer stop()
-+		defer cancel()
-+		if pool.ctx.Err() != nil {
-+			return result{error: context.Canceled}, nil
++	var previous *dohFlight
++	for {
++		f, joined := s.joinFlight(ctx, pool, key, fqdn, option, previous)
++		if f == nil {
++			if err := ctx.Err(); err != nil {
++				return nil, 0, err
++			}
++			return nil, 0, context.Canceled
 +		}
-+		return doFetch(query, s, fqdn, option), nil
-+	})
-+	select {
-+	case <-ctx.Done():
-+		return nil, 0, ctx.Err()
-+	case <-pool.ctx.Done():
-+		return nil, 0, context.Canceled
-+	case reply := <-done:
++		select {
++		case <-ctx.Done():
++			return nil, 0, ctx.Err()
++		case <-pool.ctx.Done():
++		case <-f.done:
++		}
 +		if err := ctx.Err(); err != nil {
 +			return nil, 0, err
 +		}
-+		if err := pool.ctx.Err(); err != nil {
-+			return nil, 0, err
++		if pool.ctx.Err() != nil {
++			if f.timedOut.Load() {
++				return nil, 0, context.DeadlineExceeded
++			}
++			return nil, 0, context.Canceled
 +		}
-+		if reply.Shared && !leader.Load() {
-+			s.clientMu.Lock()
-+			s.joined++
-+			s.clientMu.Unlock()
++		ret := f.value
++		// Never extend the caller deadline, replay negative answers or
++		// let the original leader issue an extra request.
++		if joined && previous == nil && stderrors.Is(ret.error, context.DeadlineExceeded) {
++			if until, ok := ctx.Deadline(); ok && time.Now().Before(until) {
++				previous = f
++				continue
++			}
 +		}
-+		ret := reply.Val.(result)
 +		return ret.ips, ret.ttl, ret.error
 +	}
 +}
@@ -331,7 +383,7 @@
  func (d *DNS) SampleDoH(renew bool) (ok, failed, ms int64) {
  	for _, client := range d.clients {
  		s, isDoH := client.server.(*DoHNameServer)
-@@ -351,3 +439,18 @@
+@@ -351,3 +497,18 @@
  	}
  	return
  }

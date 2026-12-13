@@ -11,6 +11,7 @@ permissions:
 
 jobs:
   validate:
+    timeout-minutes: 45
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
@@ -30,12 +31,25 @@ jobs:
           go -C scripts/loopback test ./...
       - name: Check strict concurrency in the native product
         run: swift build --package-path macos/Native --scratch-path "$RUNNER_TEMP/strict" -Xswiftc -strict-concurrency=complete -Xswiftc -warnings-as-errors
-      - name: Test native client and signed-helper policies without installing services
-        run: |
-          swift test --package-path macos/TunHelper --scratch-path "$RUNNER_TEMP/helper-tests"
-          swift test --package-path macos/Native --scratch-path "$RUNNER_TEMP/native-tests"
+      - name: Test signed-helper policies without installing services
+        timeout-minutes: 7
+        run: scripts/ci-macos-stage.sh helper 300 swift test --package-path macos/TunHelper --scratch-path "$RUNNER_TEMP/helper-tests"
+      - name: Test native logic and storage
+        timeout-minutes: 12
+        run: scripts/ci-macos-stage.sh logic 600 swift test --package-path macos/Native --scratch-path "$RUNNER_TEMP/native-tests" --skip V2rayMRenderingTests
+      - name: Test rendering and window interaction
+        timeout-minutes: 12
+        run: scripts/ci-macos-stage.sh windows 600 swift test --package-path macos/Native --scratch-path "$RUNNER_TEMP/native-tests" --filter V2rayMRenderingTests
+      - name: Save validation diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: macos-validation-diagnostics
+          path: ${{ runner.temp }}/test-diagnostics
+          retention-days: 7
 
   product:
+    timeout-minutes: 45
     needs: validate
     runs-on: macos-latest
     steps:
@@ -53,7 +67,15 @@ jobs:
           case "$(uname -m)" in arm64) rid=osx-arm64 ;; x86_64) rid=osx-x64 ;; *) exit 1 ;; esac
           bash scripts/fetch-macos-cores.sh "$rid" "$RUNNER_TEMP/native-cores" --data-only
       - name: Build one source-consistent native product and exercise loopback traffic
-        run: scripts/build-macos-product.sh --output "$RUNNER_TEMP/product" --core-bin "$RUNNER_TEMP/native-cores"
+        timeout-minutes: 37
+        run: scripts/ci-macos-stage.sh product 2100 scripts/build-macos-product.sh --output "$RUNNER_TEMP/product" --core-bin "$RUNNER_TEMP/native-cores"
+      - name: Save product diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: macos-product-diagnostics
+          path: ${{ runner.temp }}/test-diagnostics
+          retention-days: 7
       - name: Archive verified development product
         run: ditto -c -k --keepParent "$RUNNER_TEMP/product/v2rayM.app" "$RUNNER_TEMP/v2rayM-development.zip"
       - uses: actions/upload-artifact@v7

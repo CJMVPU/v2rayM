@@ -74,9 +74,7 @@ private struct DashboardContent: View, Equatable {
     var body: some View {
         Group {
             let state = data.state
-            let live = state.active || state == .local
-            let rates = live && data.status?.trafficEnabled == true ? data.status?.traffic?.rates(at: data.now) : nil
-            let cardsReady = rates != nil && !data.connections.isEmpty
+            let rates = data.rates
             VStack(spacing: 0) {
                 GeometryReader { geometry in
                     // Reserve the same card slots through idle, loading and live telemetry.
@@ -91,15 +89,15 @@ private struct DashboardContent: View, Equatable {
                             .frame(maxWidth: .infinity, maxHeight: .infinity).padding(12)
                         VStack(spacing: 12) {
                             DashboardDataCard(value: state, idle: DashboardStatus.stopped,
-                                active: data.status?.coreRunning == true, ready: cardsReady, slot: 0) { displayed, _ in
+                                active: data.status?.coreRunning == true, ready: data.modeReady, slot: 0) { displayed, _ in
                                 nodeCard(state: displayed).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                             }.frame(height: cardSpace * 0.344)
                             DashboardDataCard(value: rates, idle: Optional<[Double]>.none,
-                                active: data.status?.coreRunning == true, ready: cardsReady, slot: 1) { displayed, _ in
+                                active: data.status?.coreRunning == true, ready: rates != nil || data.status?.trafficEnabled == false, slot: 1) { displayed, _ in
                                 trafficCard(rates: displayed, state: state).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                             }.frame(height: cardSpace * 0.304)
                             RecentConnectionsCard(connections: data.connections,
-                                coreRunning: data.status?.coreRunning == true, dataReady: cardsReady)
+                                coreRunning: data.status?.coreRunning == true)
                                 .frame(height: cardSpace * 0.352)
                         }.frame(width: geometry.size.width * 0.325, height: max(0, geometry.size.height - 24))
                             .padding(.trailing, 12).padding(.vertical, 12)

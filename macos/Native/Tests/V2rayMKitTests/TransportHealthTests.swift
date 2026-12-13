@@ -77,20 +77,58 @@ final class TransportHealthTests: XCTestCase {
         }
     }
 
-    func testDNSDiagnosticsAreDeltasAndThrottledIndependently() {
+    func testDNSCooldownDoesNotBlockDelayedXHTTPRecovery() {
         var policy = TransportHealth()
-        let sample = TransportSample(DNSSingle: 3, DNSDual: 2, DNSJoined: 7, DNSRenewals: 1)
         let now = Date()
-        let first = policy.consume(sample, now: now).0
-        XCTAssertTrue(first.summary.contains("单路超时 3 同查询双路超时 2 合并等待 7 换池 1"))
-        let idle = policy.consume(sample, now: now + 2).0
-        XCTAssertEqual(idle.DNSSingle + idle.DNSDual + idle.DNSJoined + idle.DNSRenewals, 0)
-        let instant = ContinuousClock.now
-        XCTAssertTrue(policy.reportDNS(first, at: instant))
+        let dns = TransportSample(DNSFailed: 2, DNSDual: 1)
+        let xhttp = TransportSample(Failed: 1, Timeouts: 1, ProbeMS: -1)
+        var renewals = [Int]()
+        for time in stride(from: 0, through: 132, by: 12) {
+            let start = now + Double(time)
+            let first = policy.observe(dns, now: start)
+            let second = policy.observe(xhttp, now: start + 6)
+            XCTAssertFalse(first.restart || second.restart)
+            XCTAssertEqual(first.dns, [12, 72, 132].contains(time))
+            XCTAssertFalse(second.dns)
+            if second.xhttp { renewals.append(time + 6) }
+        }
+        XCTAssertEqual(renewals, [18, 114])
+    }
+
+    func testDNSReportsRetainThrottledDeltasWithoutReplayingFailures() throws {
+        var policy = TransportHealth()
+        let now = Date(), instant = ContinuousClock.now
+        var totals = TransportSample(DNSSingle: 1)
+        _ = policy.consume(totals, now: now)
+        XCTAssertTrue(try XCTUnwrap(policy.takeDNSReport(now: now, at: instant)).contains("单路超时 1 "))
         XCTAssertTrue(policy.reportStall(TransportSample(Slow: 1), at: instant))
-        XCTAssertFalse(policy.reportDNS(first, at: instant + .seconds(59)))
-        XCTAssertTrue(policy.reportDNS(first, at: instant + .seconds(60)))
-        XCTAssertFalse(policy.reportDNS(TransportSample(DNSJoined: 8), at: instant + .seconds(121)))
+        for t in [3, 32, 59] {
+            totals.DNSSingle = t + 1
+            totals.DNSJoined = t * 2
+            _ = policy.consume(totals, now: now + Double(t))
+            XCTAssertNil(policy.takeDNSReport(now: now + Double(t), at: instant + .seconds(t)))
+        }
+        totals.DNSRenewals = 2
+        policy.reset(to: totals)
+        let (idle, action) = policy.consume(totals, now: now + 60)
+        XCTAssertEqual(idle.DNSSingle + idle.DNSJoined + idle.DNSRenewals, 0)
+        XCTAssertEqual(action, TransportAction())
+        let report = try XCTUnwrap(policy.takeDNSReport(now: now + 60, at: instant + .seconds(60)))
+        XCTAssertTrue(report.contains("单路超时 59 同查询双路超时 0 合并等待 118 换池 2"))
+        XCTAssertNil(policy.takeDNSReport(now: now + 120, at: instant + .seconds(120)))
+        totals.DNSDual = 2
+        _ = policy.consume(totals, now: now + 121)
+        let next = try XCTUnwrap(policy.takeDNSReport(now: now + 121, at: instant + .seconds(121)))
+        XCTAssertTrue(next.contains("单路超时 0 同查询双路超时 2 合并等待 0 换池 0"))
+    }
+
+    func testStandaloneJoinsAreReportedWithoutTriggeringHealthActions() throws {
+        var policy = TransportHealth()
+        let now = Date()
+        let (_, action) = policy.consume(TransportSample(DNSJoined: 9), now: now)
+        XCTAssertEqual(action, TransportAction())
+        let message = try XCTUnwrap(policy.takeDNSReport(now: now))
+        XCTAssertTrue(message.contains("合并等待 9"))
     }
 
     func testPackagedHealthIsScopedAndChecksThroughServingProxy() async throws {

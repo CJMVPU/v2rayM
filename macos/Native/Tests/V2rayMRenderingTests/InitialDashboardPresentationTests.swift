@@ -154,8 +154,7 @@ import XCTest
         let capture = Process()
         capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
         capture.arguments = ["-x", "-o", "-l", String(window.windowNumber), imageURL.path]
-        try capture.run(); capture.waitUntilExit()
-        XCTAssertEqual(capture.terminationStatus, 0)
+        try runWindowCapture(capture)
         let image = try XCTUnwrap(NSImage(contentsOf: imageURL))
         XCTAssertTrue(InitialDashboardPresentation.containsGauge(image, frame: gauge, stageSize: renderer.bounds.size))
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }

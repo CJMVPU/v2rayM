@@ -211,7 +211,7 @@ private struct RealityInteractionView: View {
         if let output = ProcessInfo.processInfo.environment["V2RAYM_REALITY_RENDER_DIRECTORY"] {
             let capture = Process(); capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
             capture.arguments = ["-x", "-l", String(window.windowNumber), URL(fileURLWithPath: output).appendingPathComponent("navigation-assets.png").path]
-            try capture.run(); capture.waitUntilExit(); XCTAssertEqual(capture.terminationStatus, 0)
+            try runWindowCapture(capture)
         }
         update(token: 1)
         XCTAssertEqual(owner.activeNavigationFlips, 4)
@@ -696,7 +696,7 @@ private struct RealityInteractionView: View {
             let path = folder.appendingPathComponent(page.id + ".png")
             let capture = Process(); capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
             capture.arguments = ["-x", "-l", String(window.windowNumber), path.path]
-            try capture.run(); capture.waitUntilExit(); XCTAssertEqual(capture.terminationStatus, 0)
+            try runWindowCapture(capture)
             if page == .settings {
                 func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
                 func settingsScroll() -> NSScrollView? {
@@ -765,7 +765,7 @@ private struct RealityInteractionView: View {
                     }
                     let capture = Process(); capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
                     capture.arguments = ["-x", "-l", String(window.windowNumber), folder.appendingPathComponent("settings-scroll-\(index).png").path]
-                    try capture.run(); capture.waitUntilExit(); XCTAssertEqual(capture.terminationStatus, 0)
+                    try runWindowCapture(capture)
                 }
             }
             let before = renderer.owner.entityCount

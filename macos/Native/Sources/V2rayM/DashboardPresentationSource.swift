@@ -12,6 +12,12 @@ struct DashboardSnapshot: Equatable, Sendable {
     var trendCatchUp: TrafficTrendCatchUp?
     var connections: [RecentConnection]
     let node: Profile?
+    // A missing speed sample or an idle connection list must not mask the mode.
+    var modeReady: Bool { state.active || state == .local }
+    var rates: [Double]? {
+        guard modeReady, status?.trafficEnabled == true else { return nil }
+        return status?.traffic?.rates(at: now)
+    }
     var nodeCity: String {
         let city = node?.city?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return city.isEmpty ? "未知" : city

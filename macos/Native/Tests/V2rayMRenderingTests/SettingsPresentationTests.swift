@@ -99,13 +99,18 @@ import V2rayMKit
         draft.content = "test"
         var continuation: CheckedContinuation<Void, Never>?
         let first = Task { await draft.submit { _ in await withCheckedContinuation { continuation = $0 } } }
-        while continuation == nil { await Task.yield() }
+        let deadline = ContinuousClock.now + .seconds(3)
+        while continuation == nil && ContinuousClock.now < deadline { await Task.yield() }
+        guard let pending = continuation else {
+            first.cancel()
+            return XCTFail("Import did not reach the pending submission")
+        }
         XCTAssertTrue(draft.saving)
         XCTAssertFalse(draft.requestClose(.page))
         XCTAssertFalse(draft.exit.confirming)
         let second = await draft.submit { _ in XCTFail("Duplicate submit") }
         XCTAssertFalse(second)
-        continuation?.resume()
+        pending.resume()
         let done = await first.value
         XCTAssertTrue(done)
     }
@@ -211,7 +216,6 @@ import V2rayMKit
         capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
         capture.arguments = ["-x", "-l", String(window.windowNumber),
             URL(fileURLWithPath: directory).appendingPathComponent(name + ".png").path]
-        try capture.run(); capture.waitUntilExit()
-        XCTAssertEqual(capture.terminationStatus, 0)
+        try runWindowCapture(capture)
     }
 }
