@@ -95,8 +95,15 @@ extension AppModel {
                 case .unsupported, .unhealthy: break
                 }
             }
-            if restart, let pending = owner.healthRestart, pending.generation == generation,
-               pending.session != observation.coreSessionID, observation.modeHealthy { return }
+            if restart, let pending = owner.healthRestart, pending.generation == generation {
+                if pending.session != observation.coreSessionID && observation.modeHealthy { return }
+                if pending.session == observation.coreSessionID, observation.modeHealthy,
+                   let runtime = api as? any TransportMaintenance {
+                    do { try await runtime.restartForHealth(session: pending.session) }
+                    catch let failure as ClientFailure where failure.code == "operation_in_progress" { throw RecoveryDeferral.busy }
+                    return
+                }
+            }
             if restart { try await api.restartCore() }
             else { try await api.startCore() }
         }

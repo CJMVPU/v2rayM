@@ -2,7 +2,7 @@ import Foundation
 import V2rayMDomain
 
 package enum SubscriptionTransfer {
-    package static func load(route: SubscriptionRoute, endpoints: ProxyEndpoints?,
+    package static func load(route: DownloadRoute, endpoints: ProxyEndpoints?,
                              fetch: (ProxyEndpoints?) async throws -> String) async throws -> String {
         let attempts = try route.attempts(endpoints: endpoints)
         for (index, target) in attempts.enumerated() {

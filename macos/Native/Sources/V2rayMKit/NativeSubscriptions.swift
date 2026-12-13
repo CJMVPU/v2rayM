@@ -96,7 +96,7 @@ enum SubscriptionDownload {
 }
 
 extension SubscriptionDownload {
-    static func fetch(_ subscription: Subscription, route: SubscriptionRoute, proxyEndpoints: ProxyEndpoints?,
+    static func fetch(_ subscription: Subscription, route: DownloadRoute, proxyEndpoints: ProxyEndpoints?,
                       converter: String, limits: SubscriptionBudget = .init()) async throws -> [RuntimeDatabase.Row] {
         var budget = limits
         var addresses = [subscription.url]

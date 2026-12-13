@@ -18,7 +18,6 @@ struct ConnectionDashboard: View {
     let reconnect: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dashboardMotionEnabled) private var windowVisible
-    @State private var discHovered = false
     private var running: Bool { state.active || state == .local }
     private var statusColor: Color {
         if running { return DashboardTheme.directUpload }
@@ -57,7 +56,7 @@ struct ConnectionDashboard: View {
             }
             .accessibilityHidden(true)
             ZStack {
-                DashboardDiscSurface(hovered: false).allowsHitTesting(false)
+                DashboardDiscSurface().allowsHitTesting(false)
                 VStack(spacing: 6) {
                     HStack(spacing: 5) {
                         RealityGlyph(asset: running ? .shieldActive : state == .recovering ? .sync : .shield, size: 13, color: statusColor)
@@ -74,15 +73,14 @@ struct ConnectionDashboard: View {
                 }.padding(.horizontal, 18)
                     .allowsHitTesting(state == .offline && !connecting)
             }.frame(width: max(0, diameter - Self.discInset * 2), height: max(0, diameter - Self.discInset * 2))
-                .modifier(DashboardActivationFlip(active: coreRunning, kind: .disc, hovered: discHovered))
-                .background { DashboardTarget(page: .settings, circular: true, hover: $discHovered) }
+                .modifier(DashboardActivationFlip(active: coreRunning, kind: .disc))
+                .background { DashboardTarget(page: .settings, circular: true) }
         }.frame(width: diameter, height: diameter)
             .contentShape(Circle())
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: discHovered)
     }
     static let discInset: CGFloat = 48
 
-    /// Hover coordinates belong to the whole gauge, but only the inset disc lights up.
+    /// Only the inset disc is a settings target.
     static func containsDisc(_ point: CGPoint, diameter: CGFloat) -> Bool {
         let radius = max(0, diameter / 2 - discInset)
         let dx = point.x - diameter / 2
@@ -96,15 +94,13 @@ struct ConnectionDashboard: View {
     }
 }
 
-/// Hover changes only the surface, preserving ring geometry and hit testing.
 struct DashboardDiscSurface: View {
-    let hovered: Bool
     @Environment(\.insideRealitySolid) private var inside
     var body: some View {
         Color.clear.background {
             if !inside {
                 RealitySurface(style: .init(shape: .disc, color: NSColor(DashboardTheme.panel),
-                                            depth: 10, level: 20, highlighted: hovered))
+                                            depth: 10, level: 20))
             }
         }
     }

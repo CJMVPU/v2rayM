@@ -1,13 +1,18 @@
-package enum SubscriptionRoute: Sendable {
+package enum DownloadRoute: Sendable {
     case proxyRequired, direct, proxyWithDirectRetry
 
     package func attempts(endpoints: ProxyEndpoints?) throws -> [ProxyEndpoints?] {
-        guard self != .direct else { return [nil] }
+        let first = try endpoint(endpoints)
+        return self == .proxyWithDirectRetry && first != nil ? [first, nil] : [first]
+    }
+
+    package func endpoint(_ endpoints: ProxyEndpoints?) throws -> ProxyEndpoints? {
+        guard self != .direct else { return nil }
         guard let endpoints, let port = endpoints.preferredPort, (1...65535).contains(port) else {
-            if self == .proxyWithDirectRetry { return [nil] }
+            if self == .proxyWithDirectRetry { return nil }
             throw SubscriptionLimit.proxyUnavailable
         }
-        return self == .proxyRequired ? [endpoints] : [endpoints, nil]
+        return endpoints
     }
 }
 

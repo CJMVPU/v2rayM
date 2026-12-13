@@ -22,6 +22,18 @@ import XCTest
         XCTAssertEqual(city(), "东京")
     }
 
+    func testSessionCursorExcludesOldConnectionsEvenInTheSameSecond() throws {
+        var status = try JSONDecoder().decode(RuntimeStatus.self, from: Data(#"{"runningProfileId":"node","coreRunning":true,"xrayAvailable":true,"runtimeState":"running"}"#.utf8))
+        status.logStartCursor = 31
+        let entries = [31, 32].map {
+            LogEntry(timestamp: "2026-11-24T00:00:00Z", source: "core",
+                     message: "from test accepted tcp:example.invalid:443 [socks >> proxy]", sequence: Int64($0))
+        }
+        let session = DashboardMonitor.Session(status)
+        XCTAssertEqual(session.currentEntries(entries).compactMap(\.sequence), [32])
+        XCTAssertEqual(entries.count, 2)
+    }
+
     func testRecentConnectionsKeepDestinationsAndClearOnSessionChange() throws {
         let monitor = DashboardMonitor()
         var status = try JSONDecoder().decode(RuntimeStatus.self, from: Data(#"{"runningProfileId":"node","coreRunning":true,"xrayAvailable":true,"runtimeState":"running"}"#.utf8))

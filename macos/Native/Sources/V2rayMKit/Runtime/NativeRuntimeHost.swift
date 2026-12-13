@@ -27,8 +27,7 @@ public actor NativeRuntimeHost: NativeBackend, NativeAPI, TransportMaintenance {
 
     func collectCoreLogs() async {
         guard let embedded else { return }
-        let lines = await embedded.drainLogs()
-        history.append(source: "core", lines: lines)
+        await embedded.drainLogs(into: history)
     }
 
     let helper: NativeHelperSession
@@ -56,7 +55,7 @@ public actor NativeRuntimeHost: NativeBackend, NativeAPI, TransportMaintenance {
     var transportHealth = TransportHealth()
     var healthEndpoint: String? { serving?.healthEndpoint }
     var maintaining: UUID?
-    var restartAllowed = Date.distantPast
+    var healthRestarts = HealthRestartBudget()
     var trafficSampler: NativeTrafficSampler?
     var failure: String?
     var helperObservation = TunSessionObservation()
@@ -115,6 +114,9 @@ public actor NativeRuntimeHost: NativeBackend, NativeAPI, TransportMaintenance {
             if let intent { try restore.undoSwap(intent) } else { try restore.cleanup() }
             let interruptedNode = try await store.interruptedRegionalNode()
             try await store.initializeRuntimeStore(keepRecoveryJournal: interruptedNode != nil)
+            if !(await store.recoverTraffic()) {
+                history.append(source: "runtime", lines: ["[Warning] 未能恢复全部流量统计，请检查磁盘或数据库状态"])
+            }
             if let interruptedNode {
                 try await launchSelected(id: interruptedNode)
                 try await store.finishEdit()

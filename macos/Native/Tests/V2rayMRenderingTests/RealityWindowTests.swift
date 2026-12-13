@@ -86,7 +86,7 @@ private struct RealityInteractionView: View {
         XCTAssertEqual(entity.position(relativeTo: stage.owner.root).x, expected.x, accuracy: 0.002)
         XCTAssertEqual(entity.position(relativeTo: stage.owner.root).y, expected.y, accuracy: 0.002)
         for label in ["节点", "主页", "日志", "主页", "设置", "主页"] {
-            let button = try XCTUnwrap(all(host).compactMap { $0 as? NSButton }.first { $0.toolTip == label })
+            let button = try XCTUnwrap(all(host).compactMap { $0 as? NSButton }.first { $0.identifier?.rawValue == label })
             let screenPoint = button.convert(NSPoint(x: button.bounds.midX, y: button.bounds.midY), to: nil)
             let target = host.hitTest(host.superview!.convert(screenPoint, from: nil))
             XCTAssertTrue(target === button, "\(label) hit \(String(describing: target))")
@@ -99,9 +99,9 @@ private struct RealityInteractionView: View {
             window.sendEvent(try event(.leftMouseUp))
             let next = label == Page.home.rawValue ? Page.logs : Page.home
             let deadline = ContinuousClock.now + .seconds(2)
-            while !all(host).compactMap({ $0 as? NSButton }).contains(where: { $0.toolTip == next.rawValue && $0.isEnabled }),
+            while !all(host).compactMap({ $0 as? NSButton }).contains(where: { $0.identifier?.rawValue == next.rawValue && $0.isEnabled }),
                   ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
-            let labels = all(host).compactMap { ($0 as? NSButton)?.toolTip }
+            let labels = all(host).compactMap { ($0 as? NSButton)?.identifier?.rawValue }
             XCTAssertEqual(labels.contains(Page.home.rawValue), label != Page.home.rawValue)
             XCTAssertEqual(labels.contains(Page.logs.rawValue), label == Page.home.rawValue)
             XCTAssertFalse(all(host).compactMap { $0 as? RealitySurfaceAnchor }.contains { $0.style.shape.isNavigationSymbol })
@@ -460,7 +460,7 @@ private struct RealityInteractionView: View {
         defer { window.close() }
         func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
         func button(_ page: Page) -> NSButton? {
-            views(host).compactMap { $0 as? NSButton }.first { $0.toolTip == page.rawValue }
+            views(host).compactMap { $0 as? NSButton }.first { $0.identifier?.rawValue == page.rawValue }
         }
         func select(_ page: Page) throws {
             let control = try XCTUnwrap(button(page))

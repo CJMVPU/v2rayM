@@ -2,15 +2,20 @@ import Foundation
 
 extension NativeConfigurationStore {
     public func profileCatalog(group: String? = "", includeStatistics: Bool = false, search: String? = nil) throws -> [Profile] {
+        let cacheable = group == "" && !includeStatistics && search == nil
+        if cacheable {
+            catalogCache.validate(catalogStamp())
+            if let rows = catalogCache.metadata { return rows }
+        }
         let db = try RuntimeDatabase(url: databaseURL)
-        let settings = try readSettings()
+        let settings = try statusSettings()
         let group = group ?? settings["SubIndexId"].text
         let statistics = includeStatistics && settings["GuiItem"]["EnableStatistics"].flag
         let totals = statistics ? "st.TotalUp, st.TotalDown, st.TodayUp, st.TodayDown" : "0 AS TotalUp, 0 AS TotalDown, 0 AS TodayUp, 0 AS TodayDown"
         let join = statistics ? "LEFT JOIN " + Self.datedTrafficRelation + " st ON st.IndexId = p.IndexId" : ""
         let filter = group.isEmpty ? "" : "WHERE p.Subid = ?"
         let sql = """
-            SELECT p.IndexId, p.ConfigType, p.CoreType, p.Remarks, p.City, p.Address, p.Port, p.Network,
+            SELECT p.IndexId, p.ConfigType, p.CoreType, p.Remarks, p.City, p.Alpn, p.Address, p.Port, p.Network,
                    p.StreamSecurity, p.Subid, s.Remarks AS GroupName, x.Delay, x.Sort, x.Speed, x.IpInfo, \(totals)
             FROM ProfileItem p LEFT JOIN SubItem s ON s.Id = p.Subid
             LEFT JOIN ProfileExItem x ON x.IndexId = p.IndexId \(join) \(filter)
@@ -36,8 +41,10 @@ extension NativeConfigurationStore {
                            sort: Int(value["sort"].text) ?? 0, speed: Double(value["speed"].text) ?? 0,
                            ipInfo: value["ipInfo"] == .null ? nil : value["ipInfo"].text,
                            todayUp: Double(value["todayUp"].text) ?? 0, todayDown: Double(value["todayDown"].text) ?? 0,
-                           city: value["city"] == .null ? nil : value["city"].text)
+                           city: value["city"] == .null ? nil : value["city"].text,
+                           alpn: value["alpn"] == .null ? nil : value["alpn"].text)
         }
+        if cacheable { catalogCache.metadata = rows }
         return RuntimeSearch.filter(rows, pattern: search?.trimmingCharacters(in: .whitespacesAndNewlines),
                                     budget: .seconds(2)) { [$0.remarks, $0.address] }
     }
@@ -56,17 +63,22 @@ extension NativeConfigurationStore {
     }
 
     func profileObservations() throws -> [ProfileObservation] {
-        let enabled = try readSettings()["GuiItem"]["EnableStatistics"].flag
+        catalogCache.validate(catalogStamp())
+        if let rows = catalogCache.observations { return rows }
+        let enabled = try statusSettings()["GuiItem"]["EnableStatistics"].flag
         let db = try RuntimeDatabase(url: databaseURL)
         let query = enabled ? """
             WITH ids AS (SELECT IndexId FROM ProfileExItem UNION SELECT IndexId FROM ServerStatItem)
             SELECT ids.IndexId, x.Delay, s.TotalUp, s.TotalDown FROM ids
             LEFT JOIN ProfileExItem x ON x.IndexId=ids.IndexId LEFT JOIN ServerStatItem s ON s.IndexId=ids.IndexId
             """ : "SELECT IndexId, Delay, 0 AS TotalUp, 0 AS TotalDown FROM ProfileExItem"
-        return try db.query(query).map { row in
+        let rows = try db.query(query).map { row in
             let value = Self.nodeDocument(from: row)
             return ProfileObservation(indexId: value["indexId"].text, delay: Int(value["delay"].text) ?? 0,
                                       totalUp: Double(value["totalUp"].text) ?? 0, totalDown: Double(value["totalDown"].text) ?? 0)
         }
+        catalogCache.observations = rows
+        catalogCache.observationIndex = Dictionary(rows.indices.map { (rows[$0].indexId, $0) }, uniquingKeysWith: { a, _ in a })
+        return rows
     }
 }

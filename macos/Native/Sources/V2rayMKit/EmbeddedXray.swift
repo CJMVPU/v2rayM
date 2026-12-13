@@ -87,7 +87,13 @@ public actor EmbeddedXray {
         guard maintainLogs(url.path) == 1 else { throw ClientFailure("log_maintenance_failed") }
     }
 
-    func drainLogs() -> [String] {
+    // Assign log sequence numbers on the same actor as stop/start. A delayed
+    // drain cannot append the old session's lines past the next session cursor.
+    func drainLogs(into history: NativeRuntimeLog) {
+        history.append(source: "core", lines: drainLogs())
+    }
+
+    private func drainLogs() -> [String] {
         var length: Int32 = 0
         guard let result = drain(&length) else { return [] }
         defer { release(result) }

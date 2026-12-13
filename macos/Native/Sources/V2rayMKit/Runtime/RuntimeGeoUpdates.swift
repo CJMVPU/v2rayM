@@ -3,6 +3,13 @@ import V2rayMApplication
 import V2rayMDomain
 
 extension NativeRuntimeHost {
+    // Resolve once for the entire operation, including regional templates.
+    func ruleEndpoints(_ required: Bool) throws -> ProxyEndpoints? {
+        let route: DownloadRoute = required ? .proxyRequired : .direct
+        do { return try route.endpoint(serving?.endpoints) }
+        catch { throw ClientFailure("geo_proxy_unavailable", "请先连接代理，或右键点击「更新数据」选择本次直连。") }
+    }
+
     public func applyRegion(_ name: String) async throws {
         try requireActive()
         let region = ["0":"default","1":"russia","2":"iran"][name] ?? name.lowercased()
@@ -12,7 +19,7 @@ extension NativeRuntimeHost {
         let task = Task {
             let base = try await store.regionSnapshot()
             let useProxy = try await store.readSettings()["CheckUpdateItem"]["UpdateViaProxy"].flag
-            let endpoints = useProxy ? serving?.endpoints : nil
+            let endpoints = try ruleEndpoints(useProxy)
             let stager = try await store.presetStager(proxyEndpoints: endpoints)
             async let dns = stager.dns(region: region, sources: sources, existing: base.dns)
             async let routes = stager.routes(source: region == "default" ? "" : sources.routingTemplate, base: base, explicitImport: false)
@@ -63,7 +70,7 @@ extension NativeRuntimeHost {
         guard geoTransferID == transfer, let previous = latestGeoProgress, previous.phase == "downloading" else { return }
         guard files >= (previous.completedFiles ?? 0) else { return }
         if files == previous.completedFiles && bytes < (previous.downloadedBytes ?? 0) { return }
-        latestGeoProgress = ModuleUpdateProgress(coreType: "GeoFiles", phase: "downloading", isComplete: false,
+        latestGeoProgress = ModuleUpdateProgress(phase: "downloading", isComplete: false,
             success: false, downloadedBytes: bytes, totalBytes: total, completedFiles: files, totalFiles: 2)
     }
 
@@ -71,18 +78,19 @@ extension NativeRuntimeHost {
         let settings = try await store.readSettings()
         let source = settings["ConstItem"]["GeoSourceUrl"].text
         let useProxy = proxyOverride ?? settings["CheckUpdateItem"]["UpdateViaProxy"].flag
+        let endpoints = try ruleEndpoints(useProxy)
         let candidate = try geoAssets.newGeneration()
         var committed = false
         defer { if !committed { try? FileManager.default.removeItem(at: candidate) } }
         func publish(_ phase: String, done: Bool = false) {
-            latestGeoProgress = ModuleUpdateProgress(coreType: "GeoFiles", phase: phase, isComplete: done, success: done)
+            latestGeoProgress = ModuleUpdateProgress(phase: phase, isComplete: done, success: done)
         }
         let transfer = UUID()
         geoTransferID = transfer
         defer { geoTransferID = nil }
         publish("downloading")
         try await NativeGeoAssets.download(to: candidate, source: source,
-                                           proxyEndpoints: useProxy ? serving?.endpoints : nil) { [weak self] count, bytes, total in
+                                           proxyEndpoints: endpoints) { [weak self] count, bytes, total in
             await self?.geoDownloadProgress(transfer: transfer, files: count, bytes: bytes, total: total)
         }
         publish("verifying")
@@ -127,7 +135,7 @@ extension NativeRuntimeHost {
     public func submitGeoUpdate(useProxy: Bool?) throws {
         try requireActive()
         guard tasks.updateTask == nil, tasks.regionTask == nil, operation == nil else { throw ClientFailure("core_update_busy") }
-        latestGeoProgress = ModuleUpdateProgress(coreType: "GeoFiles", phase: "queued", isComplete: false, success: false)
+        latestGeoProgress = ModuleUpdateProgress(phase: "queued", isComplete: false, success: false)
         tasks.updateTask = Task {
             defer { tasks.updateTask = nil }
             do {
@@ -135,9 +143,9 @@ extension NativeRuntimeHost {
                 try await runGeoUpdate(proxyOverride: useProxy)
             } catch {
                 let failure = error as? ClientFailure
-                let safeDetail = ["geo_download_failed", "geo_activation_timeout"].contains(failure?.code ?? "") ? failure?.detail : nil
+                let safeDetail = ["geo_download_failed", "geo_activation_timeout", "geo_proxy_unavailable"].contains(failure?.code ?? "") ? failure?.detail : nil
                 let detail = Task.isCancelled ? "已取消" : safeDetail ?? failure?.code ?? "module_update_failed"
-                latestGeoProgress = ModuleUpdateProgress(coreType: "GeoFiles", phase: "failed", isComplete: true, success: false,
+                latestGeoProgress = ModuleUpdateProgress(phase: "failed", isComplete: true, success: false,
                                                                   detail: detail)
                 history.append(source: "update", lines: ["GeoFiles " + detail])
             }

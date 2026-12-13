@@ -3,6 +3,20 @@ import V2rayMApplication
 import V2rayMDomain
 
 extension NativeRuntimeHost {
+    public func restartForHealth(session: UUID) async throws {
+        try await mutate("recoverTransport") {
+            try Task.checkCancellation()
+            guard let active = serving, active.sessionID == session else { return }
+            guard tasks.updateTask == nil, tasks.regionTask == nil, tasks.speedTest == nil else {
+                throw ClientFailure("operation_in_progress")
+            }
+            guard healthRestarts.accept(active.id) else { return }
+            history.append(source: "runtime", lines: ["[Warning] 已受理连接健康恢复，重启当前节点"])
+            try await disconnect()
+            try await launchSelected(id: active.id)
+        }
+    }
+
     func refreshHealthEndpoint(_ settings: SettingsValue) async {
         guard let session = serving, session.supportsRenewal else { return }
         let endpoint = HealthEndpoint.validated(settings["SpeedTestItem"]["SpeedPingTestUrl"].text)
@@ -40,13 +54,11 @@ extension NativeRuntimeHost {
             return .renewed
         }
         let (sample, action) = transportHealth.consume(totals, now: Date())
-        let now = Date()
         if sample.ProbeMS != 0 {
             let result = sample.ProbeMS > 0 ? "响应耗时 " + String(sample.ProbeMS) + "ms" : "未收到响应"
             history.append(source: "runtime", lines: ["代理 HTTPS 检查 " + result])
         }
-        if action.restart && now >= restartAllowed && serving?.supportsRenewal == true {
-            restartAllowed = now.addingTimeInterval(600)
+        if action.restart, let active = serving, active.supportsRenewal, healthRestarts.permits(active.id) {
             history.append(source: "runtime", lines: ["[Warning] 连接池更新后代理仍连续失败，申请恢复会话。" + sample.summary])
             return .unhealthy
         }
@@ -56,8 +68,12 @@ extension NativeRuntimeHost {
             let updated = await embedded.transportSample(for: session, flags: action.flags, endpoint: endpoint)
             if let blocked = blocked() { return blocked }
             guard updated != nil else { return .unhealthy }
-            let detail = (action.xhttp ? "已更新 XHTTP。 " : "") + (action.dns ? "已更新 DoH。 " : "")
+            let detail = (action.xhttp ? "XHTTP 连续失败，已更新连接池。 " : "")
+                + (action.dns ? "DoH 连续失败，已更新连接池。 " : "")
+                + (endpoint == nil ? "" : "发起代理 HTTPS 检查。 ")
             history.append(source: "runtime", lines: ["[Warning] " + detail + sample.summary])
+        } else if transportHealth.reportStall(sample) {
+            history.append(source: "runtime", lines: ["[Warning] XHTTP 等待响应头缓慢或超时。" + sample.summary])
         }
         return action.flags != 0 ? .renewed : .healthy
     }

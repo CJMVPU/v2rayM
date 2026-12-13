@@ -5,7 +5,7 @@ import V2rayMDomain
 extension NativeRuntimeHost {
     @discardableResult public func saveProfile(id: String, original: SettingsValue, edited: SettingsValue) async throws -> SettingsValue {
         try await mutate("editProfile") {
-            guard let running = serving else {
+            guard let running = serving, !original.matchesIgnoringCity(edited) else {
                 return try await store.updateProfile(id: id, original: original, edited: edited)
             }
             let before = try await store.configurationSnapshot()

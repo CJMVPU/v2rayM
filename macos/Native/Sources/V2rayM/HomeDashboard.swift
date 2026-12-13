@@ -56,12 +56,8 @@ private struct DashboardContent: View, Equatable {
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool { lhs.data == rhs.data && lhs.model === rhs.model }
     let data: DashboardSnapshot
     let model: AppModel
-    @Environment(\.accessibilityReduceMotion) private var reduced
     private enum LocalSpace: Hashable { case nodeCard }
     @State private var nodeRowFrame = CGRect.zero
-    @State private var nodeHovered = false
-    @State private var logsHovered = false
-    @State private var alpn = ""
     private var node: Profile? { data.node }
     private var nodeName: String {
         let name = node?.remarks ?? data.status?.runningProfileName ?? data.status?.currentProfileName ?? "尚未选择"
@@ -71,7 +67,7 @@ private struct DashboardContent: View, Equatable {
         guard let node else { return "等待选择节点" }
         var values = [node.protocol.uppercased(), node.network.isEmpty ? "TCP" : node.network.uppercased()]
         if let tls = node.streamSecurity, !tls.isEmpty { values.append(tls.uppercased()) }
-        let labels = alpn.split(whereSeparator: { $0 == "," || $0 == " " }).map { value in
+        let labels = (node.alpn ?? "").split(whereSeparator: { $0 == "," || $0 == " " }).map { value in
             value == "h2" ? "HTTP/2" : value == "h3" ? "HTTP/3" : String(value).uppercased()
         }
         values.append(contentsOf: labels)
@@ -97,27 +93,25 @@ private struct DashboardContent: View, Equatable {
                             .frame(maxWidth: .infinity, maxHeight: .infinity).padding(12)
                         VStack(spacing: 12) {
                             DashboardDataCard(value: state, idle: DashboardStatus.stopped,
-                                active: data.status?.coreRunning == true, ready: cardsReady, slot: 0, hovered: nodeHovered) { displayed, _ in
+                                active: data.status?.coreRunning == true, ready: cardsReady, slot: 0) { displayed, _ in
                                 nodeCard(state: displayed).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                                     .coordinateSpace(name: LocalSpace.nodeCard)
                             }.frame(height: cardSpace * 0.344)
                                 .overlay(alignment: .topLeading) {
                                     if !nodeRowFrame.isEmpty {
-                                        DashboardTarget(page: .profiles, hover: $nodeHovered)
+                                        DashboardTarget(page: .profiles)
                                             .frame(width: nodeRowFrame.width, height: nodeRowFrame.height)
                                             .offset(x: nodeRowFrame.minX, y: nodeRowFrame.minY)
                                     }
                                 }
-                                .animation(reduced ? nil : .easeOut(duration: 0.16), value: nodeHovered)
                             DashboardDataCard(value: rates, idle: Optional<[Double]>.none,
                                 active: data.status?.coreRunning == true, ready: cardsReady, slot: 1) { displayed, _ in
                                 trafficCard(rates: displayed, state: state).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                             }.frame(height: cardSpace * 0.304)
                             RecentConnectionsCard(connections: data.connections,
-                                coreRunning: data.status?.coreRunning == true, dataReady: cardsReady, hovered: logsHovered)
+                                coreRunning: data.status?.coreRunning == true, dataReady: cardsReady)
                                 .frame(height: cardSpace * 0.352)
-                                .overlay { DashboardTarget(page: .logs, hover: $logsHovered) }
-                                .animation(reduced ? nil : .easeOut(duration: 0.16), value: logsHovered)
+                                .overlay { DashboardTarget(page: .logs) }
                         }.frame(width: geometry.size.width * 0.325, height: max(0, geometry.size.height - 24))
                             .padding(.trailing, 12).padding(.vertical, 12)
                     }
@@ -125,15 +119,6 @@ private struct DashboardContent: View, Equatable {
 
             }
         }
-            .task(id: node?.id) {
-                alpn = ""
-                guard let node else { return }
-                do {
-                    let value = try await model.profileDocument(id: node.id)
-                    guard !Task.isCancelled else { return }
-                    alpn = value["alpn"].text
-                } catch { /* Missing detail must not invent a negotiated protocol. */ }
-            }
     }
     private func nodeCard(state: DashboardStatus) -> some View {
         let latency = node.map(\.delay).flatMap { $0 > 0 ? "\($0) ms" : nil }
@@ -154,7 +139,7 @@ private struct DashboardContent: View, Equatable {
                 Text("·")
                 Text(nodeName).font(AppFont.size(14))
                     .lineLimit(1).truncationMode(.tail).frame(maxWidth: .infinity, alignment: .leading).help(nodeName)
-            }.foregroundStyle(nodeHovered ? Color.white : DashboardTheme.text)
+            }.foregroundStyle(DashboardTheme.text)
                 .padding(.top, 6).padding(.bottom, 8)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(LocalSpace.nodeCard)) } action: {
                     nodeRowFrame = $0
@@ -231,10 +216,9 @@ struct RecentConnectionsCard: View {
     let connections: [RecentConnection]
     let coreRunning: Bool
     var dataReady = true
-    var hovered = false
     var body: some View {
         DashboardDataCard(value: connections, idle: [], active: coreRunning,
-                          ready: dataReady && !connections.isEmpty, slot: 2, contentWhileHidden: true, hovered: hovered) { displayed, presentedActive in
+                          ready: dataReady && !connections.isEmpty, slot: 2, contentWhileHidden: true) { displayed, presentedActive in
             rows(displayed, active: presentedActive)
         }
     }

@@ -6,6 +6,8 @@ actor NativeTrafficSampler {
     private let counters: @Sendable () async -> [Int64]?
     private var task: Task<Void, Never>?
     private var enabled: Bool
+    private let onFailure: @Sendable () -> Void
+    private var warned = false
     private var last = [Int64](repeating: 0, count: 4)
     private var lastRead = Date()
     private struct Sample { let at: Date; let seconds: Double; let amounts: [Int64] }
@@ -17,7 +19,9 @@ actor NativeTrafficSampler {
     }()
 
     init(store: NativeConfigurationStore, nodeID: String, statistics: Bool,
+         onFailure: @escaping @Sendable () -> Void = {},
          counters: @escaping @Sendable () async -> [Int64]?) {
+        self.onFailure = onFailure
         self.store = store
         self.nodeID = nodeID
         self.counters = counters
@@ -42,33 +46,44 @@ actor NativeTrafficSampler {
 
     func stop(flush: Bool) async {
         await pause()
-        if flush { await sample() }
+        if flush {
+            if !(await sample()), !(await sample()), enabled { warn() }
+            if !(await store.flushTraffic()) { warn() }
+        }
     }
 
     func setStatistics(_ value: Bool) async {
         guard enabled != value else { return }
         await pause()
         // Close the previous accounting interval before changing whether its bytes are persisted.
-        let sampled = await sample()
-        if !sampled && value { discardBaseline = true }
+        var sampled = await sample()
+        if !sampled { sampled = await sample() }
+        if !sampled { discardBaseline = true; warn() }
         enabled = value
         start()
     }
 
     private var discardBaseline = false
 
+    private func warn() {
+        if !warned { warned = true; onFailure() }
+    }
+
     @discardableResult private func sample() async -> Bool {
         do {
-            guard let current = await counters(), !Task.isCancelled else { return false }
+            guard let current = await counters(), current.count == last.count, !Task.isCancelled else { return false }
             let now = Date(), seconds = now.timeIntervalSince(lastRead)
             let delta = zip(current, last).map(-)
             if delta.contains(where: { $0 < 0 }) || discardBaseline {
                 discardBaseline = false
                 window.removeAll()
             } else {
+                // Ownership of this interval transfers to the store even if
+                // SQLite is busy. Never count it again on the next observation.
                 if enabled && (delta[0] != 0 || delta[1] != 0) {
-                    try await store.addTraffic(nodeID: nodeID, up: delta[0], down: delta[1], date: now)
-                }
+                    let committed = try await store.enqueueTraffic(nodeID: nodeID, up: delta[0], down: delta[1], date: now)
+                    if committed { warned = false } else { warn() }
+                } else if await store.flushTraffic() { warned = false }
                 window.removeAll { now.timeIntervalSince($0.at) >= 60 }
                 if seconds > 0 && seconds <= 15 {
                     window.append(Sample(at: now, seconds: seconds, amounts: delta))
@@ -114,19 +129,5 @@ extension NativeConfigurationStore {
         calendar.timeZone = .gmt
         guard let midnight = calendar.date(from: localDay) else { throw ClientFailure("statistics_date_invalid") }
         return Int64(midnight.timeIntervalSince1970) * 10_000_000 + 621355968000000000
-    }
-
-    func addTraffic(nodeID: String, up: Int64, down: Int64, date: Date) throws {
-        let ticks = try Self.statisticsDayTicks(date)
-        let db = try RuntimeDatabase(url: databaseURL, writable: true)
-        _ = try db.query("""
-            INSERT INTO ServerStatItem (IndexId, TotalUp, TotalDown, TodayUp, TodayDown, DateNow)
-            SELECT IndexId, ?, ?, ?, ?, ? FROM ProfileItem WHERE IndexId=?
-            ON CONFLICT(IndexId) DO UPDATE SET
-                TotalUp=COALESCE(TotalUp,0)+excluded.TotalUp, TotalDown=COALESCE(TotalDown,0)+excluded.TotalDown,
-                TodayUp=(CASE WHEN DateNow=excluded.DateNow THEN COALESCE(TodayUp,0) ELSE 0 END)+excluded.TodayUp,
-                TodayDown=(CASE WHEN DateNow=excluded.DateNow THEN COALESCE(TodayDown,0) ELSE 0 END)+excluded.TodayDown,
-                DateNow=excluded.DateNow
-            """, [.integer(up), .integer(down), .integer(up), .integer(down), .integer(ticks), .text(nodeID)])
     }
 }

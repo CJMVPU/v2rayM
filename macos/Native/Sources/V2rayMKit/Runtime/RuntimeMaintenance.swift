@@ -33,8 +33,14 @@ extension NativeRuntimeHost {
                     if FileManager.default.fileExists(atPath: logs.path), bundledXrayVersion != nil {
                         try await loadEmbedded().maintainLogDirectory(logs)
                     }
+                    guard operation == nil, !closing else { throw ClientFailure("operation_in_progress") }
                     try NativeMaintenance.clean(in: dataDirectory, now: Date())
                 case .geo:
+                    if settings["CheckUpdateItem"]["UpdateViaProxy"].flag,
+                       (try? ruleEndpoints(true)) == nil {
+                        schedule.finish(action, .failed, at: Date())
+                        continue
+                    }
                     try submitGeoUpdate(useProxy: nil)
                     await tasks.updateTask?.value
                     guard latestGeoProgress?.success == true else { throw ClientFailure("geo_update_failed") }

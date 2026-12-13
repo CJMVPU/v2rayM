@@ -129,7 +129,8 @@ extension AppModel {
             let tail: LogTail = try await api.logTail(after: logCursor, limit: 10000)
             guard current() else { return }
             let session = DashboardMonitor.Session(status)
-            let recent = tail.items.isEmpty ? [] : await connectionParser.recent(tail.items, since: session.start)
+            let entries = status?.coreRunning == true ? session.currentEntries(tail.items) : []
+            let recent = entries.isEmpty ? [] : await connectionParser.recent(entries, since: session.start)
             // A superseded poll must leave its cursor available to the next one.
             guard current(), DashboardMonitor.Session(status) == session else { return }
             let cleared = logGeneration.map { $0 != tail.generation } ?? false

@@ -27,6 +27,7 @@ final class NativeRuntimeLog: @unchecked Sendable {
         }
         _ = buffer.append(batch)
     }
+    var cursor: Int64 { lock.withLock { sequence } }
     func tail(after: Int64, limit: Int) -> LogTail {
         lock.lock(); defer { lock.unlock() }
         if after == sequence { return LogTail(items: [], latestSequence: sequence, generation: generation) }

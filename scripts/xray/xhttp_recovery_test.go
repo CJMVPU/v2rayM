@@ -147,6 +147,12 @@ func TestV2rayMReusedStreamQuarantinedThenRetired(t *testing.T) {
 	if err := read("/ok"); err != nil {
 		t.Fatal(err)
 	}
+	recordPoolMax(&c.health.dialMS, 9000)
+	recordPoolMax(&c.health.dialMS, 1)
+	recordPoolMax(&c.health.tlsMS, 8000)
+	if s := SamplePools(owner, false); s.OK != 1 || s.Fresh != 1 || s.Reused != 0 || s.DialMS != 9000 || s.TLSMS != 8000 {
+		t.Fatalf("bad first sample %+v", s)
+	}
 	failed := make(chan error, 1)
 	go func() { failed <- read("/slow") }()
 	deadline := time.Now().Add(300 * time.Millisecond)
@@ -166,7 +172,7 @@ func TestV2rayMReusedStreamQuarantinedThenRetired(t *testing.T) {
 	if err := <-failed; err == nil || !c.IsClosed() {
 		t.Fatal("stalled reuse survived")
 	}
-	if s := SamplePools(owner, false); s.OK != 1 || s.Failed != 1 {
+	if s := SamplePools(owner, false); s.OK != 0 || s.Failed != 1 || s.Fresh != 0 || s.Reused != 1 || s.Slow != 1 || s.Timeouts != 1 || s.DialMS != 0 || s.TLSMS != 0 {
 		t.Fatalf("unexpected sample %+v", s)
 	}
 	fresh, lease := getHTTPClient(ctx, dest, settings)

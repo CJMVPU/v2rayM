@@ -6,7 +6,7 @@ import XCTest
 @testable import V2rayMKit
 
 @MainActor final class DashboardHoverTests: XCTestCase {
-    func testHoverMovesOnlyTheIntendedSolidAndKeepsTheNativeTargetsAndRowColours() async throws {
+    func testPointerKeepsAllSolidsAndHitTargetsStationary() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let model = AppModel(dataDirectory: directory)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -36,7 +36,7 @@ import XCTest
         func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
         func anchors() -> [RealitySurfaceAnchor] { all(host).compactMap { $0 as? RealitySurfaceAnchor } }
         func findTarget(_ page: Page) -> NavigationButton.Button? {
-            all(host).compactMap { $0 as? NavigationButton.Button }.first { $0.toolTip == page.rawValue }
+            all(host).compactMap { $0 as? NavigationButton.Button }.first { $0.identifier?.rawValue == page.rawValue }
         }
         func target(_ page: Page) throws -> NavigationButton.Button { try XCTUnwrap(findTarget(page)) }
         let limit = ContinuousClock.now + .seconds(3)
@@ -79,15 +79,11 @@ import XCTest
                 XCTAssertEqual(try currentSolid().style.faceScale, 1)
             }
             try pointer(NSPoint(x: button.bounds.midX, y: button.bounds.midY))
-            if reduced { try await Task.sleep(for: .milliseconds(200)) }
-            let enterDeadline = ContinuousClock.now + .seconds(2)
-            while abs(try currentSolid().style.faceScale - (reduced ? 1 : 1.032)) > 0.0001 && ContinuousClock.now < enterDeadline {
-                try await Task.sleep(for: .milliseconds(16))
-            }
+            try await Task.sleep(for: .milliseconds(220))
             let anchor = try currentSolid()
-            XCTAssertEqual(anchor.style.faceScale, reduced ? 1 : 1.032, accuracy: 0.002, name)
-            XCTAssertEqual(anchor.style.angle, reduced ? 0 : -8, accuracy: 0.1, name)
-            XCTAssertEqual(anchor.style.tilt, reduced ? 0 : 5, accuracy: 0.1, name)
+            XCTAssertEqual(anchor.style.faceScale, 1, accuracy: 0.002, name)
+            XCTAssertEqual(anchor.style.angle, 0, accuracy: 0.1, name)
+            XCTAssertEqual(anchor.style.tilt, 0, accuracy: 0.1, name)
             let activeButton = try target(page)
             XCTAssertEqual(activeButton.convert(activeButton.bounds, to: nil), original, "The clickable rectangle moved for " + name)
             let centerInWindow = NSPoint(x: original.midX, y: original.midY)
@@ -109,14 +105,9 @@ import XCTest
 
         guard !reduced else { return }
         let disc = try target(.settings)
-        disc.hoverChanged?(true)
         let face = try XCTUnwrap(all(host).compactMap { $0 as? PageFaceView }.first)
         let dial = try XCTUnwrap(anchors().first { $0.style.shape == .dashboard(.dial) })
-        let hoverDeadline = ContinuousClock.now + .seconds(2)
-        while dial.style.faceScale < 1.031 && ContinuousClock.now < hoverDeadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        XCTAssertEqual(dial.style.faceScale, 1.032, accuracy: 0.002)
+        XCTAssertEqual(dial.style.faceScale, 1, accuracy: 0.002)
         disc.sendAction(disc.action, to: disc.target)
         let turnDeadline = ContinuousClock.now + .seconds(3)
         while face.page == .home && ContinuousClock.now < turnDeadline {
@@ -124,7 +115,7 @@ import XCTest
             if let cover {
                 XCTAssertNotNil(cover.layer?.sublayers?.first?.sublayers?.first?.contents)
             } else {
-                XCTAssertEqual(dial.style.faceScale, 1.032, accuracy: 0.002, "The live disc must retain its hover until covered")
+                XCTAssertEqual(dial.style.faceScale, 1, accuracy: 0.002, "The live disc must remain stationary until covered")
             }
             try await Task.sleep(for: .milliseconds(5))
         }

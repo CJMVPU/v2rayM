@@ -12,6 +12,7 @@ struct RuntimeSession: Sendable {
     let tun: Bool
     let started: String
     let sessionID: UUID
+    let logStartCursor: Int64
     let supportsRenewal: Bool
     var healthEndpoint: String?
 }
@@ -148,6 +149,7 @@ extension NativeRuntimeHost {
             let source = try geoDirectory ?? geoAssets.active()
             let pid: Int32
             let sessionID = UUID()
+            let logStartCursor = history.cursor
             let library = try loadEmbedded()
             let logs = dataDirectory.appendingPathComponent("guiLogs")
             if !custom && settings["CoreBasicItem"]["LogEnabled"].flag || frontend["log"]["access"].text.hasPrefix(logs.path + "/") {
@@ -187,11 +189,13 @@ extension NativeRuntimeHost {
             transportHealth = TransportHealth()
             let supportsRenewal = !custom && node["network"].text == "xhttp"
             serving = RuntimeSession(id: id, name: node["remarks"].text, endpoints: endpoints, pid: pid,
-                tun: tun, started: ISO8601DateFormatter().string(from: Date()), sessionID: sessionID,
+                tun: tun, started: Date().ISO8601Format(.iso8601(timeZone: .gmt, includingFractionalSeconds: true)), sessionID: sessionID,
+                logStartCursor: logStartCursor,
                 supportsRenewal: supportsRenewal, healthEndpoint: supportsRenewal ? HealthEndpoint.validated(settings["SpeedTestItem"]["SpeedPingTestUrl"].text) : nil)
             let gui = settings["GuiItem"]
             if frontend["stats"] != .null && (gui["DisplayRealTimeSpeed"].flag || gui["EnableStatistics"].flag) {
-                let sampler = NativeTrafficSampler(store: store, nodeID: id, statistics: gui["EnableStatistics"].flag) {
+                let sampler = NativeTrafficSampler(store: store, nodeID: id, statistics: gui["EnableStatistics"].flag,
+                    onFailure: { [history] in history.append(source: "runtime", lines: ["[Warning] 流量采样或入库未完成，将重试保存"]) }) {
                     await library.trafficKiB(for: sessionID)
                 }
                 trafficSampler = sampler

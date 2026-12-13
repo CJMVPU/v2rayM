@@ -11,7 +11,7 @@ final class RuntimeDatabase {
     private let handle: OpaquePointer
     private static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
-    init(url: URL, writable: Bool = false, create: Bool = false) throws {
+    init(url: URL, writable: Bool = false, create: Bool = false, busyMilliseconds: Int32 = 3000) throws {
         var db: OpaquePointer?
         let mode = writable ? SQLITE_OPEN_READWRITE | (create ? SQLITE_OPEN_CREATE : 0) : SQLITE_OPEN_READONLY
         let result = sqlite3_open_v2(url.path, &db, mode, nil)
@@ -20,7 +20,7 @@ final class RuntimeDatabase {
             throw ClientFailure("database_open_failed")
         }
         handle = db
-        sqlite3_busy_timeout(db, 3000)
+        sqlite3_busy_timeout(db, busyMilliseconds)
     }
 
     func backup(to destination: URL) throws {
@@ -109,6 +109,9 @@ final class RuntimeDatabase {
 
 public actor NativeConfigurationStore {
     var statusCache = StatusCache()
+    var catalogCache = CatalogCache()
+    var recoveredTraffic = [TrafficBatch]()
+    var pendingTraffic = TrafficBatch()
     let databaseURL: URL
 
     public init(dataDirectory: URL) {

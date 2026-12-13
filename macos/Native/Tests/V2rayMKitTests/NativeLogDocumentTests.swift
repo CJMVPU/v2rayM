@@ -266,7 +266,7 @@ final class NativeLogDocumentTests: XCTestCase {
         XCTAssertEqual(pasteboard.string(forType: .string), selected)
         XCTAssertEqual(text.accessibilitySelectedText(), selected)
         XCTAssertEqual(text.accessibilityNumberOfCharacters(), (text.string as NSString).length)
-        XCTAssertTrue((text.accessibilityValue() as? String)?.hasSuffix("row[10000]\n") == true)
+        XCTAssertTrue(text.accessibilityValue()?.hasSuffix("row[10000]\n") == true)
     }
 
     @MainActor func testFIFOHistoryCanSkipDeliveriesReplaceItsEntireWindowAndRestartSequenceNumbers() {

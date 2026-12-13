@@ -218,7 +218,7 @@ import V2rayMKit
             }
         }
     }
-    func updateGeoFiles() {
+    func updateGeoFiles(useProxy: Bool? = nil) {
         guard ready, !busy, !moduleUpdateActive, !shuttingDown, !pendingDisconnect, let api else { return }
         connection.invalidateObservations()
         error = nil; message = nil
@@ -226,7 +226,7 @@ import V2rayMKit
         moduleUpdateActive = true; updateStarting = true
         operation = Task {
             do {
-                try await NativeModuleUpdateService().submit(to: api)
+                try await NativeModuleUpdateService().submit(to: api, useProxy: useProxy)
                 updateStarting = false
                 _ = await observeAfterCommand()
             } catch {

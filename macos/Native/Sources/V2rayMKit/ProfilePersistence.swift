@@ -1,5 +1,14 @@
 import Foundation
 
+extension SettingsValue {
+    /// Names can participate in group filters. Only the local city is display-only.
+    func matchesIgnoringCity(_ other: SettingsValue) -> Bool {
+        var copy = self
+        copy["city"] = other["city"]
+        return copy == other
+    }
+}
+
 extension NativeConfigurationStore {
     /// Persist only fields changed by this editor. If another operation changed one of
     /// those same fields, preserve its update and ask the editor to reload.

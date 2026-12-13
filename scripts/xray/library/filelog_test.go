@@ -74,6 +74,7 @@ func TestV2rayMHealthTotalsPreserveInterleavedSamples(t *testing.T) {
 	totals.record(&sample, true)
 	action := healthSample{DNSFailed: 3}
 	action.Failed, action.HeaderMS = 4, 1234
+	action.Fresh, action.Reused, action.Slow, action.Timeouts = 2, 8, 3, 1
 	totals.record(&action, false)
 	var next healthSample
 	next.OK = 5
@@ -83,7 +84,7 @@ func TestV2rayMHealthTotalsPreserveInterleavedSamples(t *testing.T) {
 	}
 	var idle healthSample
 	totals.record(&idle, true)
-	if idle.OK != 7 || idle.HeaderMS != 0 {
+	if idle.Fresh != 2 || idle.Reused != 8 || idle.Slow != 3 || idle.Timeouts != 1 || idle.OK != 7 || idle.HeaderMS != 0 {
 		t.Fatal(idle)
 	}
 }

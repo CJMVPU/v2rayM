@@ -51,7 +51,13 @@ private final class FrameSampler: NSObject, SCStreamOutput {
             for x in stride(from: 0, to: CVPixelBufferGetWidth(buffer), by: 2) {
                 let i = 4*x
                 let b = Int(row[i]), g = Int(row[i+1]), r = Int(row[i+2])
-                if x < 280 && y < 230 && max(r,g,b) - min(r,g,b) > 65 {
+                // In this 430 x 300 capture, sample only the gauge annulus.
+                // The graphite palette uses pastel arcs, not fully saturated RGB.
+                // Exclude the timer, graph and cards so none can fake ring motion.
+                let dx = x - 142, dy = y - 130
+                let radiusSquared = dx * dx + dy * dy
+                if (60*60...96*96).contains(radiusSquared),
+                   max(r,g,b) >= 96, max(r,g,b) - min(r,g,b) >= 16 {
                     ring = ring &* 31 &+ UInt64(y*512+x)
                 }
                 if x % 6 == 0 && y % 6 == 0 {
@@ -109,7 +115,7 @@ private final class FrameSampler: NSObject, SCStreamOutput {
         try await Task.sleep(for: .seconds(1))
         func views(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(views) }
         func click(_ page: Page) async throws {
-            func ready() -> NSButton? { views(host).compactMap { $0 as? NSButton }.first { $0.toolTip == page.rawValue && $0.isEnabled } }
+            func ready() -> NSButton? { views(host).compactMap { $0 as? NSButton }.first { $0.identifier?.rawValue == page.rawValue && $0.isEnabled } }
             let deadline = ContinuousClock.now + .seconds(2)
             while ready() == nil && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
             let button = try XCTUnwrap(ready(), "Unavailable navigation target: " + page.rawValue)

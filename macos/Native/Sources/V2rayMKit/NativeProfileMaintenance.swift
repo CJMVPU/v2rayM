@@ -12,15 +12,27 @@ extension NativeConfigurationStore {
         let sql = query
             + (group.isEmpty ? "" : " WHERE p.Subid=?") + " ORDER BY p.rowid" + order
         let rows = try db.query(sql, group.isEmpty ? [] : [.text(group)])
-        var seen = Set<RuntimeDatabase.Row>()
+        // Keep a named city over a blank one. Conflicting nonblank labels both survive.
+        struct Retained { var blank: String?; var cities = Set<String>() }
+        var seen = [RuntimeDatabase.Row: Retained]()
         var ids = [String]()
         for row in rows {
             guard case let .text(id) = row["IndexId"], id != selected, id != serving, ProfileTransfer.isOrdinary(row), ProfileTransfer.supportsXray(row) else { continue }
-            // Opaque columns, full transport/protocol options and subscription ownership
-            // can change how the node connects. Only its ID and display name are incidental.
-            let remove = duplicates ? !seen.insert(row.filter { $0.key != "IndexId" && $0.key != "Remarks" }).inserted
-                : row["Delay"] == .integer(-1)
-            if remove { ids.append(id) }
+            guard duplicates else {
+                if row["Delay"] == .integer(-1) { ids.append(id) }
+                continue
+            }
+            let key = row.filter { !["IndexId", "Remarks", "City"].contains($0.key) }
+            let city: String
+            if case let .text(name) = row["City"] { city = name.trimmingCharacters(in: .whitespacesAndNewlines) }
+            else { city = "" }
+            if city.isEmpty {
+                if seen[key] == nil { seen[key] = Retained(blank: id) }
+                else { ids.append(id) }
+            } else {
+                if let blank = seen[key]?.blank { ids.append(blank); seen[key]?.blank = nil }
+                if !seen[key, default: Retained()].cities.insert(city).inserted { ids.append(id) }
+            }
         }
         return ids
     }

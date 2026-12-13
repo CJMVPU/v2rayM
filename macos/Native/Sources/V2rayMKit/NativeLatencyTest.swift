@@ -94,8 +94,8 @@ extension NativeConfigurationStore {
         return try db.transaction { db in
             try Task.checkCancellation()
             guard let row = try db.query("SELECT * FROM ProfileItem WHERE IndexId=?", [.text(profile.id)]).first else { return false }
-            if let original, Self.nodeDocument(from: row) != original { return false }
             let current = Self.nodeDocument(from: row)
+            if let original, !current.matchesIgnoringCity(original) { return false }
             guard current["address"].text == profile.address, (Int(current["port"].text) ?? 0) == profile.port else { return false }
             if let attempt {
                 // An ordinary subscription node can gain a chained hop during a probe.

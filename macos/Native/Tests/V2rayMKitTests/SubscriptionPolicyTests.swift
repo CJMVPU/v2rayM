@@ -18,11 +18,11 @@ final class SubscriptionPolicyTests: XCTestCase {
             XCTFail("unexpected fallback")
         } catch is URLError {}
         XCTAssertEqual(calls, [proxy])
-        XCTAssertThrowsError(try SubscriptionRoute.proxyRequired.attempts(endpoints: nil))
+        XCTAssertThrowsError(try DownloadRoute.proxyRequired.attempts(endpoints: nil))
         let result = try await SubscriptionTransfer.load(route: .proxyWithDirectRetry, endpoints: proxy, fetch: receive)
         XCTAssertEqual(result, "direct")
         XCTAssertEqual(calls, [proxy, proxy, nil])
-        XCTAssertEqual(try SubscriptionRoute.direct.attempts(endpoints: proxy), [nil])
+        XCTAssertEqual(try DownloadRoute.direct.attempts(endpoints: proxy), [nil])
     }
 
     func testNodeAndDecodedSizeLimits() throws {

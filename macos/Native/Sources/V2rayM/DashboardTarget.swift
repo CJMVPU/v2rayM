@@ -21,17 +21,10 @@ extension EnvironmentValues {
 struct DashboardTarget: View {
     let page: Page
     var circular = false
-    var hover: Binding<Bool>? = nil
     @Environment(\.openDashboardPage) private var open
     @Environment(\.isEnabled) private var enabled
     @Environment(\.dashboardNavigationLocked) private var locked
     var body: some View {
-        NavigationButton(label: page.rawValue, enabled: enabled && !locked, circular: circular, hoverChanged: hover.map { binding in
-            { value in
-                if binding.wrappedValue != value { binding.wrappedValue = value }
-            }
-        }) { _ in open(page) }
-            .onDisappear { hover?.wrappedValue = false }
-            .onChange(of: enabled && !locked) { _, active in if !active { hover?.wrappedValue = false } }
+        NavigationButton(label: page.rawValue, enabled: enabled && !locked, circular: circular) { _ in open(page) }
     }
 }

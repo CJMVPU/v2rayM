@@ -26,13 +26,19 @@ type healthSample struct {
 // Totals belong to the serving generation and survive interleaved pool actions.
 // A probe result is consumed exclusively by a read, never by a rotate command.
 type healthTotals struct {
-	ok, failed, dnsOK, dnsFailed int64
-	dial, tls, header, dns       int64
+	ok, failed, dnsOK, dnsFailed  int64
+	fresh, reused, slow, timeouts int64
+	dial, tls, header, dns        int64
 }
 
 var totals healthTotals
 
 func (t *healthTotals) record(s *healthSample, read bool) {
+	t.fresh += s.Fresh
+	t.reused += s.Reused
+	t.slow += s.Slow
+	t.timeouts += s.Timeouts
+	s.Fresh, s.Reused, s.Slow, s.Timeouts = t.fresh, t.reused, t.slow, t.timeouts
 	t.ok += s.OK
 	t.failed += s.Failed
 	t.dnsOK += s.DNSOK
@@ -115,6 +121,10 @@ func V2rayMCoreHealth(flags C.int, endpoint *C.char) *C.char {
 			continue
 		}
 		p := splithttp.SamplePools(instance, flags&1 != 0)
+		s.Fresh += p.Fresh
+		s.Reused += p.Reused
+		s.Slow += p.Slow
+		s.Timeouts += p.Timeouts
 		s.OK += p.OK
 		s.Failed += p.Failed
 		s.Available += p.Available

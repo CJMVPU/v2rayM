@@ -14,7 +14,16 @@ enum NativeMaintenance {
                 if !contains.isEmpty && !filename.contains(contains) { continue }
                 if ["native-xray.log","native-presocks.log"].contains(filename) { continue }
                 let info = try file.resourceValues(forKeys: [.isRegularFileKey,.isSymbolicLinkKey,.contentModificationDateKey])
-                if info.isRegularFile == true, info.isSymbolicLink != true, let date = info.contentModificationDate, date < deadline {
+                guard info.isSymbolicLink != true, let date = info.contentModificationDate, date < deadline else { continue }
+                if info.isRegularFile == true {
+                    try fm.removeItem(at: file)
+                } else if name == "guiTemps", filename.hasPrefix("backup-"),
+                          let id = UUID(uuidString: String(filename.dropFirst(7))), filename == "backup-" + id.uuidString,
+                          try file.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true,
+                          try fm.contentsOfDirectory(atPath: file.path).allSatisfy({ ["guiConfigs", "backup.zip"].contains($0) }),
+                          try NativeBackupRestore(data: root).readIntent() == nil {
+                    // Only reap our own interrupted export workspaces. Restore
+                    // staging and user safety archives live outside this scope.
                     try fm.removeItem(at: file)
                 }
             }

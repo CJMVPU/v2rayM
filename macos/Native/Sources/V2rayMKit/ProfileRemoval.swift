@@ -79,6 +79,6 @@ extension NativeConfigurationStore {
     }
 
     func clearStatistics() throws {
-        _ = try RuntimeDatabase(url: databaseURL, writable: true).query("DELETE FROM ServerStatItem")
+        try clearTraffic()
     }
 }

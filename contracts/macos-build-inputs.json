@@ -20,6 +20,6 @@
     "darwin-embedded-feature-scopes.patch": "af10d40a90ffd1c1411d1f74e63783a1fdaa084d9668a6b5b9f29919aa874818",
     "darwin-embedded-log-observer.patch": "167ec619a86de7870199b35b24e27d5eaeb242bca8e34234c63bbab6d98048af",
     "darwin-embedded-transport-recovery.patch": "66e9ac5d00986011238e6eaeecc461a51e194cf6b9ac1dfeda3e440d84ca3cbf",
-    "darwin-embedded-wake-recovery.patch": "afd33320873b740edabe4584c0699eaa3ad6f3d8e81496d964f3803206d9ae45"
+    "darwin-embedded-wake-recovery.patch": "b40fc9e46fda2ebb8616c763be9149e8302651576e569013cba87caa9ef6c2e8"
   }
 }

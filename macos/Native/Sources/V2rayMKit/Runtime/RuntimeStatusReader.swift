@@ -31,7 +31,7 @@ extension NativeRuntimeHost {
     }
     public func routingProfiles() async throws -> [RoutingProfile] {
         try requireActive()
-        return try await store.routingProfiles()
+        return try await store.cachedRoutes()
     }
 
     func state() async throws -> RuntimeStatus {
@@ -57,6 +57,7 @@ extension NativeRuntimeHost {
         state.runningProfileName = serving?.name
         state.coreStartedAt = serving?.started
         state.coreSessionID = serving?.sessionID
+        state.logStartCursor = serving?.logStartCursor
         state.configuredProxyPort = settings["Inbound"].items.first.flatMap { Int($0["LocalPort"].text) }
         state.runningProxyEndpoints = serving?.endpoints
         state.runningProxyPort = serving?.endpoints?.preferredPort

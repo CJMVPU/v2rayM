@@ -23,6 +23,7 @@ extension NativeRuntimeHost {
             try restore.begin(intent)
             journalWritten = true
             if serving != nil { try await disconnect(); oldStopped = true }
+            guard await store.flushTraffic() else { throw ClientFailure("statistics_write_pending") }
             try restore.buildCandidate()
             let candidateStore = NativeConfigurationStore(dataDirectory: restore.staging)
             try await candidateStore.initializeRuntimeStore()

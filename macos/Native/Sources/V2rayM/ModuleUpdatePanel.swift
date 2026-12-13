@@ -35,7 +35,7 @@ private struct ModuleUpdateContent: View {
                 ModuleUpdateRow(progress: observation.progress,
                     queued: model.moduleUpdateActive,
                     disabled: !model.ready || model.busy || model.moduleUpdateActive,
-                    update: model.updateGeoFiles)
+                    update: { model.updateGeoFiles() }, direct: { model.updateGeoFiles(useProxy: false) })
             }
         }
     }
@@ -48,6 +48,7 @@ struct ModuleUpdateRow: View {
     let queued: Bool
     let disabled: Bool
     let update: () -> Void
+    var direct: (() -> Void)? = nil
     @State private var showingDetails = false
     private var active: Bool { progress.map { !$0.isComplete } ?? false }
     private var detail: String? { progress?.detail.flatMap { $0.isEmpty ? nil : $0 } }
@@ -69,6 +70,9 @@ struct ModuleUpdateRow: View {
                     .help(detail == nil ? "当前没有可查看的更新详情" : "查看更新详情")
                     .popover(isPresented: $showingDetails) { UpdateDetails(text: detail ?? "") }
                 Button("更新数据", action: update)
+                    .contextMenu {
+                        if let direct { Button("仅本次直连更新", action: direct).disabled(disabled) }
+                    }
                     .disabled(disabled).frame(width: 76, alignment: .trailing)
             }.font(AppFont.caption).frame(height: 24)
             RealityProgressTrack(fraction: active

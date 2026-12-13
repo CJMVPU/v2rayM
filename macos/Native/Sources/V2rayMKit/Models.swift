@@ -7,6 +7,7 @@ public struct RuntimeStatus: Codable, Sendable, Equatable {
     public var runningProfileName: String?
     public var runningProfileId: String?
     public var coreSessionID: UUID?
+    public var logStartCursor: Int64?
     public var coreStartedAt: String?
     public var statisticsEnabled: Bool?
     public var installedXrayVersion: String?
@@ -44,6 +45,7 @@ public struct Profile: Codable, Sendable, Identifiable, Equatable {
     public var todayUp: Double?
     public var todayDown: Double?
     public var city: String?
+    public var alpn: String?
 }
 /// Fast-changing observations are separate from the full node document.
 public struct ProfileObservation: Codable, Sendable, Equatable {

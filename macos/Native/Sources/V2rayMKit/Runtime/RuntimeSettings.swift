@@ -115,7 +115,8 @@ extension NativeRuntimeHost {
     public func importRoutes() async throws {
         try await applyRuntimeEdit(table: .routes) {
             let base = try await store.regionSnapshot()
-            let stager = try await store.presetStager(proxyEndpoints: serving?.endpoints)
+            let required = try await store.statusSettings()["CheckUpdateItem"]["UpdateViaProxy"].flag
+            let stager = try await store.presetStager(proxyEndpoints: ruleEndpoints(required))
             let plan = try await stager.routes(source: base.routeURL.text, base: base, explicitImport: true)
             try Task.checkCancellation()
             try await store.importRoutes(plan)

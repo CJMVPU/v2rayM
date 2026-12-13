@@ -6,9 +6,9 @@ public protocol NativeModuleUpdateRuntime: Sendable {
 
 @MainActor public struct NativeModuleUpdateService {
     public init() {}
-    public func submit(to runtime: any NativeModuleUpdateRuntime) async throws {
+    public func submit(to runtime: any NativeModuleUpdateRuntime, useProxy: Bool? = nil) async throws {
         try Task.checkCancellation()
-        try await runtime.submitGeoUpdate(useProxy: nil)
+        try await runtime.submitGeoUpdate(useProxy: useProxy)
         // Once accepted, observation failure/cancellation must not pretend that
         // the background update was undone. Its owner observes progress separately.
     }

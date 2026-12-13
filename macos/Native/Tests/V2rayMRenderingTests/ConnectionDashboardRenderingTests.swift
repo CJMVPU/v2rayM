@@ -35,7 +35,7 @@ final class ConnectionDashboardRenderingTests: XCTestCase {
         }
     }
 
-    func testHoverExcludesRingsAndBoundingBoxCorners() {
+    func testDiscTargetExcludesRingsAndBoundingBoxCorners() {
         XCTAssertTrue(ConnectionDashboard.containsDisc(CGPoint(x: 192, y: 192), diameter: 384))
         XCTAssertTrue(ConnectionDashboard.containsDisc(CGPoint(x: 192, y: 335), diameter: 384))
         XCTAssertFalse(ConnectionDashboard.containsDisc(CGPoint(x: 192, y: 337), diameter: 384))
@@ -116,24 +116,6 @@ final class ConnectionDashboardRenderingTests: XCTestCase {
             let path = URL(fileURLWithPath: output).appendingPathComponent(dark ? "recent-dark.png" : "recent-light.png")
             try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: path)
         }
-    }
-
-    @MainActor func testDiscHoverSnapshot() throws {
-        guard let output = ProcessInfo.processInfo.environment["V2RAYM_HOVER_RENDER"] else {
-            throw XCTSkip("Set V2RAYM_HOVER_RENDER for an offline hover comparison")
-        }
-        let view = HStack(spacing: 32) {
-            DashboardDiscSurface(hovered: false)
-            DashboardDiscSurface(hovered: true)
-        }.padding(24).frame(width: 700, height: 350)
-            .background(Color(nsColor: .controlBackgroundColor)).environment(\.colorScheme, .dark)
-        let host = NSHostingView(rootView: view)
-        host.frame = CGRect(x: 0, y: 0, width: 700, height: 350)
-        host.appearance = NSAppearance(named: .darkAqua)
-        host.layoutSubtreeIfNeeded()
-        let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-        host.cacheDisplay(in: host.bounds, to: bitmap)
-        try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: output))
     }
 
     @MainActor func testDashboardSnapshot() async throws {

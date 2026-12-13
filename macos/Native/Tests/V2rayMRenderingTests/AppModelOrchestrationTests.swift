@@ -12,6 +12,7 @@ private actor RuntimeFixtureAPI: NativeAPI, TransportMaintenance {
     private var testing = false
     func setSpeedTesting(_ value: Bool) { testing = value }
     func enableDrain() { maintenanceID = UUID() }
+    func restartForHealth(session: UUID) async throws { try await restartCore() }
     func maintainTransport(session: UUID, wake: Bool) async -> TransportMaintenanceResult {
         guard maintenanceID == session else { return .staleSession }
         if testing { return .busy }
@@ -64,8 +65,8 @@ private actor RuntimeFixtureAPI: NativeAPI, TransportMaintenance {
     func geoUpdateProgress() throws -> ModuleUpdateProgress? {
         if failGeoProgress { throw ClientFailure("fixture_observation_failed") }
         guard let phase = updatePhase else { return nil }
-        return ModuleUpdateProgress(coreType: "GeoFiles", phase: phase, isComplete: phase != "downloading",
-                                    success: phase == "completed", batch: false)
+        return ModuleUpdateProgress(phase: phase, isComplete: phase != "downloading",
+                                    success: phase == "completed")
     }
     func setUpdatePhase(_ phase: String) {
         updatePhase = phase
@@ -420,6 +421,7 @@ private actor HeldConnectionBatch: RecentConnectionParsing {
         let model = AppModel(backend: RuntimeFixtureBackend(api), proxy: RuntimeFixtureProxy(),
                              clock: RuntimeFixtureClock(), network: RuntimeFixtureNetwork(),
                              connectionParser: held, checkTunnel: {})
+        try await api.startCore()
         await api.setLogHosts(["old.invalid", "first.invalid", "second.invalid", "first.invalid"])
         await model.connect()
         let deadline = ContinuousClock.now + .seconds(2)

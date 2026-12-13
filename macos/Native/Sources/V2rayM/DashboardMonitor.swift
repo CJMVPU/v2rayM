@@ -18,12 +18,20 @@ actor RecentConnectionParser: RecentConnectionParsing {
         let id: UUID?
         let profile: String?
         let startedAt: String?
+        let cursor: Int64?
         init(_ state: RuntimeStatus?) {
             id = state?.coreSessionID
             profile = state?.runningProfileId
             startedAt = state?.coreStartedAt
+            cursor = state?.logStartCursor
         }
-        var start: Date { DashboardStatus.date(startedAt) ?? .distantPast }
+        // Native logs use a monotonic sequence across stops and clears. Older
+        // status fixtures without a cursor retain timestamp filtering.
+        var start: Date { cursor == nil ? DashboardStatus.date(startedAt) ?? .distantPast : .distantPast }
+        func currentEntries(_ entries: [LogEntry]) -> [LogEntry] {
+            guard let cursor else { return entries }
+            return Array(entries.drop { ($0.sequence ?? 0) <= cursor })
+        }
     }
     @Published private(set) var connections: [RecentConnection] = []
     private var session = Session(nil)
@@ -33,6 +41,7 @@ actor RecentConnectionParser: RecentConnectionParsing {
         if session != nextSession {
             session = nextSession; connections = []
         }
+        guard state.coreRunning else { if !connections.isEmpty { connections = [] }; return }
         if !recent.isEmpty {
             let merged = RecentConnection.merging(recent, previous: connections, since: nextSession.start)
             if merged != connections { connections = merged }
