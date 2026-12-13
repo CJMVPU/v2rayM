@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
@@ -88,9 +87,10 @@ func customPair(root, tool, library string) {
 		require(body == want, "graph %d returned %q, want %q", i, body, want)
 	}
 	messages := func() []string {
-		var lines []string
-		if raw := command("logs")["result"]; raw != nil {
-			check(json.Unmarshal([]byte(raw.(string)), &lines))
+		records := command("logs")["lines"].([]any)
+		lines := make([]string, len(records))
+		for i, record := range records {
+			lines[i] = record.(string)
 		}
 		return lines
 	}
