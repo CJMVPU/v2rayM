@@ -110,7 +110,7 @@ final class DashboardRenderingEfficiencyTests: XCTestCase {
         state.appActive = true; coordinator.update(state)
         for _ in 0..<20 { state.surfaceRevision += 1; coordinator.update(state) }
         XCTAssertEqual(publications, 2, "Return geometry must restart the quiet timer without republishing identical state")
-        try await Task.sleep(for: .milliseconds(100))
+        try await waitForPresentation { coordinator.phase == .live }
         XCTAssertEqual(coordinator.phase, .live)
         XCTAssertEqual(publications, 4, "Only suspended, returning, catchingUp and live should publish")
     }
@@ -247,7 +247,7 @@ final class DashboardRenderingEfficiencyTests: XCTestCase {
         state.surfaceRevision += 1; coordinator.update(state)
         try await Task.sleep(for: .milliseconds(40))
         XCTAssertEqual(coordinator.phase, .returning, "A moving/restoring surface must remain frozen")
-        try await Task.sleep(for: .milliseconds(60))
+        try await waitForPresentation { coordinator.phase == .live }
         XCTAssertEqual(coordinator.phase, .live)
         coordinator.stop()
     }

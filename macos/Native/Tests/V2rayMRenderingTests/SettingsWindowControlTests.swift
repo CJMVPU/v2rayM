@@ -103,12 +103,7 @@ import XCTest
 
             func click(_ anchor: NSView) throws {
                 let point = anchor.convert(CGPoint(x: anchor.bounds.midX, y: anchor.bounds.midY), to: nil)
-                for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-                    let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
-                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                        context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
-                    window.sendEvent(event)
-                }
+                try clickWindow(window, at: point)
             }
             try click(login)
             try click(update)

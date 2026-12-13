@@ -15,8 +15,12 @@ struct HealthRestartBudget {
     private var accepted: [String: ContinuousClock.Instant] = [:]
 
     func permits(_ node: String, at now: ContinuousClock.Instant = .now) -> Bool {
-        let recent = accepted.filter { $0.value.duration(to: now) < .seconds(600) }
-        return recent[node] == nil && recent.count < 3
+        var count = 0
+        for (id, acceptedAt) in accepted where acceptedAt.duration(to: now) < .seconds(600) {
+            count += 1
+            if id == node || count == 3 { return false }
+        }
+        return true
     }
 
     mutating func accept(_ node: String, at now: ContinuousClock.Instant = .now) -> Bool {
@@ -59,7 +63,7 @@ struct TransportSample: Decodable, Sendable {
 private struct DNSDiagnostics {
     var single = 0, dual = 0, joined = 0, renewals = 0
     var start: Date?
-    var next = ContinuousClock.now
+    var next: ContinuousClock.Instant?
 
     mutating func add(_ delta: TransportSample, now: Date) {
         if start == nil { start = now }
@@ -70,7 +74,12 @@ private struct DNSDiagnostics {
     }
 
     mutating func take(now: Date, at instant: ContinuousClock.Instant) -> String? {
-        guard let start, instant >= next, single > 0 || dual > 0 || joined > 0 || renewals > 0 else { return nil }
+        if let next, instant < next { return nil }
+        return flush(now: now, at: instant)
+    }
+
+    mutating func flush(now: Date, at instant: ContinuousClock.Instant) -> String? {
+        guard let start, single > 0 || dual > 0 || joined > 0 || renewals > 0 else { return nil }
         let interval = "\(start.formatted(date: .omitted, time: .standard)) 至 \(now.formatted(date: .omitted, time: .standard))"
         let line = "DoH 查询统计（\(interval)）单路超时 \(single) 同查询双路超时 \(dual) 合并等待 \(joined) 换池 \(renewals)"
         self = DNSDiagnostics()
@@ -91,11 +100,14 @@ struct TransportHealth {
     private var previous = TransportSample()
     private var diagnostics = DNSDiagnostics()
 
-    mutating func consume(_ totals: TransportSample, now: Date) -> (TransportSample, TransportAction) {
+    private var recovery = TransportRecovery()
+
+    mutating func consume(_ totals: TransportSample, now: Date, at instant: ContinuousClock.Instant = .now,
+                          restartAllowed: Bool = true) -> (TransportSample, TransportAction) {
         let sample = totals.delta(since: previous)
         previous = totals
         diagnostics.add(sample, now: now)
-        return (sample, observe(sample, now: now))
+        return (sample, recovery.observe(sample, now: instant, restartAllowed: restartAllowed))
     }
 
     mutating func reset(to totals: TransportSample?) {
@@ -103,9 +115,8 @@ struct TransportHealth {
         // A wake or endpoint edit changes the decision baseline within the
         // same session. A new serving session creates a fresh TransportHealth.
         diagnostics.add(baseline.delta(since: previous), now: Date())
-        let retained = diagnostics
-        self = TransportHealth()
-        diagnostics = retained
+        recovery = TransportRecovery()
+        nextDiagnostic = .now
         previous = baseline
     }
 
@@ -120,21 +131,32 @@ struct TransportHealth {
         diagnostics.take(now: now, at: instant)
     }
 
-    private var lastXFailure: Date?
-    private var pendingDualTimeout: Date?
-    private var lastSharedFailure: Date?
-    private var lastDNSFailure: Date?
-    private var lastRenewal: Date?
-    private var failedChecks = 0
-    private var probeAfter = Date.distantPast
-    private var renewAfter = Date.distantPast
-    private var dnsAfter = Date.distantPast
+    /// Emit pending, already sampled counters once when this session ends.
+    mutating func finishDNSReport(now: Date) -> String? {
+        diagnostics.flush(now: now, at: .now)
+    }
+}
 
-    mutating func observe(_ sample: TransportSample, now: Date) -> TransportAction {
+/// Recovery uses elapsed time only. A wall-clock adjustment must not shorten
+/// the cooldowns or correlate failures that occurred far apart.
+struct TransportRecovery {
+    typealias Instant = ContinuousClock.Instant
+    private var lastXFailure: Instant?
+    private var pendingDualTimeout: Instant?
+    private var lastSharedFailure: Instant?
+    private var lastDNSFailure: Instant?
+    private var lastRenewal: Instant?
+    private var failedChecks = 0
+    private var probeAfter: Instant?
+    private var renewAfter: Instant?
+    private var dnsAfter: Instant?
+
+    mutating func observe(_ sample: TransportSample, now: Instant, restartAllowed: Bool = true) -> TransportAction {
+        func due(_ deadline: Instant?) -> Bool { deadline.map { now >= $0 } ?? true }
         var action = TransportAction()
         let bad = sample.Failed >= 2 && sample.Failed > sample.OK
         let badDNS = sample.DNSFailed >= 2 && sample.DNSFailed > sample.DNSOK
-        if let date = lastXFailure, now.timeIntervalSince(date) > 45 {
+        if let date = lastXFailure, date.duration(to: now) > .seconds(45) {
             lastXFailure = nil
             failedChecks = 0
             lastRenewal = nil
@@ -147,12 +169,12 @@ struct TransportHealth {
             failedChecks += 1
         }
         if bad {
-            if lastXFailure != nil, now >= renewAfter {
+            if lastXFailure != nil, due(renewAfter) {
                 action.xhttp = true
                 lastRenewal = now
-                renewAfter = now.addingTimeInterval(90)
+                renewAfter = now + .seconds(90)
             }
-            if let lastRenewal, now.timeIntervalSince(lastRenewal) >= 10,
+            if restartAllowed, let lastRenewal, lastRenewal.duration(to: now) >= .seconds(10),
                failedChecks >= 2, sample.OK == 0 {
                 action.restart = true
             }
@@ -162,32 +184,32 @@ struct TransportHealth {
         // correlated windows justify a drain, never a session restart by themselves.
         if sample.DNSDual > 0 { pendingDualTimeout = now }
         else if sample.DNSOK > 0 || sample.ProbeMS > 0 { pendingDualTimeout = nil }
-        let recentDual = pendingDualTimeout.map { (0...10).contains(now.timeIntervalSince($0)) } ?? false
+        let recentDual = pendingDualTimeout.map { $0.duration(to: now) <= .seconds(10) } ?? false
         let shared = (bad && badDNS) || (recentDual && (bad || (sample.Timeouts > 0 && sample.OK == 0)))
         if shared {
             pendingDualTimeout = nil
-            if let previous = lastSharedFailure, now.timeIntervalSince(previous) <= 45,
-               now >= renewAfter {
+            if let previous = lastSharedFailure, previous.duration(to: now) <= .seconds(45),
+               due(renewAfter) {
                 action.xhttp = true
-                renewAfter = now.addingTimeInterval(90)
+                renewAfter = now + .seconds(90)
             }
             lastSharedFailure = now
         } else if sample.OK > 0 || sample.DNSOK > 0 {
             lastSharedFailure = nil
         }
-        if shared && action.xhttp && now >= dnsAfter {
+        if shared && action.xhttp && due(dnsAfter) {
             action.dns = true
-            dnsAfter = now.addingTimeInterval(60)
+            dnsAfter = now + .seconds(60)
         } else if badDNS && !shared {
-            if let previous = lastDNSFailure, now.timeIntervalSince(previous) <= 45, now >= dnsAfter {
+            if let previous = lastDNSFailure, previous.duration(to: now) <= .seconds(45), due(dnsAfter) {
                 action.dns = true
-                dnsAfter = now.addingTimeInterval(60)
+                dnsAfter = now + .seconds(60)
             }
             lastDNSFailure = now
         } else if sample.DNSOK > 0 { lastDNSFailure = nil }
-        if (bad || badDNS || shared) && !action.restart && now >= probeAfter {
+        if (bad || badDNS || shared) && !action.restart && due(probeAfter) {
             action.probe = true
-            probeAfter = now.addingTimeInterval(15)
+            probeAfter = now + .seconds(15)
         }
         return action
     }

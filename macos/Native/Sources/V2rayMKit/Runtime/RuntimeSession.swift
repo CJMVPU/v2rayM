@@ -78,7 +78,12 @@ extension NativeRuntimeHost {
         trafficSampler = nil
         try await cleanSession(ownedBy: nil)
         await collectCoreLogs()
-        if serving != nil { history.append(source: "runtime", lines: ["Xray 已停止"]) }
+        if serving != nil {
+            if let line = transportHealth.finishDNSReport(now: Date()) {
+                history.append(source: "runtime", lines: [line])
+            }
+            history.append(source: "runtime", lines: ["Xray 已停止"])
+        }
         serving = nil
         failure = nil
     }

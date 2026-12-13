@@ -9,7 +9,7 @@ public struct RecentConnection: Identifiable, Equatable, Sendable {
     public var isProxy: Bool { route == "proxy" }
     public var routeTitle: String { route == "proxy" ? "代理" : route == "direct" ? "直连" : route == "block" ? "阻断" : route }
     /// Newest unique connections win; the dashboard never needs an unbounded intermediate list.
-    public static func recent(_ entries: [LogEntry], previous: [Self], since start: Date, limit: Int = 24) -> [Self] {
+    public static func recent(_ entries: some BidirectionalCollection<LogEntry>, previous: [Self], since start: Date, limit: Int = 24) -> [Self] {
         merging(entries.reversed().lazy.compactMap(parse), previous: previous, since: start, limit: limit)
     }
     public static func merging(_ newest: some Sequence<Self>, previous: [Self], since start: Date, limit: Int = 24) -> [Self] {

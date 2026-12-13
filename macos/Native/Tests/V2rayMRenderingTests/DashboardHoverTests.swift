@@ -56,12 +56,7 @@ import XCTest
                 let point = NSPoint(x: original.midX, y: original.minY + original.height * ratio)
                 let hit = host.hitTest(host.superview!.convert(point, from: nil))
                 XCTAssertFalse(hit is NavigationButton.Button)
-                for type in [NSEvent.EventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
-                    let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
-                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                        context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
-                    window.sendEvent(event)
-                }
+                try clickWindow(window, at: point, moveFirst: true)
             }
             try await Task.sleep(for: .milliseconds(120))
             XCTAssertEqual(face.page, .home)

@@ -26,17 +26,24 @@ import Combine
         XCTAssertTrue(card.displayed.isEmpty)
 
         card.update(value: [12.3], idle: [], active: true, ready: true, reduced: false)
-        try await Task.sleep(for: .milliseconds(200))
+        try await waitForPresentation { card.presentedActive && card.angle == 0 }
         XCTAssertTrue(card.presentedActive)
         XCTAssertEqual(card.displayed, [12.3])
         card.update(value: [45.6], idle: [], active: true, ready: true, reduced: false)
         XCTAssertEqual(card.displayed, [45.6])
 
+        var retainedDuringReturn = false
+        let observation = card.$angle.sink { angle in
+            if angle > 180 {
+                retainedDuringReturn = true
+                XCTAssertTrue(card.presentedActive)
+                XCTAssertEqual(card.displayed, [45.6], "Stopping must freeze the last live face through the return turn")
+            }
+        }
+        defer { observation.cancel() }
         card.update(value: [], idle: [], active: false, ready: false, reduced: false)
-        try await Task.sleep(for: .milliseconds(90))
-        XCTAssertTrue(card.presentedActive)
-        XCTAssertEqual(card.displayed, [45.6], "Stopping must freeze the last live face through the return turn")
-        try await Task.sleep(for: .milliseconds(150))
+        try await waitForPresentation { !card.presentedActive && card.angle == 0 }
+        XCTAssertTrue(retainedDuringReturn)
         XCTAssertFalse(card.presentedActive)
         XCTAssertTrue(card.displayed.isEmpty)
         XCTAssertEqual(card.angle, 0)

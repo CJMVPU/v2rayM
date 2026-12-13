@@ -31,7 +31,33 @@ import XCTest
         }
         let session = DashboardMonitor.Session(status)
         XCTAssertEqual(session.currentEntries(entries).compactMap(\.sequence), [32])
+        XCTAssertEqual(session.currentEntries(entries).startIndex, 1)
         XCTAssertEqual(entries.count, 2)
+        status.logStartCursor = 32
+        XCTAssertTrue(DashboardMonitor.Session(status).currentEntries(entries).isEmpty)
+        status.logStartCursor = 0
+        XCTAssertEqual(Array(DashboardMonitor.Session(status).currentEntries(entries)), entries)
+        status.coreRunning = false
+        XCTAssertTrue(DashboardMonitor.Session(status).currentEntries(entries).isEmpty)
+    }
+
+    func testStatusChangeClearsOldDestinationsBeforeAnyLogOrProfileRead() throws {
+        let model = AppModel()
+        var status = RuntimeStatus(coreRunning: true, currentProfileId: "node", runningProfileId: "node",
+                                   xrayAvailable: true, runtimeState: "running")
+        status.coreSessionID = UUID()
+        model.status = status
+        let entry = LogEntry(timestamp: "2026-11-24T00:00:00Z", source: "core",
+                             message: "from test accepted tcp:old.invalid:443 [socks >> proxy]", sequence: 1)
+        let recent = try XCTUnwrap(RecentConnection.parse(entry))
+        model.dashboard.update(state: status, recent: [recent])
+        model.status?.currentProfileId = "selected-only"
+        XCTAssertEqual(model.dashboard.connections, [recent])
+        model.status?.coreSessionID = UUID()
+        XCTAssertTrue(DashboardSnapshot(model: model).connections.isEmpty)
+        model.dashboard.update(state: try XCTUnwrap(model.status), recent: [recent])
+        model.status?.coreRunning = false
+        XCTAssertTrue(model.dashboard.connections.isEmpty)
     }
 
     func testRecentConnectionsKeepDestinationsAndClearOnSessionChange() throws {

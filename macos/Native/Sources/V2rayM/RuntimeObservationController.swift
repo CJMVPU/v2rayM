@@ -35,7 +35,8 @@ extension AppModel {
     private var mayCheckTransport: Bool {
         ready && proxyRequested && !busy && !sleeping && !shuttingDown && !pendingDisconnect &&
         !networkRecovery.active && networkAvailable && !recoveryObservation.updating &&
-        recoveryObservation.modeHealthy && observationErrors["operations"] == nil && !Task.isCancelled
+        recoveryObservation.modeHealthy && observationErrors["runtime"] == nil &&
+        observationErrors["operations"] == nil && !Task.isCancelled
     }
     @MainActor private final class PollingAdapter: NativePollingRuntime {
         let owner: AppModel
@@ -136,7 +137,7 @@ extension AppModel {
             let tail: LogTail = try await api.logTail(after: logCursor, limit: 10000)
             guard current() else { return }
             let session = DashboardMonitor.Session(status)
-            let entries = status?.coreRunning == true ? session.currentEntries(tail.items) : []
+            let entries = session.currentEntries(tail.items)
             let recent = entries.isEmpty ? [] : await connectionParser.recent(entries, since: session.start)
             // A superseded poll must leave its cursor available to the next one.
             guard current(), DashboardMonitor.Session(status) == session else { return }
@@ -150,7 +151,7 @@ extension AppModel {
             logGeneration = tail.generation
             logCursor = tail.latestSequence
             clearObservationError("logs")
-            if let state = status {
+            if !recent.isEmpty, let state = status {
                 dashboard.update(state: state, recent: recent)
             }
         }
@@ -159,9 +160,6 @@ extension AppModel {
             guard current() else { return }
             let value = profileRefresh.reconcile(metadata, selectedID: status?.currentProfileId)
             if profiles != value { profiles = value }; clearObservationError("profiles")
-            if let state = status {
-                dashboard.update(state: state, recent: [])
-            }
         }
         schedule("profile-observations", interval: 5) { [self] in
             let values = try await api.profileObservations()

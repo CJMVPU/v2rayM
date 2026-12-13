@@ -102,13 +102,7 @@ private struct RealityInteractionView: View {
             XCTAssertTrue(barFrame.contains(screenPoint))
             let target = host.hitTest(host.superview!.convert(screenPoint, from: nil))
             XCTAssertTrue(target === button, "\(label) hit \(String(describing: target))")
-            func event(_ type: NSEvent.EventType) throws -> NSEvent {
-                try XCTUnwrap(NSEvent.mouseEvent(with: type, location: screenPoint, modifierFlags: [],
-                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                    context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
-            }
-            window.sendEvent(try event(.leftMouseDown))
-            window.sendEvent(try event(.leftMouseUp))
+            try clickWindow(window, at: screenPoint)
             let deadline = ContinuousClock.now + .seconds(3)
             while (face.page?.rawValue != label || !button.isEnabled), ContinuousClock.now < deadline {
                 try await Task.sleep(for: .milliseconds(10))
@@ -237,13 +231,7 @@ private struct RealityInteractionView: View {
         defer { window.close() }
         try await Task.sleep(for: .milliseconds(200))
         func click(_ point: CGPoint) throws {
-            let location = host.convert(point, to: nil)
-            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-                let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: location, modifierFlags: [],
-                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                    context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
-                window.sendEvent(event)
-            }
+            try clickWindow(window, at: host.convert(point, to: nil))
         }
         try click(CGPoint(x: 60, y: 30))
         XCTAssertEqual(state.clicks, 1)

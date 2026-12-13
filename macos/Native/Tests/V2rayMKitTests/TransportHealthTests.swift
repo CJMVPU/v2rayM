@@ -20,79 +20,122 @@ final class TransportHealthTests: XCTestCase {
     }
 
     func testIndependentWindowsAndProbeFailuresRequiredForEscalation() {
-        var policy = TransportHealth()
-        let now = Date()
+        var policy = TransportRecovery()
+        let now = ContinuousClock.now
         let burst = TransportSample(Failed: 60)
         let failed = TransportSample(ProbeMS: -1)
         XCTAssertEqual(policy.observe(burst, now: now), TransportAction(probe: true))
-        XCTAssertEqual(policy.observe(failed, now: now + 6), TransportAction())
-        XCTAssertEqual(policy.observe(burst, now: now + 8), TransportAction(xhttp: true))
-        XCTAssertEqual(policy.observe(burst, now: now + 16), TransportAction(probe: true))
-        XCTAssertEqual(policy.observe(failed, now: now + 22), TransportAction())
-        XCTAssertTrue(policy.observe(burst, now: now + 24).restart)
-        XCTAssertEqual(policy.observe(TransportSample(OK: 5), now: now + 25), TransportAction())
-        XCTAssertFalse(policy.observe(burst, now: now + 28).restart)
+        XCTAssertEqual(policy.observe(failed, now: now + .seconds(6)), TransportAction())
+        XCTAssertEqual(policy.observe(burst, now: now + .seconds(8)), TransportAction(xhttp: true))
+        XCTAssertEqual(policy.observe(burst, now: now + .seconds(16)), TransportAction(probe: true))
+        XCTAssertEqual(policy.observe(failed, now: now + .seconds(22)), TransportAction())
+        XCTAssertTrue(policy.observe(burst, now: now + .seconds(24)).restart)
+        XCTAssertEqual(policy.observe(TransportSample(OK: 5), now: now + .seconds(25)), TransportAction())
+        XCTAssertFalse(policy.observe(burst, now: now + .seconds(28)).restart)
     }
 
     func testResolverAndProxyRecoveryStayIndependent() {
-        var policy = TransportHealth()
-        let now = Date()
+        var policy = TransportRecovery()
+        let now = ContinuousClock.now
         for i in 0...10 {
-            let result = policy.observe(TransportSample(DNSFailed: 6, ProbeMS: -1), now: now + Double(i * 2))
+            let result = policy.observe(TransportSample(DNSFailed: 6, ProbeMS: -1), now: now + .seconds(i * 2))
             XCTAssertEqual(result.dns, i == 1)
             XCTAssertFalse(result.xhttp || result.restart)
         }
-        XCTAssertEqual(policy.observe(TransportSample(Failed: 1), now: now + 90), TransportAction())
-        XCTAssertEqual(policy.observe(TransportSample(ProbeMS: -1), now: now + 95), TransportAction())
+        XCTAssertEqual(policy.observe(TransportSample(Failed: 1), now: now + .seconds(90)), TransportAction())
+        XCTAssertEqual(policy.observe(TransportSample(ProbeMS: -1), now: now + .seconds(95)), TransportAction())
     }
 
     func testCombinedFailureDrainsBothPoolsAndRespectsLongerCooldown() {
-        var policy = TransportHealth()
-        let now = Date()
+        var policy = TransportRecovery()
+        let now = ContinuousClock.now
         let both = TransportSample(Failed: 4, DNSFailed: 3)
         XCTAssertEqual(policy.observe(both, now: now), TransportAction(probe: true))
-        XCTAssertEqual(policy.observe(both, now: now + 4).flags, 3)
+        XCTAssertEqual(policy.observe(both, now: now + .seconds(4)).flags, 3)
         for delay in [30, 50, 66, 90] {
-            XCTAssertEqual(policy.observe(both, now: now + Double(delay)).flags, 0)
+            XCTAssertEqual(policy.observe(both, now: now + .seconds(delay)).flags, 0)
         }
-        XCTAssertEqual(policy.observe(both, now: now + 95).flags, 3)
+        XCTAssertEqual(policy.observe(both, now: now + .seconds(95)).flags, 3)
     }
 
     func testDualTimeoutCanPrecedeXHTTPTimeoutWithoutAuthorizingRestart() {
-        var policy = TransportHealth()
-        let now = Date()
+        var policy = TransportRecovery()
+        let now = ContinuousClock.now
         let dual = TransportSample(DNSDual: 1)
         let timeout = TransportSample(Failed: 1, Timeouts: 1, ProbeMS: -1)
         for delay in [0.0, 12.0, 24.0, 36.0] {
-            let start = now + delay
+            let start = now + .seconds(delay)
             XCTAssertEqual(policy.observe(dual, now: start).flags, 0)
-            let result = policy.observe(timeout, now: start + 6)
+            let result = policy.observe(timeout, now: start + .seconds(6))
             XCTAssertEqual(result.flags, delay == 12 ? 3 : 0)
             XCTAssertFalse(result.restart)
         }
-        var isolated = TransportHealth()
+        var isolated = TransportRecovery()
         for delay in [0.0, 20.0, 40.0] {
-            _ = isolated.observe(dual, now: now + delay)
-            XCTAssertEqual(isolated.observe(timeout, now: now + delay + 11).flags, 0)
+            _ = isolated.observe(dual, now: now + .seconds(delay))
+            XCTAssertEqual(isolated.observe(timeout, now: now + .seconds(delay) + .seconds(11)).flags, 0)
         }
     }
 
     func testDNSCooldownDoesNotBlockDelayedXHTTPRecovery() {
-        var policy = TransportHealth()
-        let now = Date()
+        var policy = TransportRecovery()
+        let now = ContinuousClock.now
         let dns = TransportSample(DNSFailed: 2, DNSDual: 1)
         let xhttp = TransportSample(Failed: 1, Timeouts: 1, ProbeMS: -1)
         var renewals = [Int]()
         for time in stride(from: 0, through: 132, by: 12) {
-            let start = now + Double(time)
+            let start = now + .seconds(time)
             let first = policy.observe(dns, now: start)
-            let second = policy.observe(xhttp, now: start + 6)
+            let second = policy.observe(xhttp, now: start + .seconds(6))
             XCTAssertFalse(first.restart || second.restart)
             XCTAssertEqual(first.dns, [12, 72, 132].contains(time))
             XCTAssertFalse(second.dns)
             if second.xhttp { renewals.append(time + 6) }
         }
         XCTAssertEqual(renewals, [18, 114])
+    }
+
+    func testBlockedRestartStillAllowsScheduledProbeAndRecoveryObservation() {
+        var policy = TransportRecovery()
+        let now = ContinuousClock.now
+        let failures = TransportSample(Failed: 3)
+        _ = policy.observe(failures, now: now)
+        _ = policy.observe(TransportSample(ProbeMS: -1), now: now + .seconds(2))
+        XCTAssertTrue(policy.observe(failures, now: now + .seconds(4)).xhttp)
+        XCTAssertTrue(policy.observe(failures, now: now + .seconds(16)).probe)
+        _ = policy.observe(TransportSample(ProbeMS: -1), now: now + .seconds(18))
+        XCTAssertEqual(policy.observe(failures, now: now + .seconds(30), restartAllowed: false), TransportAction())
+        XCTAssertEqual(policy.observe(failures, now: now + .seconds(31), restartAllowed: false), TransportAction(probe: true))
+        _ = policy.observe(TransportSample(ProbeMS: 120), now: now + .seconds(32))
+        XCTAssertFalse(policy.observe(failures, now: now + .seconds(34)).restart)
+    }
+
+    func testClockChangesDoNotShiftFailureWindowsOrCooldowns() {
+        var health = TransportHealth()
+        let wall = Date(), start = ContinuousClock.now
+        var totals = TransportSample()
+        func sample(_ seconds: Int, wallOffset: Double) -> TransportAction {
+            totals.Failed += 2
+            return health.consume(totals, now: wall + wallOffset, at: start + .seconds(seconds)).1
+        }
+        XCTAssertTrue(sample(0, wallOffset: 0).probe)
+        XCTAssertTrue(sample(3, wallOffset: 3600).xhttp)
+        XCTAssertFalse(sample(33, wallOffset: -3600).xhttp)
+        XCTAssertFalse(sample(63, wallOffset: 7200).xhttp)
+        XCTAssertTrue(sample(93, wallOffset: 0).xhttp)
+    }
+
+    func testFinalDNSReportFlushesOnlyTheUnpublishedRemainder() throws {
+        var health = TransportHealth()
+        let now = Date(), start = ContinuousClock.now
+        XCTAssertNil(health.finishDNSReport(now: now))
+        _ = health.consume(TransportSample(DNSDual: 2), now: now)
+        XCTAssertNotNil(health.takeDNSReport(now: now, at: start))
+        _ = health.consume(TransportSample(DNSDual: 5, DNSJoined: 4), now: now + 3)
+        XCTAssertNil(health.takeDNSReport(now: now + 3, at: start + .seconds(3)))
+        let final = try XCTUnwrap(health.finishDNSReport(now: now + 4))
+        XCTAssertTrue(final.contains("同查询双路超时 3 合并等待 4"))
+        XCTAssertNil(health.finishDNSReport(now: now + 5))
     }
 
     func testDNSReportsRetainThrottledDeltasWithoutReplayingFailures() throws {

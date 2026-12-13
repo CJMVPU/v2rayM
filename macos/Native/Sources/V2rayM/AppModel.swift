@@ -13,7 +13,10 @@ import V2rayMKit
         set {
             var before = telemetry.status; before?.traffic = nil
             var after = newValue; after?.traffic = nil
-            if before != after { objectWillChange.send() }
+            if before != after {
+                objectWillChange.send()
+                dashboard.synchronize(with: newValue)
+            }
             if telemetry.status != newValue { telemetry.status = newValue }
         }
     }

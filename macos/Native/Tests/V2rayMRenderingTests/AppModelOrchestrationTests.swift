@@ -9,6 +9,7 @@ import AppKit
 private actor RuntimeFixtureAPI: NativeAPI, TransportMaintenance {
     private var maintenanceID: UUID?
     private(set) var wakeDrains = 0
+    private(set) var healthReads = 0
     private var testing = false
     func setSpeedTesting(_ value: Bool) { testing = value }
     func enableDrain() { maintenanceID = UUID() }
@@ -16,7 +17,7 @@ private actor RuntimeFixtureAPI: NativeAPI, TransportMaintenance {
     func maintainTransport(session: UUID, wake: Bool) async -> TransportMaintenanceResult {
         guard maintenanceID == session else { return .staleSession }
         if testing { return .busy }
-        if wake { wakeDrains += 1 }
+        if wake { wakeDrains += 1 } else { healthReads += 1 }
         return .healthy
     }
     enum Call { case status, metadata, observations, routes, deletion, initialLogs }
@@ -279,7 +280,7 @@ private actor HeldConnectionBatch: RecentConnectionParsing {
     private var continuation: CheckedContinuation<Void, Never>?
     private var first = true
     var held: Bool { continuation != nil }
-    func recent(_ entries: [LogEntry], since start: Date) async -> [RecentConnection] {
+    func recent(_ entries: ArraySlice<LogEntry>, since start: Date) async -> [RecentConnection] {
         if first {
             first = false
             await withCheckedContinuation { continuation = $0 }
@@ -580,6 +581,31 @@ private actor HeldConnectionBatch: RecentConnectionParsing {
         XCTAssertFalse(running)
         XCTAssertNil(model.observationErrors["routes"])
     }
+    func testFailedStatusReadSuspendsHealthChecksUntilNextSuccessfulPoll() async {
+        let (model, api, _, _, clock, network) = await fixture()
+        await api.enableDrain()
+        model.toggleProxy(true)
+        await settle(model)
+        network.change?(true)
+        clock.advance(4)
+        await model.pollOnce()
+        await settle(model)
+        let before = await api.healthReads
+        await api.fail(.status)
+        clock.advance(3)
+        await model.pollOnce()
+        XCTAssertNotNil(model.observationErrors["runtime"])
+        let during = await api.healthReads
+        XCTAssertEqual(during, before)
+        await api.recover(.status)
+        clock.advance(3)
+        await model.pollOnce()
+        XCTAssertNil(model.observationErrors["runtime"])
+        let after = await api.healthReads
+        XCTAssertEqual(after, before + 1)
+        _ = await model.shutdown()
+    }
+
     func testMetadataAndRuntimeObservationFailuresDoNotDisconnectHealthyProxy() async {
         let (model, api, _, proxy, clock, _) = await fixture()
         model.toggleProxy(true); await settle(model)

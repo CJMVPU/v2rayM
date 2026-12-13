@@ -54,7 +54,9 @@ extension NativeRuntimeHost {
             return .renewed
         }
         let now = Date()
-        let (sample, action) = transportHealth.consume(totals, now: now)
+        // A blocked restart must not also suppress the next permitted probe.
+        let restartAllowed = serving.map { $0.supportsRenewal && healthRestarts.permits($0.id) } ?? false
+        let (sample, action) = transportHealth.consume(totals, now: now, restartAllowed: restartAllowed)
         if let line = transportHealth.takeDNSReport(now: now) {
             history.append(source: "runtime", lines: [line])
         }
@@ -62,7 +64,7 @@ extension NativeRuntimeHost {
             let result = sample.ProbeMS > 0 ? "响应耗时 " + String(sample.ProbeMS) + "ms" : "未收到响应"
             history.append(source: "runtime", lines: ["代理 HTTPS 检查 " + result])
         }
-        if action.restart, let active = serving, active.supportsRenewal, healthRestarts.permits(active.id) {
+        if action.restart {
             history.append(source: "runtime", lines: ["[Warning] 连接池更新后代理仍连续失败，申请恢复会话。" + sample.summary])
             return .unhealthy
         }
