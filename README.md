@@ -1,6 +1,6 @@
 # v2rayM
 
-v2rayM 是基于 [v2rayN](https://github.com/2dust/v2rayN) 的原生 macOS 代理客户端，支持 macOS 15 及以上版本。当前版本为 **1.0.0**，内置 **Xray 26.11.9（Darwin 修复版 M4）**。
+v2rayM 是基于 [v2rayN](https://github.com/2dust/v2rayN) 的原生 macOS 代理客户端，支持 macOS 15 及以上版本。当前版本为 **1.0.1**，内置 **Xray 26.11.9（Darwin 修复版 M4）**。
 
 ## 开始使用
 

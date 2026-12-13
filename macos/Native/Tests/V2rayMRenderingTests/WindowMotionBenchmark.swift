@@ -52,7 +52,7 @@ private final class FrameSampler: NSObject, SCStreamOutput {
                 let i = 4*x
                 let b = Int(row[i]), g = Int(row[i+1]), r = Int(row[i+2])
                 // In this 430 x 300 capture, sample only the gauge annulus.
-                // The graphite palette uses pastel arcs, not fully saturated RGB.
+                // Identify colored arcs against the neutral track across palette changes.
                 // Exclude the timer, graph and cards so none can fake ring motion.
                 let dx = x - 142, dy = y - 130
                 let radiusSquared = dx * dx + dy * dy

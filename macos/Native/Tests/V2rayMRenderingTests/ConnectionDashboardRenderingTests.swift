@@ -5,6 +5,22 @@ import AppKit
 @testable import V2rayM
 
 final class ConnectionDashboardRenderingTests: XCTestCase {
+    @MainActor func testTrafficColorsMatchClassicSRGBPalette() throws {
+        let swatches: [(Color, CGFloat, CGFloat, CGFloat)] = [
+            (DashboardTheme.proxyUpload, 0.02, 0.83, 0.96),
+            (DashboardTheme.proxyDownload, 0.72, 0.35, 0.98),
+            (DashboardTheme.directUpload, 0.22, 0.79, 0.48),
+            (DashboardTheme.directDownload, 1.00, 0.65, 0.24)
+        ]
+        for (color, red, green, blue) in swatches {
+            let actual = try XCTUnwrap(NSColor(color).usingColorSpace(.sRGB))
+            XCTAssertEqual(actual.redComponent, red, accuracy: 0.001)
+            XCTAssertEqual(actual.greenComponent, green, accuracy: 0.001)
+            XCTAssertEqual(actual.blueComponent, blue, accuracy: 0.001)
+            XCTAssertEqual(actual.alphaComponent, 1)
+        }
+    }
+
     @MainActor func testReconnectButtonSurfaceOnlyExistsWhenReconnectionIsAvailable() async throws {
         func content(_ state: DashboardStatus, connecting: Bool) -> AnyView {
             AnyView(RealityWindow {
