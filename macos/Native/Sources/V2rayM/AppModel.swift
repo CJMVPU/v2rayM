@@ -48,7 +48,7 @@ import V2rayMKit
     @Published var observationErrors: [String: String] = [:]
     var networkRecovery: NetworkRecovery { connection.recovery }
     var desiredMode: ProxyMode { connection.desiredMode }
-    private let lifecycle: any NetworkEvents
+    let lifecycle: any NetworkEvents
     let clock: any NativeClock
     let checkTunnel: @Sendable () async throws -> Void
     let observations: ObservationScheduler
@@ -56,7 +56,9 @@ import V2rayMKit
     @Published var pendingDisconnect = false
     var disconnectRetryAt = Date.distantPast
     var recoveringInFlight = false
-    var sleeping = false
+    enum SleepState { case awake, sleeping, backgroundWake }
+    var sleepState = SleepState.awake
+    var sleeping: Bool { sleepState != .awake }
     var sleepDetector = NetworkSleepDetector()
     var wakeGeneration: Int?
     var healthRestart: (generation: Int, session: UUID)?
@@ -93,14 +95,17 @@ import V2rayMKit
         lifecycle = network ?? NetworkLifecycle()
         lifecycle.observe(sleep: { [weak self] asleep in
             guard let self else { return }
-            if asleep && self.sleeping { return }
+            if asleep && self.sleepState == .sleeping { return }
             if !asleep && !self.sleeping, let lastWakeAt = self.lastWakeAt {
                 let elapsed = self.clock.now().timeIntervalSince(lastWakeAt)
                 if elapsed >= 0 && elapsed < 5 { return }
             }
-            self.sleeping = asleep
-            if !asleep { self.lastWakeAt = self.clock.now() }
-            self.beginWakeRecovery()
+            if asleep {
+                self.sleepState = .sleeping
+                self.beginWakeRecovery()
+            } else {
+                self.recordSystemWake()
+            }
         }, change: { [weak self] available in
             guard let self else { return }
             let shouldRecover = self.networkObserved || !available
@@ -112,7 +117,7 @@ import V2rayMKit
             // A visible/session wake also releases the sleep gate if macOS did
             // not deliver didWake. Plain display wake only probes health.
             let missedSystemWake = self.sleeping
-            self.sleeping = false
+            self.sleepState = .awake
             if missedSystemWake { self.lastWakeAt = self.clock.now() }
             if missedSystemWake { self.beginWakeRecovery() }
             else { self.beginNetworkRecovery(restart: false) }

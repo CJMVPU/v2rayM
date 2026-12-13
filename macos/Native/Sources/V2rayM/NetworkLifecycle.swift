@@ -4,11 +4,20 @@ import Network
 /// Observe physical paths separately so our own utun restart does not trigger
 /// another recovery. No SSIDs or network credentials are read.
 @MainActor protocol NetworkEvents: AnyObject {
+    var displaysAsleep: Bool { get }
     func observe(sleep: @escaping @MainActor @Sendable (Bool) -> Void, change: @escaping @MainActor @Sendable (Bool) -> Void,
                  resume: @escaping @MainActor @Sendable () -> Void)
 }
 
 @MainActor final class NetworkLifecycle: NetworkEvents {
+    var displaysAsleep: Bool {
+        let screens = NSScreen.screens
+        return !screens.isEmpty && screens.allSatisfy { screen in
+            let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
+            return CGDisplayIsAsleep(id?.uint32Value ?? CGMainDisplayID()) != 0
+        }
+    }
+
     private var monitors: [NWPathMonitor] = []
     private var observers: [NSObjectProtocol] = []
     private var paths: [Int: String] = [:]

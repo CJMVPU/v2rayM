@@ -53,10 +53,11 @@ flags=(-trimpath -buildvcs=false -ldflags "-s -w -X github.com/xtls/xray-core/co
 out="$workspace/output"
 mkdir "$out"
 if (( library )); then
+  cp "$repo/scripts/xray/dns_reply_test.go" proxy/dns/v2raym_reply_test.go
   cp "$repo/scripts/xray/doh_recovery_test.go" app/dns/v2raym_recovery_test.go
   cp "$repo/scripts/xray/xhttp_recovery_test.go" transport/internet/splithttp/v2raym_recovery_test.go
   cp "$repo/scripts/xray/xmux_defaults_test.go" infra/conf/v2raym_xmux_test.go
-  "$go" test ./infra/conf ./app/dns ./transport/internet/splithttp -run '^TestV2rayM' -count=1 -timeout=60s -v
+  "$go" test ./infra/conf ./app/dns ./proxy/dns ./transport/internet/splithttp -run '^TestV2rayM' -count=1 -timeout=60s -v
   mkdir v2raymlib
   cp "$repo"/scripts/xray/library/*.go v2raymlib/
   "$go" test ./v2raymlib -run "^TestV2rayM" -count=1 -timeout=90s -v

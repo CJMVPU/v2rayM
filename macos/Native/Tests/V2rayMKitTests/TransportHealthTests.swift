@@ -46,6 +46,53 @@ final class TransportHealthTests: XCTestCase {
         XCTAssertEqual(policy.observe(TransportSample(ProbeMS: -1), now: now + 95), TransportAction())
     }
 
+    func testCombinedFailureDrainsBothPoolsAndRespectsLongerCooldown() {
+        var policy = TransportHealth()
+        let now = Date()
+        let both = TransportSample(Failed: 4, DNSFailed: 3)
+        XCTAssertEqual(policy.observe(both, now: now), TransportAction(probe: true))
+        XCTAssertEqual(policy.observe(both, now: now + 4).flags, 3)
+        for delay in [30, 50, 66, 90] {
+            XCTAssertEqual(policy.observe(both, now: now + Double(delay)).flags, 0)
+        }
+        XCTAssertEqual(policy.observe(both, now: now + 95).flags, 3)
+    }
+
+    func testDualTimeoutCanPrecedeXHTTPTimeoutWithoutAuthorizingRestart() {
+        var policy = TransportHealth()
+        let now = Date()
+        let dual = TransportSample(DNSDual: 1)
+        let timeout = TransportSample(Failed: 1, Timeouts: 1, ProbeMS: -1)
+        for delay in [0.0, 12.0, 24.0, 36.0] {
+            let start = now + delay
+            XCTAssertEqual(policy.observe(dual, now: start).flags, 0)
+            let result = policy.observe(timeout, now: start + 6)
+            XCTAssertEqual(result.flags, delay == 12 ? 3 : 0)
+            XCTAssertFalse(result.restart)
+        }
+        var isolated = TransportHealth()
+        for delay in [0.0, 20.0, 40.0] {
+            _ = isolated.observe(dual, now: now + delay)
+            XCTAssertEqual(isolated.observe(timeout, now: now + delay + 11).flags, 0)
+        }
+    }
+
+    func testDNSDiagnosticsAreDeltasAndThrottledIndependently() {
+        var policy = TransportHealth()
+        let sample = TransportSample(DNSSingle: 3, DNSDual: 2, DNSJoined: 7, DNSRenewals: 1)
+        let now = Date()
+        let first = policy.consume(sample, now: now).0
+        XCTAssertTrue(first.summary.contains("单路超时 3 同查询双路超时 2 合并等待 7 换池 1"))
+        let idle = policy.consume(sample, now: now + 2).0
+        XCTAssertEqual(idle.DNSSingle + idle.DNSDual + idle.DNSJoined + idle.DNSRenewals, 0)
+        let instant = ContinuousClock.now
+        XCTAssertTrue(policy.reportDNS(first, at: instant))
+        XCTAssertTrue(policy.reportStall(TransportSample(Slow: 1), at: instant))
+        XCTAssertFalse(policy.reportDNS(first, at: instant + .seconds(59)))
+        XCTAssertTrue(policy.reportDNS(first, at: instant + .seconds(60)))
+        XCTAssertFalse(policy.reportDNS(TransportSample(DNSJoined: 8), at: instant + .seconds(121)))
+    }
+
     func testPackagedHealthIsScopedAndChecksThroughServingProxy() async throws {
         guard let path = ProcessInfo.processInfo.environment["V2RAYM_TEST_SIGNED_APP"] else {
             throw XCTSkip("Requires the signed embedded library")

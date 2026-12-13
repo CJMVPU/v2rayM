@@ -62,18 +62,23 @@ extension NativeRuntimeHost {
             history.append(source: "runtime", lines: ["[Warning] 连接池更新后代理仍连续失败，申请恢复会话。" + sample.summary])
             return .unhealthy
         }
-        if action.flags != 0 || action.probe {
-            let endpoint = action.probe ? healthEndpoint : nil
-            guard action.flags != 0 || endpoint != nil else { return .healthy }
-            let updated = await embedded.transportSample(for: session, flags: action.flags, endpoint: endpoint)
+        let probeEndpoint = action.probe ? endpoint : nil
+        if action.flags != 0 || probeEndpoint != nil {
+            let updated = await embedded.transportSample(for: session, flags: action.flags, endpoint: probeEndpoint)
             if let blocked = blocked() { return blocked }
             guard updated != nil else { return .unhealthy }
-            let detail = (action.xhttp ? "XHTTP 连续失败，已更新连接池。 " : "")
-                + (action.dns ? "DoH 连续失败，已更新连接池。 " : "")
-                + (endpoint == nil ? "" : "发起代理 HTTPS 检查。 ")
+            let renewal = switch (action.xhttp, action.dns) {
+            case (true, true): "代理和解析同时异常，已更新 XHTTP 和 DoH 连接池。"
+            case (true, false): "XHTTP 连续失败，已更新 XHTTP 连接池。"
+            case (false, true): "DoH 连续失败，已更新 DoH 连接池。"
+            case (false, false): ""
+            }
+            let detail = renewal + (probeEndpoint == nil ? "" : "发起代理 HTTPS 检查。")
             history.append(source: "runtime", lines: ["[Warning] " + detail + sample.summary])
         } else if transportHealth.reportStall(sample) {
             history.append(source: "runtime", lines: ["[Warning] XHTTP 等待响应头缓慢或超时。" + sample.summary])
+        } else if transportHealth.reportDNS(sample) {
+            history.append(source: "runtime", lines: ["DoH 查询统计。" + sample.summary])
         }
         return action.flags != 0 ? .renewed : .healthy
     }

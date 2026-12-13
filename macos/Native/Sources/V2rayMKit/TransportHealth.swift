@@ -31,6 +31,7 @@ struct TransportSample: Decodable, Sendable {
     var OK = 0, Failed = 0, Available = 0, DialMS = 0, TLSMS = 0, HeaderMS = 0
     var Fresh = 0, Reused = 0, Slow = 0, Timeouts = 0
     var DNSOK = 0, DNSFailed = 0, DNSMS = 0, ProbeMS = 0
+    var DNSSingle = 0, DNSDual = 0, DNSJoined = 0, DNSRenewals = 0
     func delta(since previous: Self) -> Self {
         var sample = self
         sample.OK = max(0, OK - previous.OK)
@@ -41,11 +42,15 @@ struct TransportSample: Decodable, Sendable {
         sample.Timeouts = max(0, Timeouts - previous.Timeouts)
         sample.DNSOK = max(0, DNSOK - previous.DNSOK)
         sample.DNSFailed = max(0, DNSFailed - previous.DNSFailed)
+        sample.DNSSingle = max(0, DNSSingle - previous.DNSSingle)
+        sample.DNSDual = max(0, DNSDual - previous.DNSDual)
+        sample.DNSJoined = max(0, DNSJoined - previous.DNSJoined)
+        sample.DNSRenewals = max(0, DNSRenewals - previous.DNSRenewals)
         return sample
     }
 
     var summary: String {
-        "XHTTP 成功 \(OK) 失败 \(Failed) 可用 \(Available)，新建 \(Fresh) 复用 \(Reused) 慢复用 \(Slow) 超时 \(Timeouts)，建连 \(DialMS)ms，TLS \(TLSMS)ms，响应头 \(HeaderMS)ms，DoH 成功 \(DNSOK) 失败 \(DNSFailed) 耗时 \(DNSMS)ms"
+        "XHTTP 成功 \(OK) 失败 \(Failed) 可用 \(Available)，新建 \(Fresh) 复用 \(Reused) 慢复用 \(Slow) 超时 \(Timeouts)，建连 \(DialMS)ms，TLS \(TLSMS)ms，响应头 \(HeaderMS)ms，DoH 成功 \(DNSOK) 失败 \(DNSFailed) 耗时 \(DNSMS)ms，单路超时 \(DNSSingle) 同查询双路超时 \(DNSDual) 合并等待 \(DNSJoined) 换池 \(DNSRenewals)"
     }
 }
 
@@ -78,7 +83,17 @@ struct TransportHealth {
         return true
     }
 
+    private var nextDNSDiagnostic = ContinuousClock.now
+    mutating func reportDNS(_ sample: TransportSample, at now: ContinuousClock.Instant = .now) -> Bool {
+        guard now >= nextDNSDiagnostic,
+              sample.DNSSingle > 0 || sample.DNSDual > 0 || sample.DNSRenewals > 0 else { return false }
+        nextDNSDiagnostic = now + .seconds(60)
+        return true
+    }
+
     private var lastXFailure: Date?
+    private var pendingDualTimeout: Date?
+    private var lastSharedFailure: Date?
     private var lastDNSFailure: Date?
     private var lastRenewal: Date?
     private var failedChecks = 0
@@ -114,14 +129,34 @@ struct TransportHealth {
             }
             lastXFailure = now
         }
-        if badDNS {
+        // A DNS race can fail before the shared XHTTP header timeout. Two
+        // correlated windows justify a drain, never a session restart by themselves.
+        if sample.DNSDual > 0 { pendingDualTimeout = now }
+        else if sample.DNSOK > 0 || sample.ProbeMS > 0 { pendingDualTimeout = nil }
+        let recentDual = pendingDualTimeout.map { (0...10).contains(now.timeIntervalSince($0)) } ?? false
+        let shared = (bad && badDNS) || (recentDual && (bad || (sample.Timeouts > 0 && sample.OK == 0)))
+        if shared {
+            pendingDualTimeout = nil
+            if let previous = lastSharedFailure, now.timeIntervalSince(previous) <= 45,
+               now >= renewAfter, now >= dnsAfter {
+                action.xhttp = true
+                renewAfter = now.addingTimeInterval(90)
+            }
+            lastSharedFailure = now
+        } else if sample.OK > 0 || sample.DNSOK > 0 {
+            lastSharedFailure = nil
+        }
+        if shared && action.xhttp && now >= dnsAfter {
+            action.dns = true
+            dnsAfter = now.addingTimeInterval(60)
+        } else if badDNS && !shared {
             if let previous = lastDNSFailure, now.timeIntervalSince(previous) <= 45, now >= dnsAfter {
                 action.dns = true
                 dnsAfter = now.addingTimeInterval(60)
             }
             lastDNSFailure = now
         } else if sample.DNSOK > 0 { lastDNSFailure = nil }
-        if (bad || badDNS) && !action.restart && now >= probeAfter {
+        if (bad || badDNS || shared) && !action.restart && now >= probeAfter {
             action.probe = true
             probeAfter = now.addingTimeInterval(15)
         }

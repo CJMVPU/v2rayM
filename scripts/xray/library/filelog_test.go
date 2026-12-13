@@ -72,7 +72,7 @@ func TestV2rayMHealthTotalsPreserveInterleavedSamples(t *testing.T) {
 	var sample healthSample
 	sample.OK = 2
 	totals.record(&sample, true)
-	action := healthSample{DNSFailed: 3}
+	action := healthSample{DNSFailed: 3, DNSSingle: 1, DNSDual: 2, DNSJoined: 3, DNSRenewals: 4}
 	action.Failed, action.HeaderMS = 4, 1234
 	action.Fresh, action.Reused, action.Slow, action.Timeouts = 2, 8, 3, 1
 	totals.record(&action, false)
@@ -84,6 +84,9 @@ func TestV2rayMHealthTotalsPreserveInterleavedSamples(t *testing.T) {
 	}
 	var idle healthSample
 	totals.record(&idle, true)
+	if idle.DNSSingle != 1 || idle.DNSDual != 2 || idle.DNSJoined != 3 || idle.DNSRenewals != 4 {
+		t.Fatal(idle)
+	}
 	if idle.Fresh != 2 || idle.Reused != 8 || idle.Slow != 3 || idle.Timeouts != 1 || idle.OK != 7 || idle.HeaderMS != 0 {
 		t.Fatal(idle)
 	}

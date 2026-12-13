@@ -4,6 +4,14 @@ import ServiceManagement
 import V2rayMKit
 
 extension AppModel {
+    // Only defer active recovery following system sleep. Turning off the
+    // display alone must not suspend normal background proxy maintenance.
+    func recordSystemWake() {
+        sleepState = lifecycle.displaysAsleep ? .backgroundWake : .awake
+        lastWakeAt = clock.now()
+        beginWakeRecovery()
+    }
+
     func beginWakeRecovery() {
         _ = sleepDetector.sample()
         // A physical path change must still rebind the outbound interface and routes.

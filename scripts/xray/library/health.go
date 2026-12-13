@@ -19,16 +19,18 @@ import (
 // URLSession, direct fallback or redirect is used for the end-to-end check.
 type healthSample struct {
 	splithttp.PoolSample
-	DNSOK, DNSFailed, DNSMS int64
-	ProbeMS                 int
+	DNSOK, DNSFailed, DNSMS                    int64
+	DNSSingle, DNSDual, DNSJoined, DNSRenewals int64
+	ProbeMS                                    int
 }
 
 // Totals belong to the serving generation and survive interleaved pool actions.
 // A probe result is consumed exclusively by a read, never by a rotate command.
 type healthTotals struct {
-	ok, failed, dnsOK, dnsFailed  int64
-	fresh, reused, slow, timeouts int64
-	dial, tls, header, dns        int64
+	single, dual, joined, renewals int64
+	ok, failed, dnsOK, dnsFailed   int64
+	fresh, reused, slow, timeouts  int64
+	dial, tls, header, dns         int64
 }
 
 var totals healthTotals
@@ -43,6 +45,11 @@ func (t *healthTotals) record(s *healthSample, read bool) {
 	t.failed += s.Failed
 	t.dnsOK += s.DNSOK
 	t.dnsFailed += s.DNSFailed
+	t.single += s.DNSSingle
+	t.dual += s.DNSDual
+	t.joined += s.DNSJoined
+	t.renewals += s.DNSRenewals
+	s.DNSSingle, s.DNSDual, s.DNSJoined, s.DNSRenewals = t.single, t.dual, t.joined, t.renewals
 	t.dial = max(t.dial, s.DialMS)
 	t.tls = max(t.tls, s.TLSMS)
 	t.header = max(t.header, s.HeaderMS)
@@ -100,6 +107,7 @@ func startServingCheck(instance *core.Instance, endpoint string) {
 
 type dohSampler interface {
 	SampleDoH(bool) (int64, int64, int64)
+	SampleDoHDiagnostics() (int64, int64, int64, int64)
 }
 
 // Flags: 1 drain XHTTP, 2 rotate DoH, 4 cancel the previous generation's check.
@@ -133,6 +141,11 @@ func V2rayMCoreHealth(flags C.int, endpoint *C.char) *C.char {
 		s.HeaderMS = max(s.HeaderMS, p.HeaderMS)
 		if d, ok := instance.GetFeature(dns.ClientType()).(dohSampler); ok {
 			good, bad, ms := d.SampleDoH(flags&2 != 0)
+			single, dual, joined, renewals := d.SampleDoHDiagnostics()
+			s.DNSSingle += single
+			s.DNSDual += dual
+			s.DNSJoined += joined
+			s.DNSRenewals += renewals
 			s.DNSOK += good
 			s.DNSFailed += bad
 			s.DNSMS = max(s.DNSMS, ms)

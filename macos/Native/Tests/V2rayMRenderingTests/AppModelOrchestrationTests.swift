@@ -265,6 +265,7 @@ private final class RuntimeFixtureClock: NativeClock, @unchecked Sendable {
     func sleep(seconds: Double) async throws { try await Task.sleep(for: .seconds(3600)) }
 }
 @MainActor private final class RuntimeFixtureNetwork: NetworkEvents {
+    var displaysAsleep = false
     var sleep: ((Bool) -> Void)?
     var change: ((Bool) -> Void)?
     var resume: (() -> Void)?
@@ -704,6 +705,83 @@ private actor HeldConnectionBatch: RecentConnectionParsing {
         XCTAssertEqual(final, 0)
         XCTAssertEqual(drains, 1)
         XCTAssertFalse(model.networkRecovery.active)
+        _ = await model.shutdown()
+    }
+
+    func testBackgroundWakeDefersUntilVisibleAndDrainsJustOnce() async {
+        for notified in [true, false] {
+            let (model, api, _, _, clock, network) = await fixture()
+            await api.enableDrain()
+            model.toggleProxy(true)
+            await settle(model)
+            network.change?(true)
+            network.sleep?(true)
+            network.displaysAsleep = true
+            network.sleep?(false)
+            clock.advance(15)
+            await model.pollOnce()
+            let pending = await api.wakeDrains
+            XCTAssertEqual(pending, 0)
+            XCTAssertTrue(model.sleeping)
+            network.displaysAsleep = false
+            if notified { network.resume?() }
+            await model.pollOnce()
+            XCTAssertFalse(model.sleeping)
+            let early = await api.wakeDrains
+            XCTAssertEqual(early, 0)
+            clock.advance(4)
+            await model.pollOnce()
+            network.resume?()
+            clock.advance(4)
+            await model.pollOnce()
+            let drains = await api.wakeDrains, restarts = await api.restarts
+            XCTAssertEqual(drains, 1)
+            XCTAssertEqual(restarts, 0)
+            _ = await model.shutdown()
+        }
+    }
+
+    func testSleepGapRecoversWhenBothWakeNotificationsAreMissing() async {
+        let (model, api, _, _, clock, network) = await fixture()
+        await api.enableDrain()
+        model.toggleProxy(true)
+        await settle(model)
+        network.change?(true)
+        network.sleep?(true)
+        _ = model.sleepDetector.sample(continuous: ContinuousClock.now - .seconds(90),
+                                       awake: SuspendingClock.now - .seconds(1))
+        await model.pollOnce()
+        XCTAssertFalse(model.sleeping)
+        clock.advance(4)
+        await model.pollOnce()
+        let drains = await api.wakeDrains, restarts = await api.restarts
+        XCTAssertEqual(drains, 1)
+        XCTAssertEqual(restarts, 0)
+        _ = await model.shutdown()
+    }
+
+    func testBackgroundWakeWithChangedPathWaitsForNetworkThenRebinds() async {
+        let (model, api, _, _, clock, network) = await fixture()
+        await api.enableDrain()
+        model.toggleProxy(true)
+        await settle(model)
+        network.change?(true)
+        network.sleep?(true)
+        network.displaysAsleep = true
+        network.sleep?(false)
+        network.change?(false)
+        network.displaysAsleep = false
+        network.resume?()
+        clock.advance(10)
+        await model.pollOnce()
+        let before = await api.restarts
+        XCTAssertEqual(before, 0)
+        network.change?(true)
+        clock.advance(4)
+        await model.pollOnce()
+        let after = await api.restarts, drains = await api.wakeDrains
+        XCTAssertEqual(after, 1)
+        XCTAssertEqual(drains, 0)
         _ = await model.shutdown()
     }
 

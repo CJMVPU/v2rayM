@@ -16,9 +16,11 @@ extension AppModel {
         }
     }
     func pollOnce() async {
-        if sleepDetector.sample(), !sleeping, proxyRequested, !shuttingDown {
-            lastWakeAt = clock.now()
-            beginWakeRecovery()
+        let missedWake = sleepDetector.sample()
+        if sleepState == .backgroundWake && !lifecycle.displaysAsleep {
+            recordSystemWake()
+        } else if missedWake && sleepState != .backgroundWake && proxyRequested && !shuttingDown {
+            recordSystemWake()
         }
         await NativePollingService().poll(PollingAdapter(self))
         guard let runtime = api as? any TransportMaintenance,
