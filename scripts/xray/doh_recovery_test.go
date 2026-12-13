@@ -89,8 +89,25 @@ func TestV2rayMDoHIgnoresOverlappingAndObsoleteFailures(t *testing.T) {
 	}
 	r.recordExchange(second, time.Now(), context.DeadlineExceeded)
 	r.recordExchange(first, time.Now(), nil)
-	r.recordExchange(second, time.Now(), context.DeadlineExceeded)
+	r.recordExchange(second, r.firstTimeout.Add(time.Nanosecond), context.DeadlineExceeded)
 	if second == r.httpClient {
 		t.Fatal("obsolete success changed current pool state")
+	}
+}
+
+func TestV2rayMDoHWakeDrain(t *testing.T) {
+	endpoint, _ := url.Parse("https://127.0.0.1/dns-query")
+	r := NewDoHNameServer(endpoint, nil, true, false, false, 0, nil)
+	d := &DNS{clients: []*Client{{server: r}}}
+	original := r.httpClient
+	r.recordExchange(original, time.Now(), context.DeadlineExceeded)
+	ok, failed, _ := d.SampleDoH(true)
+	if ok != 0 || failed != 1 || original == r.httpClient || !r.firstTimeout.IsZero() {
+		t.Fatal("resolver generation not renewed")
+	}
+	r.recordExchange(original, time.Now(), context.DeadlineExceeded)
+	_, failed, _ = d.SampleDoH(false)
+	if failed != 0 {
+		t.Fatal("obsolete result counted")
 	}
 }

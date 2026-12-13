@@ -2,7 +2,7 @@ import SwiftUI
 
 enum DashboardSolidKind {
     case disc, card
-    var depth: CGFloat { self == .disc ? 18 : 12 }
+    var depth: CGFloat { CGFloat((self == .disc ? DashboardBodyAsset.dial : .card).thickness) }
 }
 
 /// Native semantic faces follow an orthographic RealityKit solid. The entity
@@ -53,7 +53,7 @@ struct DashboardSolidSurface<Front: View, Back: View>: View, Animatable {
                     let frame = scene.map { geometry.frame(in: .named(ObjectIdentifier($0))) }
                     if kind == .card {
                         RealitySurface(style: .init(shape: .shadow(10), depth: 0.25, level: 13.5,
-                            angle: renderedAngle, tilt: renderedTilt, faceScale: faceScale, layoutFrame: frame?.offsetBy(dx: 1.5, dy: 2)), attachesToSceneRoot: true)
+                            angle: renderedAngle, tilt: renderedTilt, faceScale: faceScale, layoutFrame: frame), attachesToSceneRoot: true)
                     }
                     RealitySurface(style: .init(shape: .dashboard(kind == .disc ? .dial : .card),
                         depth: Float(kind.depth), level: 20, angle: renderedAngle,

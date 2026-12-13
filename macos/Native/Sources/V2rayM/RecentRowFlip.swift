@@ -258,12 +258,10 @@ struct CachedRecentRow: NSViewRepresentable {
         NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = context
         context.cgContext.scaleBy(x: scale, y: scale)
         NSAppearance(named: .darkAqua)?.performAsCurrentDrawingAppearance {
-            face.color.withAlphaComponent(0.13).setFill()
-            NSBezierPath(roundedRect: CGRect(origin: .zero, size: bounds.size), xRadius: 5, yRadius: 5).fill()
             let font = NSFont(name: AppFont.postScriptName, size: 11) ?? NSFont.monospacedSystemFont(ofSize: 11, weight: .medium)
             let textHeight = ceil(font.ascender - font.descender + font.leading)
             let y = (bounds.height - textHeight) / 2
-            let routeAttributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor(DashboardTheme.muted)]
+            let routeAttributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: face.color]
             let routeWidth = ceil((face.title as NSString).size(withAttributes: routeAttributes).width)
             (face.title as NSString).draw(in: CGRect(x: bounds.width - 8 - routeWidth, y: y, width: routeWidth, height: textHeight), withAttributes: routeAttributes)
             let paragraph = NSMutableParagraphStyle(); paragraph.lineBreakMode = .byTruncatingMiddle

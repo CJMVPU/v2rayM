@@ -14,7 +14,7 @@
     "version": "26.11.9",
     "revision": "676eaf66f8f05d4d558ee7a74b4736623d3feeb9",
     "sourceSHA256": "3932cefef227439f569eb3988ca206b505467be075967a4397452a3ffe9ef033",
-    "buildMarker": "676eaf6-v2raym-darwin-bind2",
+    "buildMarker": "676eaf6-v2raym-darwin-bind3",
     "patches": {
       "darwin-process-lookup.patch": "6cc29cf712da02ac2b7f33a9b602a43f0a59f44abe9bcbe696f7aa5bd76973c5"
     }
@@ -24,6 +24,7 @@
     "darwin-embedded-diagnostic-handlers.patch": "7e696d373b3ea5e9f690abac8e856011093c29d3bcfa23f80db40ed44f580bd8",
     "darwin-embedded-feature-scopes.patch": "af10d40a90ffd1c1411d1f74e63783a1fdaa084d9668a6b5b9f29919aa874818",
     "darwin-embedded-log-observer.patch": "167ec619a86de7870199b35b24e27d5eaeb242bca8e34234c63bbab6d98048af",
-    "darwin-embedded-transport-recovery.patch": "66e9ac5d00986011238e6eaeecc461a51e194cf6b9ac1dfeda3e440d84ca3cbf"
+    "darwin-embedded-transport-recovery.patch": "66e9ac5d00986011238e6eaeecc461a51e194cf6b9ac1dfeda3e440d84ca3cbf",
+    "darwin-embedded-wake-recovery.patch": "afd33320873b740edabe4584c0699eaa3ad6f3d8e81496d964f3803206d9ae45"
   }
 }

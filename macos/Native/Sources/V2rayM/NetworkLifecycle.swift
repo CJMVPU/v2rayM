@@ -51,3 +51,16 @@ import Network
         for observer in observers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
     }
 }
+
+/// Continuous time includes system sleep. Suspending time excludes it. A busy
+/// main thread delays both clocks equally, so rendering stalls don't look like sleep.
+struct NetworkSleepDetector {
+    private var continuous = ContinuousClock.now
+    private var awake = SuspendingClock.now
+
+    mutating func sample(continuous next: ContinuousClock.Instant = .now,
+                         awake active: SuspendingClock.Instant = .now) -> Bool {
+        defer { continuous = next; awake = active }
+        return continuous.duration(to: next) - awake.duration(to: active) > .seconds(5)
+    }
+}

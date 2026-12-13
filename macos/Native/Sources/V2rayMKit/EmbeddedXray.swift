@@ -14,6 +14,8 @@ public actor EmbeddedXray {
     private typealias CloseProbe = @convention(c) (UnsafePointer<CChar>) -> UnsafeMutablePointer<CChar>?
     private typealias Release = @convention(c) (UnsafeMutablePointer<CChar>) -> Void
     private typealias ReadTraffic = @convention(c) (UnsafeMutablePointer<Int64>, Int32) -> Int32
+    private typealias Health = @convention(c) (Int32, UnsafePointer<CChar>?) -> UnsafeMutablePointer<CChar>?
+    private let health: Health
     private let readTraffic: ReadTraffic
     private let drain: Version
     private let validateGeo: ValidateGeo
@@ -34,7 +36,8 @@ public actor EmbeddedXray {
         guard fields.count > 1, fields[0] == "Xray",
               fields[1].wholeMatch(of: #/[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?/#) != nil else { return nil }
         var version = String(fields[1])
-        if fields.contains(where: { $0.hasSuffix("-v2raym-darwin-bind2") }) { version += "（修复版 M2）" }
+        if fields.contains(where: { $0.hasSuffix("-v2raym-darwin-bind3") }) { version += "（修复版 M3）" }
+        else if fields.contains(where: { $0.hasSuffix("-v2raym-darwin-bind2") }) { version += "（修复版 M2）" }
         else if fields.contains(where: { $0.hasSuffix("-v2raym-darwin-bind1") }) { version += "（修复版 M1）" }
         return version
     }
@@ -52,6 +55,14 @@ public actor EmbeddedXray {
               let data = try? Data(contentsOf: receipt),
               let inputs = try? JSONDecoder().decode(Receipt.self, from: data).inputs else { return nil }
         return displayVersion("Xray " + inputs.version + " " + inputs.buildMarker)
+    }
+
+    func transportSample(for session: UUID, flags: Int32 = 0, endpoint: String? = nil) -> TransportSample? {
+        guard owner == session, !Task.isCancelled else { return nil }
+        let output = endpoint.map { value in value.withCString { health(flags, $0) } } ?? health(flags, nil)
+        guard let output else { return nil }
+        defer { release(output) }
+        return try? JSONDecoder().decode(TransportSample.self, from: Data(bytes: output, count: strlen(output)))
     }
 
     func trafficKiB(for session: UUID) -> [Int64]? {
@@ -84,6 +95,7 @@ public actor EmbeddedXray {
         }
         let versionFunction = try symbol("V2rayMCoreVersion", Version.self)
         validateGeo = try symbol("V2rayMCoreValidateGeo", ValidateGeo.self)
+        health = try symbol("V2rayMCoreHealth", Health.self)
         readTraffic = try symbol("V2rayMCoreTraffic", ReadTraffic.self)
         drain = try symbol("V2rayMCoreDrainLogs", Version.self)
         startInstance = try symbol("V2rayMCoreStartLogged", Start.self)

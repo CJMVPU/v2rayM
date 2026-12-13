@@ -12,6 +12,7 @@ import (
 	"time"
 
 	xnet "github.com/xtls/xray-core/common/net"
+	"github.com/xtls/xray-core/core"
 	"github.com/xtls/xray-core/transport/internet"
 	"github.com/xtls/xray-core/transport/internet/tls"
 )
@@ -109,5 +110,100 @@ func TestV2rayMXHTTPBoundsTLSHandshake(t *testing.T) {
 	}
 	if err := <-drained; err != nil {
 		t.Fatalf("peer did not observe socket closure: %v", err)
+	}
+}
+
+func TestV2rayMReusedStreamQuarantinedThenRetired(t *testing.T) {
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/slow" {
+			<-r.Context().Done()
+			return
+		}
+		io.WriteString(w, "ok")
+	}))
+	server.EnableHTTP2 = true
+	server.StartTLS()
+	defer server.Close()
+	settings := &internet.MemoryStreamConfig{ProtocolName: "splithttp", ProtocolSettings: &Config{Mode: "stream-one"}, SecurityType: "tls", SecuritySettings: &tls.Config{NextProtocol: []string{"h2"}}}
+	defer settings.ClosePooledTransports()
+	pin := sha256.Sum256(server.Certificate().Raw)
+	settings.SecuritySettings.(*tls.Config).PinnedPeerCertSha256 = [][]byte{pin[:]}
+	dest, _ := xnet.ParseDestination("tcp:" + server.Listener.Addr().String())
+	owner := new(core.Instance)
+	ctx := owner.BindContext(context.Background())
+	client, x := getHTTPClient(ctx, dest, settings)
+	c := client.(*DefaultDialerClient)
+	c.reuseTimeout = 400 * time.Millisecond
+	c.slowAfter = 25 * time.Millisecond
+	read := func(path string) error {
+		rc, _, _, err := c.OpenStream(ctx, server.URL+path, "", nil, false)
+		if err != nil {
+			return err
+		}
+		defer rc.Close()
+		_, err = io.ReadAll(rc)
+		return err
+	}
+	if err := read("/ok"); err != nil {
+		t.Fatal(err)
+	}
+	failed := make(chan error, 1)
+	go func() { failed <- read("/slow") }()
+	deadline := time.Now().Add(300 * time.Millisecond)
+	for c.suspect.Load() == 0 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if c.suspect.Load() != 1 || c.IsClosed() {
+		t.Fatal("expected live quarantine")
+	}
+	other := &XmuxClient{XmuxConn: &DefaultDialerClient{}, leftUsage: -1}
+	other.LeftRequests.Store(10)
+	other.AddRunning()
+	m := &XmuxManager{health: c.health, xmuxClients: []*XmuxClient{x, other}}
+	if m.GetXmuxClient(ctx) != other {
+		t.Fatal("slow client reused")
+	}
+	if err := <-failed; err == nil || !c.IsClosed() {
+		t.Fatal("stalled reuse survived")
+	}
+	if s := SamplePools(owner, false); s.OK != 1 || s.Failed != 1 {
+		t.Fatalf("unexpected sample %+v", s)
+	}
+	fresh, lease := getHTTPClient(ctx, dest, settings)
+	lease.AddRunning()
+	SamplePools(new(core.Instance), true)
+	if lease.NotUsed.Load() {
+		t.Fatal("wrong owner drained")
+	}
+	SamplePools(owner, true)
+	if !lease.NotUsed.Load() || fresh.IsClosed() {
+		t.Fatal("active stream interrupted")
+	}
+	if again, _ := getHTTPClient(ctx, dest, settings); again == fresh {
+		t.Fatal("old pool reused after wake")
+	}
+	lease.DoneRunning()
+	if !fresh.IsClosed() {
+		t.Fatal("idle transport leaked")
+	}
+}
+
+func TestV2rayMXmuxAgeAndCountDrainActiveRequests(t *testing.T) {
+	for _, age := range []bool{true, false} {
+		m := NewXmuxManager(XmuxConfig{MaxConnections: &RangeConfig{From: 1, To: 1}}, func() XmuxConn { return &DefaultDialerClient{client: &http.Client{}} })
+		old := m.GetXmuxClient(context.Background())
+		old.AddRunning()
+		if age {
+			old.UnreusableAt = time.Now().Add(-time.Second)
+		} else {
+			old.LeftRequests.Store(0)
+		}
+		if fresh := m.GetXmuxClient(context.Background()); fresh == old || old.XmuxConn.IsClosed() {
+			t.Fatal("active stream killed or expired client reused")
+		}
+		old.DoneRunning()
+		if !old.XmuxConn.IsClosed() {
+			t.Fatal("old pool was not drained")
+		}
 	}
 }

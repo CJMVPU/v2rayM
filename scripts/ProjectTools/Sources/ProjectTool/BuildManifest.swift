@@ -68,7 +68,7 @@ func verifyCore(root: URL, directory: URL, versionOutput: String? = nil) throws 
     let version = try versionOutput ?? commandText([binary.path, "version"])
     let marker: String = try pin.required("buildMarker")
     guard version.hasPrefix("Xray " + (try pin.required("version", as: String.self)) + " "),
-          version.split(whereSeparator: \.isWhitespace).contains(Substring(marker)) else { throw ToolFailure("Not the reviewed Xray M2 repair") }
+          version.split(whereSeparator: \.isWhitespace).contains(Substring(marker)) else { throw ToolFailure("Unexpected Xray build marker") }
     guard version.contains("(go" + (try inputs.required("goVersion", as: String.self)) + " darwin/") else { throw ToolFailure("Unreviewed Go toolchain") }
     let source = try String(contentsOf: binary.deletingLastPathComponent().appendingPathComponent("SOURCE.txt"), encoding: .utf8)
     let names = try verifiedPatchNames(root: root, pin: inputs, library: false)

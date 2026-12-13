@@ -7,7 +7,7 @@ import V2rayMDomain
 
 /// The application owns its SQLite store, runtime state and forwarding engine directly.
 /// The data-directory lock is shared with older releases during an upgrade or rollback.
-public actor NativeRuntimeHost: NativeBackend, NativeAPI {
+public actor NativeRuntimeHost: NativeBackend, NativeAPI, TransportMaintenance {
     let store: NativeConfigurationStore
     private let bundle: URL
     private var embedded: EmbeddedXray?
@@ -57,6 +57,10 @@ public actor NativeRuntimeHost: NativeBackend, NativeAPI {
         didSet { if operation == nil { geoActivationSignal?.yield(()) } }
     }
     private var serving: (id: String, name: String, endpoints: ProxyEndpoints?, pid: Int32, tun: Bool, started: String, sessionID: UUID)?
+    private var transportHealth = TransportHealth()
+    private var healthEndpoint: String?
+    private var canDrainOnWake = false
+    private var restartAllowed = Date.distantPast
     private var trafficSampler: NativeTrafficSampler?
     private var failure: String?
     private var helperObservation = TunSessionObservation()
@@ -570,6 +574,9 @@ public actor NativeRuntimeHost: NativeBackend, NativeAPI {
                                                custom: prePort == nil ? nil : generated, displayLogs: displayLogs)
                 pid = getpid()
             }
+            transportHealth = TransportHealth()
+            canDrainOnWake = !custom && node["network"].text == "xhttp"
+            healthEndpoint = canDrainOnWake ? settings["SpeedTestItem"]["SpeedPingTestUrl"].text : nil
             serving = (id, node["remarks"].text, endpoints, pid, tun, ISO8601DateFormatter().string(from: Date()), sessionID)
             let gui = settings["GuiItem"]
             if frontend["stats"] != .null && (gui["DisplayRealTimeSpeed"].flag || gui["EnableStatistics"].flag) {
@@ -1276,5 +1283,42 @@ public actor NativeRuntimeHost: NativeBackend, NativeAPI {
             try await NativeWebDAV(settings: store.readSettings()).download(to: file)
             return try await restoreArchive(file, scratch: scratch)
         }
+    }
+}
+
+extension NativeRuntimeHost {
+    public func maintainTransport(session: UUID, wake: Bool) async -> TransportMaintenanceResult {
+        func valid() -> Bool {
+            initialized && !closing && !Task.isCancelled && operation == nil && updateTask == nil &&
+            regionTask == nil && speedTest == nil && serving?.sessionID == session && runtimeFailure == nil
+        }
+        guard valid(), let embedded, !wake || canDrainOnWake else { return .unavailable }
+        if wake {
+            guard await embedded.transportSample(for: session, flags: 7, endpoint: healthEndpoint) != nil,
+                  valid() else { return .unavailable }
+            transportHealth = TransportHealth()
+            history.append(source: "runtime", lines: ["网络唤醒，已更新 XHTTP 和 DoH 连接池，保留当前代理会话"])
+            return .healthy
+        }
+        guard let sample = await embedded.transportSample(for: session), valid() else { return .unavailable }
+        let now = Date()
+        let action = transportHealth.observe(sample, now: now)
+        if sample.ProbeMS != 0 {
+            let result = sample.ProbeMS > 0 ? "响应耗时 " + String(sample.ProbeMS) + "ms" : "未收到响应"
+            history.append(source: "runtime", lines: ["代理 HTTPS 检查 " + result])
+        }
+        if action.restart && now >= restartAllowed && canDrainOnWake {
+            restartAllowed = now.addingTimeInterval(600)
+            history.append(source: "runtime", lines: ["[Warning] 连接池更新后代理仍连续失败，申请恢复会话。" + sample.summary])
+            return .restart
+        }
+        if action.flags != 0 || action.probe {
+            let endpoint = action.probe ? healthEndpoint : nil
+            guard await embedded.transportSample(for: session, flags: action.flags, endpoint: endpoint) != nil,
+                  valid() else { return .unavailable }
+            let detail = (action.xhttp ? "已更新 XHTTP。 " : "") + (action.dns ? "已更新 DoH。 " : "")
+            history.append(source: "runtime", lines: ["[Warning] " + detail + sample.summary])
+        }
+        return .healthy
     }
 }

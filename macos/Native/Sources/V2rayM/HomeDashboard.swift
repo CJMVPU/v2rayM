@@ -157,7 +157,7 @@ private struct DashboardContent: View, Equatable {
                 Text("·")
                 Text(nodeName).font(AppFont.size(14))
                     .lineLimit(1).truncationMode(.tail).frame(maxWidth: .infinity, alignment: .leading).help(nodeName)
-            }.foregroundStyle(nodeHovered ? Color.white : DashboardTheme.accent)
+            }.foregroundStyle(nodeHovered ? Color.white : DashboardTheme.text)
                 .padding(.top, 6).padding(.bottom, 8)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(LocalSpace.nodeCard)) } action: {
                     nodeRowFrame = $0
@@ -171,9 +171,9 @@ private struct DashboardContent: View, Equatable {
     }
     private func statusIcon(_ icon: ControlAsset, title: String, enabled: Bool) -> some View {
         VStack(spacing: 6) {
-            RealityGlyph(asset: icon, size: 21, color: enabled ? Color.green : DashboardTheme.muted).frame(height: 28)
+            RealityGlyph(asset: icon, size: 21, color: enabled ? DashboardTheme.directUpload : DashboardTheme.muted).frame(height: 28)
             Text(title).font(AppFont.caption).frame(height: 16)
-        }.foregroundStyle(enabled ? Color.green : DashboardTheme.muted)
+        }.foregroundStyle(enabled ? DashboardTheme.directUpload : DashboardTheme.muted)
             .frame(maxWidth: .infinity)
             .accessibilityElement(children: .ignore).accessibilityLabel(title + (enabled ? "已就绪" : "未开启"))
     }

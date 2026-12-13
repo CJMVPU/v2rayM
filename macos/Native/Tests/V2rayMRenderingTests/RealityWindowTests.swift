@@ -244,6 +244,49 @@ private struct RealityInteractionView: View {
         XCTAssertEqual(clipped.0.x, 0, accuracy: 0.0001); XCTAssertEqual(clipped.1.x, 100, accuracy: 0.0001)
         XCTAssertNil(RealityPlotGeometry.clip(CGPoint(x: -20, y: 30), CGPoint(x: 120, y: 30), size: CGSize(width: 100, height: 20)))
     }
+    func testRestingDashboardRimsAreCenteredAndEvenInScreenPoints() throws {
+        for (body, size) in [(DashboardBodyAsset.dial, CGSize(width: 260, height: 260)),
+                             (.card, CGSize(width: 280, height: 160)), (.card, CGSize(width: 280, height: 185))] {
+            let mesh = try body.mesh(cardSize: size)
+            if body == .dial {
+                let shipped = try body.load().visualBounds(relativeTo: nil)
+                for bounds in [mesh.bounds, shipped] {
+                    XCTAssertEqual(bounds.extents.x, 1, accuracy: 0.0001)
+                    XCTAssertEqual(bounds.extents.y, 1, accuracy: 0.0001)
+                }
+            }
+            let vertices = mesh.contents.models.flatMap { $0.parts.flatMap { $0.positions.elements } }
+            let faceDepth: Float = body == .dial ? 0.41 : 0.50
+            let wallBack: Float = body == .dial ? -0.38 : -0.37
+            let wallFront: Float = body == .dial ? 0.22 : 0.24
+            let frontPoints = vertices.filter { abs($0.z - wallFront) < 0.0001 }
+            let backPoints = vertices.filter { abs($0.z - wallBack) < 0.0001 }
+            XCTAssertFalse(frontPoints.isEmpty)
+            let factor = (936 - (faceDepth - wallFront) * body.thickness)
+                       / (936 - (faceDepth - wallBack) * body.thickness)
+            for point in frontPoints {
+                let expected = SIMD3<Float>(point.x * factor, point.y * factor, wallBack)
+                XCTAssertTrue(backPoints.contains { simd_distance($0, expected) < 0.00001 },
+                              "Every sidewall edge must follow the centered projection, including the corners")
+            }
+            func bounds(at depth: Float) throws -> CGRect {
+                let points = vertices.filter { abs($0.z - depth) < 0.0001 }
+                let xs = points.map { CGFloat($0.x) * size.width }
+                let ys = points.map { CGFloat($0.y) * size.height }
+                let x = try XCTUnwrap(xs.min()), y = try XCTUnwrap(ys.min())
+                return try CGRect(x: x, y: y, width: XCTUnwrap(xs.max()) - x, height: XCTUnwrap(ys.max()) - y)
+            }
+            let front = try bounds(at: faceDepth), rear = try bounds(at: -0.5)
+            let rim = rear.maxX - front.maxX
+            XCTAssertGreaterThan(rim, 1)
+            for edge in [front.minX - rear.minX, rear.maxY - front.maxY, front.minY - rear.minY] {
+                XCTAssertEqual(edge, rim, accuracy: 0.01)
+            }
+            XCTAssertEqual(front.midX, 0, accuracy: 0.01)
+            XCTAssertEqual(front.midY, 0, accuracy: 0.01)
+        }
+    }
+
     func testRetainedSolidsReprojectOnResizeAndIgnoreConversionNoise() throws {
         let scene = RealityWindowScene()
         let frame = CGRect(x: 83, y: 114, width: 149, height: 122)

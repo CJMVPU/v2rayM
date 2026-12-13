@@ -21,7 +21,7 @@ struct ConnectionDashboard: View {
     @State private var discHovered = false
     private var running: Bool { state.active || state == .local }
     private var statusColor: Color {
-        if running { return Color.green }
+        if running { return DashboardTheme.directUpload }
         return [.recovering, .faulted, .stale, .changing, .updating].contains(state) ? DashboardTheme.warning : DashboardTheme.muted
     }
     var body: some View {
@@ -58,14 +58,16 @@ struct ConnectionDashboard: View {
             .accessibilityHidden(true)
             ZStack {
                 DashboardDiscSurface(hovered: false).allowsHitTesting(false)
-                VStack(spacing: 9) {
-                    RealityGlyph(asset: running ? .shieldActive : state == .recovering ? .sync : .shield, size: 22, color: statusColor)
-                    Text(city).font(AppFont.size(25)).lineLimit(1).minimumScaleFactor(0.7)
+                VStack(spacing: 6) {
+                    HStack(spacing: 5) {
+                        RealityGlyph(asset: running ? .shieldActive : state == .recovering ? .sync : .shield, size: 13, color: statusColor)
+                        Text(connecting && state == .offline ? "正在连接本地服务" : state.title)
+                            .font(AppFont.size(12)).foregroundStyle(statusColor).lineLimit(1)
+                    }
+                    DashboardNumericText(text: duration, size: 32).padding(.vertical, 5)
+                    Text(city).font(AppFont.size(16)).lineLimit(1).minimumScaleFactor(0.7)
                     Text(nodeName).font(AppFont.size(12)).foregroundStyle(DashboardTheme.muted)
                         .lineLimit(1).truncationMode(.middle)
-                    DashboardNumericText(text: duration, size: 24).padding(.top, 4)
-                    Text(connecting && state == .offline ? "正在连接本地服务" : state.title)
-                        .font(AppFont.size(12)).foregroundStyle(statusColor).lineLimit(1)
                     if state == .offline && !connecting {
                         Button("重新连接服务", action: reconnect).font(AppFont.caption)
                     }

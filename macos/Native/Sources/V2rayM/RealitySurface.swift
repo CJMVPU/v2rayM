@@ -383,7 +383,10 @@ private struct RealityStage: NSViewRepresentable {
         }
         let key = MeshKey(shape: style.shape, size: size, depth: style.depth)
         return try staticMeshes.value(for: key) {
-            try RealityGeometry.mesh(shape: style.shape, size: size, depth: style.depth)
+            if style.shape == .dashboard(.card) {
+                return try DashboardBodyAsset.card.mesh(cardSize: size)
+            }
+            return try RealityGeometry.mesh(shape: style.shape, size: size, depth: style.depth)
         }
     }
 
@@ -621,7 +624,13 @@ private struct RealityStage: NSViewRepresentable {
                 }
             } else if case .dashboard(let body) = style.shape {
                 do {
-                    let shell = try body.load()
+                    let shell: Entity
+                    if body == .card {
+                        guard let materials = DashboardBodyAsset.cardMaterials else { throw CocoaError(.fileReadCorruptFile) }
+                        shell = ModelEntity(mesh: try mesh(for: style, size: clipped.size), materials: materials)
+                    } else {
+                        shell = try body.load()
+                    }
                     shell.name = "dashboard-shell"
                     shell.scale = [Float(clipped.width)/1000, Float(clipped.height)/1000, style.depth/1000]
                     entity.findEntity(named: "dashboard-shell")?.removeFromParent()

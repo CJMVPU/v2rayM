@@ -55,7 +55,8 @@ mkdir "$out"
 if (( library )); then
   cp "$repo/scripts/xray/doh_recovery_test.go" app/dns/v2raym_recovery_test.go
   cp "$repo/scripts/xray/xhttp_recovery_test.go" transport/internet/splithttp/v2raym_recovery_test.go
-  "$go" test ./app/dns ./transport/internet/splithttp -run '^TestV2rayM' -count=1 -timeout=60s -v
+  cp "$repo/scripts/xray/xmux_defaults_test.go" infra/conf/v2raym_xmux_test.go
+  "$go" test ./infra/conf ./app/dns ./transport/internet/splithttp -run '^TestV2rayM' -count=1 -timeout=60s -v
   mkdir v2raymlib
   cp "$repo"/scripts/xray/library/*.go v2raymlib/
   binary="$out/libV2rayMXray.dylib"

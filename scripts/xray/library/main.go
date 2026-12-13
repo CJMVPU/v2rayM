@@ -352,6 +352,7 @@ func start(document, assets string, tunnelFD int, custom string, showLogs bool) 
 func V2rayMCoreStop() *C.char {
 	engine.Lock()
 	defer engine.Unlock()
+	stopServingCheck()
 	finishProbesLocked()
 	if diagnosticOnly {
 		if err := closeIdleCoreLocked(); err != nil {

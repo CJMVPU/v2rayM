@@ -6,7 +6,15 @@ import AppKit
 @testable import V2rayMKit
 @testable import V2rayM
 
-private actor RuntimeFixtureAPI: NativeAPI {
+private actor RuntimeFixtureAPI: NativeAPI, TransportMaintenance {
+    private var maintenanceID: UUID?
+    private(set) var wakeDrains = 0
+    func enableDrain() { maintenanceID = UUID() }
+    func maintainTransport(session: UUID, wake: Bool) async -> TransportMaintenanceResult {
+        guard maintenanceID == session else { return .unavailable }
+        if wake { wakeDrains += 1 }
+        return .healthy
+    }
     enum Call { case status, metadata, observations, routes, deletion, initialLogs }
     var requestCounts: [Call: Int] = [:]
     var logBatch: [LogEntry] = []
@@ -98,9 +106,10 @@ private actor RuntimeFixtureAPI: NativeAPI {
     func runtimeStatus() async throws -> RuntimeStatus {
         try record(.status)
         statusReads += 1
-        let result = RuntimeStatus(coreRunning: running, currentProfileId: selectedID, runningProfileId: runningID,
+        var result = RuntimeStatus(coreRunning: running, currentProfileId: selectedID, runningProfileId: runningID,
                                    coreStartedAt: startedAt, xrayAvailable: true,
                                    runtimeState: running ? "running" : faulted ? "faulted" : "stopped", runningProxyPort: proxyPort)
+        result.coreSessionID = maintenanceID
         guard holdNextStatus else { return result }
         holdNextStatus = false
         heldData = result
@@ -669,6 +678,33 @@ private actor HeldConnectionBatch: RecentConnectionParsing {
         XCTAssertFalse(model.status?.coreRunning ?? true)
         _ = await model.shutdown()
     }
+    func testSamePathWakeDrainsWithoutRestartButPathChangeStillRebinds() async {
+        let (model, api, _, _, clock, network) = await fixture()
+        await api.enableDrain()
+        model.toggleProxy(true); await settle(model)
+        network.change?(true)
+        network.sleep?(true); network.sleep?(false); network.resume?()
+        clock.advance(4); await model.pollOnce()
+        let drains = await api.wakeDrains, initial = await api.restarts
+        XCTAssertEqual(drains, 1)
+        XCTAssertEqual(initial, 0)
+        XCTAssertFalse(model.networkRecovery.active)
+        network.sleep?(true); network.change?(false); network.change?(true); network.sleep?(false)
+        clock.advance(4); await model.pollOnce()
+        let after = await api.restarts, total = await api.wakeDrains
+        XCTAssertEqual(after, 1)
+        XCTAssertEqual(total, 1)
+        _ = await model.shutdown()
+    }
+
+    func testSleepDetectorIgnoresBusyThreadAndDetectsMissingWake() {
+        var detector = NetworkSleepDetector()
+        let continuous = ContinuousClock.now, awake = SuspendingClock.now
+        XCTAssertFalse(detector.sample(continuous: continuous + .seconds(60), awake: awake + .seconds(60)))
+        XCTAssertTrue(detector.sample(continuous: continuous + .seconds(150), awake: awake + .seconds(62)))
+        XCTAssertFalse(detector.sample(continuous: continuous + .seconds(152), awake: awake + .seconds(64)))
+    }
+
     func testWakeRecoveryWaitsForUpdatesAndDoesNotRepeatAcceptedTimedOutRestart() async {
         let (model, api, _, _, clock, network) = await fixture()
         model.toggleProxy(true); await settle(model)

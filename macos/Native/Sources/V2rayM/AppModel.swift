@@ -58,6 +58,9 @@ import V2rayMKit
     private var disconnectRetryAt = Date.distantPast
     private var recoveringInFlight = false
     private var sleeping = false
+    private var sleepDetector = NetworkSleepDetector()
+    private var wakeGeneration: Int?
+    private var healthRestart: (generation: Int, session: UUID)?
     private var lastWakeAt: Date?
     private var networkAvailable = true
     private var networkObserved = false
@@ -98,7 +101,7 @@ import V2rayMKit
             }
             self.sleeping = asleep
             if !asleep { self.lastWakeAt = self.clock.now() }
-            self.beginNetworkRecovery(restart: true)
+            self.beginWakeRecovery()
         }, change: { [weak self] available in
             guard let self else { return }
             let shouldRecover = self.networkObserved || !available
@@ -112,7 +115,8 @@ import V2rayMKit
             let missedSystemWake = self.sleeping
             self.sleeping = false
             if missedSystemWake { self.lastWakeAt = self.clock.now() }
-            self.beginNetworkRecovery(restart: missedSystemWake)
+            if missedSystemWake { self.beginWakeRecovery() }
+            else { self.beginNetworkRecovery(restart: false) }
         })
     }
     func connect() async {
@@ -149,6 +153,13 @@ import V2rayMKit
             owner.ready = true; owner.startPolling()
         }
         func stopAfterFailure() async { try? await owner.backend.stop(); owner.api = nil }
+    }
+    private func beginWakeRecovery() {
+        _ = sleepDetector.sample()
+        // A physical path change must still rebind the outbound interface and routes.
+        let requiresRebind = networkRecovery.needsRestart && wakeGeneration != networkRecovery.generation
+        beginNetworkRecovery(restart: true)
+        if !requiresRebind { wakeGeneration = networkRecovery.generation }
     }
     private func beginNetworkRecovery(restart: Bool) {
         guard !shuttingDown, proxyRequested else { return }
@@ -218,6 +229,18 @@ import V2rayMKit
             try await TunModeChange.checkBeforeConnecting(backend: api, checkOtherTunnel: owner.checkTunnel)
         }
         func startOrRestartCore(restart: Bool) async throws {
+            let generation = recovery.generation
+            if restart, owner.wakeGeneration == generation, observation.modeHealthy,
+               observation.runtimeState == "running", !observation.lostTun,
+               let id = observation.coreSessionID, let runtime = api as? any TransportMaintenance {
+                let result = await runtime.maintainTransport(session: id, wake: true)
+                try Task.checkCancellation()
+                guard generation == recovery.generation, !owner.pendingDisconnect, !owner.shuttingDown,
+                      observation.coreSessionID == id else { throw CancellationError() }
+                if result == .healthy { return }
+            }
+            if restart, let pending = owner.healthRestart, pending.generation == generation,
+               pending.session != observation.coreSessionID, observation.modeHealthy { return }
             if restart { try await api.restartCore() }
             else { try await api.startCore() }
         }
@@ -234,7 +257,26 @@ import V2rayMKit
             }
         }
     }
-    func pollOnce() async { await NativePollingService().poll(PollingAdapter(self)) }
+    func pollOnce() async {
+        if sleepDetector.sample(), !sleeping, proxyRequested, !shuttingDown {
+            lastWakeAt = clock.now()
+            beginWakeRecovery()
+        }
+        await NativePollingService().poll(PollingAdapter(self))
+        guard let runtime = api as? any TransportMaintenance,
+              let id = status?.coreSessionID, mayCheckTransport else { return }
+        let revision = mutationGeneration, generation = networkRecovery.generation
+        let result = await runtime.maintainTransport(session: id, wake: false)
+        guard result == .restart, mayCheckTransport, status?.coreSessionID == id,
+              connection.isCurrent(revision: revision, recoveryGeneration: generation) else { return }
+        beginNetworkRecovery(restart: true)
+        healthRestart = (networkRecovery.generation, id)
+    }
+    private var mayCheckTransport: Bool {
+        ready && proxyRequested && !busy && !sleeping && !shuttingDown && !pendingDisconnect &&
+        !networkRecovery.active && networkAvailable && !recoveryObservation.updating &&
+        recoveryObservation.modeHealthy && observationErrors["operations"] == nil && !Task.isCancelled
+    }
     @MainActor private final class PollingAdapter: NativePollingRuntime {
         let owner: AppModel
         init(_ owner: AppModel) { self.owner = owner }
