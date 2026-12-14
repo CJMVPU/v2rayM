@@ -7,12 +7,14 @@ network="$repo/scripts/network-check"
 output=
 core_bin=
 library=
+source_archive=
 smoke=1
 while (( $# )); do
   case "$1" in
     --output) output="${2:?Missing output directory}"; shift 2 ;;
     --core-bin) core_bin="${2:?Missing Geo data directory}"; shift 2 ;;
     --core-library) library="${2:?Missing core library}"; shift 2 ;;
+    --source-archive) source_archive="${2:?Missing Xray source archive}"; shift 2 ;;
     --skip-smoke) smoke=0; shift ;;
     *) echo "Unexpected argument: $1" >&2; exit 2 ;;
   esac
@@ -22,6 +24,7 @@ done
 }
 core_bin=$(cd "$core_bin" && pwd)
 if [[ -n "$library" ]]; then library=$(cd "$(dirname "$library")" && pwd)/$(basename "$library"); fi
+if [[ -n "$source_archive" ]]; then source_archive=$(cd "$(dirname "$source_archive")" && pwd)/$(basename "$source_archive"); fi
 mkdir -p "$(dirname "$output")"
 mkdir "$output"
 output=$(cd "$output" && pwd)
@@ -36,7 +39,22 @@ snapshot="$output/source-snapshot.json"
 app="$output/v2rayM.app"
 "$tool" macos-build-manifest snapshot --output "$snapshot"
 if [[ -z "$library" ]]; then
-  scripts/build-macos-xray.sh --library --output "$output/xray-library"
+  xray_args=(--library --output "$output/xray-library")
+  if [[ -z "$source_archive" ]]; then
+    xray_version=$(plutil -extract xray.version raw "$repo/contracts/macos-build-inputs.json")
+    xray_sha=$(plutil -extract xray.sourceSHA256 raw "$repo/contracts/macos-build-inputs.json")
+    cached_archive="$repo/artifacts/inputs/xray-core-$xray_version.tar.gz"
+    if [[ -f "$cached_archive" ]]; then
+      actual_sha=$(shasum -a 256 < "$cached_archive")
+      if [[ "${actual_sha%% *}" == "$xray_sha" ]]; then
+        source_archive="$cached_archive"
+      fi
+    fi
+  fi
+  if [[ -n "$source_archive" ]]; then
+    xray_args+=(--source-archive "$source_archive")
+  fi
+  scripts/build-macos-xray.sh "${xray_args[@]}"
   library="$output/xray-library/libV2rayMXray.dylib"
 fi
 scripts/package-macos-app.sh "$core_bin" "$app" "$snapshot" "$library"

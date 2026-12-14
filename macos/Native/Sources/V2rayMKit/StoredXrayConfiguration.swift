@@ -146,7 +146,7 @@ struct XrayConfigurationSnapshot {
         }
         if let subscription { next.configuration.subscriptions.removeValue(forKey: subscription) }
         // Keep saved explicit references intact. The user can remove or edit the referring group first.
-        for node in next.configuration.nodes where ["policyGroup", "proxyChain"].contains(node["configType"].text) {
+        for node in next.configuration.nodes where NodeKind(canonicalName: node["configType"].text)?.isGroup == true {
             let extra = try? SettingsValue.parse(node["protoExtra"].text)
             let explicit = extra?["ChildItems"].text.split(separator: ",") ?? []
             if explicit.contains(where: { ids.contains($0.trimmingCharacters(in: .whitespacesAndNewlines)) }) {

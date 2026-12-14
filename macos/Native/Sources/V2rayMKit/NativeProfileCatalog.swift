@@ -37,7 +37,7 @@ extension NativeConfigurationStore {
                            coreType: value["coreType"] == .null ? "xray" : value["coreType"].text,
                            delay: Int(value["delay"].text) ?? 0, isCurrent: id == settings["IndexId"].text,
                            totalUp: Double(value["totalUp"].text) ?? 0, totalDown: Double(value["totalDown"].text) ?? 0,
-                           canTest: !["custom", "outbound", "policyGroup", "proxyChain"].contains(kind) && port > 0,
+                           canTest: (NodeKind(canonicalName: kind)?.supportsDirectLatencyTest ?? true) && port > 0,
                            sort: Int(value["sort"].text) ?? 0, speed: Double(value["speed"].text) ?? 0,
                            ipInfo: value["ipInfo"] == .null ? nil : value["ipInfo"].text,
                            todayUp: Double(value["todayUp"].text) ?? 0, todayDown: Double(value["todayDown"].text) ?? 0,

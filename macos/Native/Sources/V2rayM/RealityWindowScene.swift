@@ -355,15 +355,18 @@ import RealityKit
         return material
     }
 
+    static func makeMaterial(_ style: RealitySurfaceStyle) -> SimpleMaterial {
+        let metallic = style.level < 0 || style.shape == .panel(0)
+        let base = style.color.usingColorSpace(.deviceRGB) ?? style.color
+        let color = style.highlighted && style.enabled ? base.blended(withFraction: 0.22, of: .white)! : base
+        return SimpleMaterial(color: style.enabled ? color : color.blended(withFraction: 0.45, of: .darkGray)!,
+                              roughness: style.highlighted ? 0.65 : 0.78, isMetallic: metallic)
+    }
+
     func material(_ style: RealitySurfaceStyle) -> SimpleMaterial {
         let key = MaterialKey(color: style.color, highlighted: style.highlighted, enabled: style.enabled,
                               metallic: style.level < 0 || style.shape == .panel(0))
-        return surfaceMaterials.value(for: key) {
-            let base = style.color.usingColorSpace(.deviceRGB) ?? style.color
-            let color = style.highlighted && style.enabled ? base.blended(withFraction: 0.22, of: .white)! : base
-            return SimpleMaterial(color: style.enabled ? color : color.blended(withFraction: 0.45, of: .darkGray)!,
-                                  roughness: style.highlighted ? 0.65 : 0.78, isMetallic: key.metallic)
-        }
+        return surfaceMaterials.value(for: key) { Self.makeMaterial(style) }
     }
 
     func setFace(_ image: CGImage, for id: UUID) {

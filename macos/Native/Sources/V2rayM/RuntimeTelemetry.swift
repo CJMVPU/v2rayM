@@ -11,6 +11,11 @@ import V2rayMKit
         if next != trend { trend = next }
     }
 }
+@MainActor final class NoticeObservation: ObservableObject {
+    @Published var message: String?
+    @Published var error: String?
+}
+
 @MainActor final class LogObservation: ObservableObject {
     @Published var entries: [LogEntry] = [] { didSet { position = nil } }
     private weak var source: NativeRuntimeHost?

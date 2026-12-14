@@ -1,6 +1,7 @@
 import XCTest
 import Darwin
 @testable import TunShared
+@testable import TunLegacyCompatibility
 
 final class FakeCore: ManagedCore {
     var pid: Int32 = 12345

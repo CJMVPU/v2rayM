@@ -1,6 +1,7 @@
 import os
 import Foundation
 import Darwin
+import TunShared
 
 /// One XPC connection owns one Core. There is no API accepting a PID to kill.
 public final class TunSession {

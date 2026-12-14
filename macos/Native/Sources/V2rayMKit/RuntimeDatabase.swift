@@ -67,14 +67,17 @@ final class RuntimeDatabase {
             }
             guard result == SQLITE_OK else { throw ClientFailure("database_bind_failed") }
         }
+        let columnCount = Int(sqlite3_column_count(statement))
+        let columnNames = (0..<columnCount).map { String(cString: sqlite3_column_name(statement, Int32($0))) }
         var rows: [Row] = []
         while true {
             switch sqlite3_step(statement) {
             case SQLITE_DONE: return rows
             case SQLITE_ROW:
-                var row: Row = [:]
-                for index in 0..<sqlite3_column_count(statement) {
-                    let name = String(cString: sqlite3_column_name(statement, index))
+                var row: Row = Dictionary(minimumCapacity: columnCount)
+                for column in 0..<columnCount {
+                    let index = Int32(column)
+                    let name = columnNames[column]
                     switch sqlite3_column_type(statement, index) {
                     case SQLITE_INTEGER: row[name] = .integer(sqlite3_column_int64(statement, index))
                     case SQLITE_FLOAT: row[name] = .real(sqlite3_column_double(statement, index))
@@ -145,18 +148,14 @@ public actor NativeConfigurationStore {
     }
 
     static func nodeDocument(from row: RuntimeDatabase.Row) -> SettingsValue {
-        let types: [Int64: String] = [1: "vMess", 2: "custom", 3: "shadowsocks", 4: "socks", 5: "vless",
-                                      6: "trojan", 7: "hysteria2", 8: "tuic", 9: "wireGuard", 10: "http",
-                                      11: "anytls", 12: "naive", 13: "outbound", 14: "masque",
-                                      101: "policyGroup", 102: "proxyChain"]
-        var fields: [String: SettingsValue] = [:]
+        var fields: [String: SettingsValue] = Dictionary(minimumCapacity: row.count)
         for (column, value) in row {
             let key = column.prefix(1).lowercased() + column.dropFirst()
             switch value {
             case .null: fields[key] = .null
             case .text(let text): fields[key] = .string(text)
             case .integer(let number):
-                if column == "ConfigType", let name = types[number] { fields[key] = .string(name) }
+                if column == "ConfigType", let name = NodeKind(rawValue: number)?.canonicalName { fields[key] = .string(name) }
                 else if column == "CoreType", number == 2 { fields[key] = .string("xray") }
                 else if ["MuxEnabled", "DisplayLog", "IsSub"].contains(column) { fields[key] = .bool(number != 0) }
                 else { fields[key] = Double(exactly: number).map(SettingsValue.number) ?? .integer64(number) }

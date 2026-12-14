@@ -2,6 +2,7 @@ import os
 import Foundation
 import CryptoKit
 import Darwin
+import TunShared
 
 public struct VerifiedCoreSource {
     public let url: URL

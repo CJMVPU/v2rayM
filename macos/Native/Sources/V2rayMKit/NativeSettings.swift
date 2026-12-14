@@ -16,7 +16,10 @@ enum NativeSettings {
         "routing":[("RoutingBasicItem","DomainStrategy")],
         "webDAV":[("WebDavItem","Url UserName DirName")]
     ]
-    static let mappings = [1:"vMess",2:"custom",3:"shadowsocks",4:"socks",5:"vless",6:"trojan",7:"hysteria2",9:"wireGuard"]
+    static let mappings: [Int: String] = Dictionary(
+        uniqueKeysWithValues: ([.vMess, .custom, .shadowsocks, .socks, .vless, .trojan, .hysteria2, .wireGuard] as [NodeKind])
+            .map { (Int($0.rawValue), $0.canonicalName) }
+    )
 
     private static func fields(_ section: String) -> [(group: String, key: String, label: String)] {
         (sections[section] ?? []).flatMap { group, keys in

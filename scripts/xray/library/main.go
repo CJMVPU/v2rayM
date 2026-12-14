@@ -251,19 +251,6 @@ func V2rayMCoreValidateGeo(data *C.uchar, size C.size_t, site C.int) *C.char {
 	return nil
 }
 
-//export V2rayMCoreStart
-func V2rayMCoreStart(configuration, assets *C.char, tunnelFD C.int) *C.char {
-	return startSession(configuration, nil, assets, tunnelFD, true)
-}
-
-//export V2rayMCoreStartPair
-func V2rayMCoreStartPair(frontend, custom, assets *C.char) *C.char {
-	if custom == nil {
-		return C.CString("missing_custom_configuration")
-	}
-	return startSession(frontend, custom, assets, -1, true)
-}
-
 //export V2rayMCoreStartLogged
 func V2rayMCoreStartLogged(configuration, custom, assets *C.char, tunnelFD, showLogs C.int) *C.char {
 	return startSession(configuration, custom, assets, tunnelFD, showLogs != 0)

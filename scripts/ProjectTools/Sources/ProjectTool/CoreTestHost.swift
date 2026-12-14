@@ -12,7 +12,6 @@ func serveCoreTest(_ library: String) throws {
     typealias ResultPointer = UnsafeMutablePointer<CChar>?
     typealias Arg = UnsafePointer<CChar>?
     let release = try symbol("Free", (@convention(c) (ResultPointer) -> Void).self)
-    let start = try symbol("StartPair", (@convention(c) (Arg, Arg, Arg) -> ResultPointer).self)
     let logged = try symbol("StartLogged", (@convention(c) (Arg, Arg, Arg, Int32, Int32) -> ResultPointer).self)
     let stop = try symbol("Stop", (@convention(c) () -> ResultPointer).self)
     let drain = try symbol("DrainLogFrames", (@convention(c) (UnsafeMutablePointer<Int32>) -> ResultPointer).self)
@@ -49,7 +48,7 @@ func serveCoreTest(_ library: String) throws {
         let args = req["args"] as? [String] ?? []
         var answer = Object(), result: ResultPointer
         switch req["action"] as? String {
-        case "start" where args.count == 3: result = start(args[0], args[1], args[2])
+        case "start" where args.count == 3: result = logged(args[0], args[1], args[2], -1, 1)
         case "logged" where args.count == 3: result = logged(args[0], args[1], args[2], -1, 0)
         case "stop": result = stop()
         case "logs":

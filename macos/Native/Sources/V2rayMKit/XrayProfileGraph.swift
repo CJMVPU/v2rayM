@@ -33,7 +33,7 @@ final class XrayProfileGraph {
         let kind = node["configType"].text
         guard node["coreType"] == .null || node["coreType"].text == "xray" else { return false }
         if kind == "outbound" { return true }
-        guard ["vMess","vless","trojan","shadowsocks","socks","http","hysteria2","wireGuard","masque"].contains(kind),
+        guard NodeKind(canonicalName: kind)?.isOrdinaryXray == true,
               !node["address"].text.isEmpty, UInt16(node["port"].text).map({ $0 > 0 }) == true else { return false }
         let password = node["password"].text
         let proto = (try? SettingsValue.parse(node["protoExtra"].text)) ?? .null
@@ -71,7 +71,7 @@ final class XrayProfileGraph {
     func expand(_ node: SettingsValue, tag: String, ancestors: Set<String> = [], memberOrder: [Int] = []) throws -> [Hop] {
         let kind = node["configType"].text
         guard node["coreType"] == .null || node["coreType"].text == "xray" else { throw ClientFailure("xray_only_profile_required") }
-        guard ["proxyChain", "policyGroup"].contains(kind) else { return [Hop(node: node, tag: tag, memberOrder: memberOrder)] }
+        guard NodeKind(canonicalName: kind)?.isGroup == true else { return [Hop(node: node, tag: tag, memberOrder: memberOrder)] }
         let id = node["indexId"].text
         guard !ancestors.contains(id) else { throw ClientFailure("profile_group_cycle", node["remarks"].text) }
         let next = ancestors.union([id])

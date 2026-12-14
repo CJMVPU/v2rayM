@@ -43,4 +43,21 @@ import V2rayMKit
         draft.settings["application"]["enableStatistics"] = .bool(true)
         XCTAssertEqual(draft.settings["unexposed"], .string("keep"))
     }
+    func testNoticesAndModuleUpdateErrorDoNotInvalidateRoot() {
+        let model = AppModel()
+        var rootChanges = 0, noticeChanges = 0, moduleChanges = 0
+        let rootSub = model.objectWillChange.sink { rootChanges += 1 }
+        let noticeSub = model.notices.objectWillChange.sink { noticeChanges += 1 }
+        let moduleSub = model.moduleObservation.objectWillChange.sink { moduleChanges += 1 }
+        model.message = "已保存"
+        model.error = "端口占用"
+        model.moduleUpdateError = "暂时无法读取更新进度"
+        XCTAssertEqual(rootChanges, 0)
+        XCTAssertEqual(noticeChanges, 2)
+        XCTAssertEqual(moduleChanges, 1)
+        XCTAssertEqual(model.notices.message, "已保存")
+        XCTAssertEqual(model.notices.error, "端口占用")
+        XCTAssertEqual(model.moduleObservation.error, "暂时无法读取更新进度")
+        withExtendedLifetime((rootSub, noticeSub, moduleSub)) {}
+    }
 }

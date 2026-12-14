@@ -1,5 +1,6 @@
 import XCTest
 @testable import TunShared
+@testable import TunLegacyCompatibility
 
 final class BoundedCoreLogsTests: XCTestCase {
     func testCountBoundEvictsOldestAcrossCompactionAndDrainResetsState() {

@@ -47,9 +47,13 @@ public actor NativeRuntimeHost: NativeBackend, NativeAPI, TransportMaintenance {
     var closing = false
     var geoTransferID: UUID?
     var latestGeoProgress: ModuleUpdateProgress?
-    private var geoActivationSignal: AsyncStream<Void>.Continuation?
+    private var operationWaiters: [UUID: AsyncStream<Void>.Continuation] = [:]
     var operation: String? {
-        didSet { if operation == nil { geoActivationSignal?.yield(()) } }
+        didSet {
+            if operation == nil {
+                for waiter in operationWaiters.values { waiter.yield(()) }
+            }
+        }
     }
     var serving: RuntimeSession?
     var transportHealth = TransportHealth()
@@ -161,7 +165,8 @@ public actor NativeRuntimeHost: NativeBackend, NativeAPI, TransportMaintenance {
         await tasks.cancelAndDrain()
         tasks = RuntimeTasks()
         subscriptionRetry.removeAll()
-        while operation != nil { try await Task.sleep(for: .milliseconds(20)) }
+        for waiter in operationWaiters.values { waiter.yield(()) }
+        try await waitForIdleOperation(stopOnClosing: false)
         try await disconnect()
         initialized = false
         if lockFile >= 0 { close(lockFile); lockFile = -1 }
@@ -182,23 +187,35 @@ public actor NativeRuntimeHost: NativeBackend, NativeAPI, TransportMaintenance {
         return active
     }
 
+    private func waitForIdleOperation(stopOnClosing: Bool, timeout: Duration? = nil) async throws {
+        guard operation != nil, !(stopOnClosing && closing) else { return }
+        let id = UUID()
+        let (changes, signal) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        operationWaiters[id] = signal
+        let deadline = timeout.map { limit in
+            Task {
+                try await Task.sleep(for: limit)
+                signal.finish()
+            }
+        }
+        defer {
+            deadline?.cancel()
+            signal.finish()
+            operationWaiters.removeValue(forKey: id)
+        }
+        for await _ in changes {
+            if operation == nil || (stopOnClosing && closing) { break }
+        }
+        try Task.checkCancellation()
+    }
+
     func mutate<T>(_ name: String, waitingForGeoActivation onWait: (() -> Void)? = nil,
                            _ work: () async throws -> T) async throws -> T {
         if let onWait, operation != nil, !closing {
             onWait()
-            let (changes, signal) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
-            geoActivationSignal = signal
             // A settings edit can still be waiting for its own remote source. Do not
             // block it, poll the actor, or leave a manual update pending forever.
-            let deadline = Task {
-                try await Task.sleep(for: .seconds(120))
-                signal.finish()
-            }
-            defer { deadline.cancel(); signal.finish(); geoActivationSignal = nil }
-            for await _ in changes {
-                if operation == nil || closing { break }
-            }
-            try Task.checkCancellation()
+            try await waitForIdleOperation(stopOnClosing: true, timeout: .seconds(120))
             guard operation == nil || closing else {
                 throw ClientFailure("geo_activation_timeout", "等待当前操作结束超时，请稍后更新")
             }

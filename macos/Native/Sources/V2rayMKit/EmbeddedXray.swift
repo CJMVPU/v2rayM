@@ -34,17 +34,14 @@ public actor EmbeddedXray {
     public nonisolated var displayVersion: String? {
         Self.displayVersion(version)
     }
-    private nonisolated static func displayVersion(_ version: String) -> String? {
+    nonisolated static func displayVersion(_ version: String) -> String? {
         let fields = version.split(whereSeparator: { $0.isWhitespace })
         guard fields.count > 1, fields[0] == "Xray",
               fields[1].wholeMatch(of: #/[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?/#) != nil else { return nil }
         var version = String(fields[1])
-        if fields.contains(where: { $0.hasSuffix("-v2raym-darwin-bind6") }) { version += "（修复版 M6）" }
-        else if fields.contains(where: { $0.hasSuffix("-v2raym-darwin-bind5") }) { version += "（修复版 M5）" }
-        else if fields.contains(where: { $0.hasSuffix("-v2raym-darwin-bind4") }) { version += "（修复版 M4）" }
-        else if fields.contains(where: { $0.hasSuffix("-v2raym-darwin-bind3") }) { version += "（修复版 M3）" }
-        else if fields.contains(where: { $0.hasSuffix("-v2raym-darwin-bind2") }) { version += "（修复版 M2）" }
-        else if fields.contains(where: { $0.hasSuffix("-v2raym-darwin-bind1") }) { version += "（修复版 M1）" }
+        if let revision = fields.compactMap({ $0.firstMatch(of: #/-v2raym-darwin-bind([0-9]+)$/#)?.output.1 }).first {
+            version += "（修复版 M\(revision)）"
+        }
         return version
     }
     /// The signed resource is produced alongside the library from the same pinned inputs.
@@ -136,18 +133,33 @@ public actor EmbeddedXray {
         release(result)
     }
 
-    func validateGeoDirectory(_ directory: URL) throws {
+    /// Stateless protobuf validation runs off the actor and cooperative thread pool
+    /// so heavy Geo DAT scans never stall live traffic or log reads.
+    nonisolated func validateGeoDirectory(_ directory: URL) async throws {
+        let validate = validateGeo, free = release
         for name in NativeGeoAssets.names {
             try Task.checkCancellation()
             let file = directory.appendingPathComponent(name + ".dat")
-            let bytes = try Data(contentsOf: file, options: .mappedIfSafe)
-            guard (1...HelperContract.resourceBytes).contains(bytes.count) else { throw ClientFailure("geo_file_invalid") }
-            let error = bytes.withUnsafeBytes { buffer in
-                validateGeo(buffer.bindMemory(to: UInt8.self).baseAddress, bytes.count, name == "geosite" ? 1 : 0)
-            }
-            if let error {
-                defer { release(error) }
-                throw ClientFailure("geo_file_invalid", String(cString: error))
+            let isSite: Int32 = name == "geosite" ? 1 : 0
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                DispatchQueue.global(qos: .utility).async {
+                    do {
+                        let bytes = try Data(contentsOf: file, options: .mappedIfSafe)
+                        guard (1...HelperContract.resourceBytes).contains(bytes.count) else {
+                            throw ClientFailure("geo_file_invalid")
+                        }
+                        let error = bytes.withUnsafeBytes { buffer in
+                            validate(buffer.bindMemory(to: UInt8.self).baseAddress, bytes.count, isSite)
+                        }
+                        if let error {
+                            defer { free(error) }
+                            throw ClientFailure("geo_file_invalid", String(cString: error))
+                        }
+                        continuation.resume()
+                    } catch {
+                        continuation.resume(throwing: error)
+                    }
+                }
             }
         }
         try Task.checkCancellation()

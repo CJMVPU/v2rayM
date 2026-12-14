@@ -10,9 +10,10 @@ let package = Package(
     ],
     targets: [
         .target(name: "TunShared"),
+        .target(name: "TunLegacyCompatibility", dependencies: ["TunShared"]),
         .target(name: "CTunDevice"),
         .target(name: "TunNetworkControl", dependencies: ["TunShared", "CTunDevice"]),
         .executableTarget(name: "V2rayMHelper", dependencies: ["TunShared", "TunNetworkControl"]),
-        .testTarget(name: "TunSharedTests", dependencies: ["TunShared", "TunNetworkControl"]),
+        .testTarget(name: "TunSharedTests", dependencies: ["TunShared", "TunLegacyCompatibility", "TunNetworkControl"]),
     ]
 )

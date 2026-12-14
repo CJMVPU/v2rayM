@@ -1,5 +1,6 @@
 import XCTest
 @testable import TunShared
+@testable import TunLegacyCompatibility
 import Darwin
 
 final class TrustedCoreStoreTests: XCTestCase {

@@ -49,21 +49,13 @@ struct ContentView: View {
             .realitySurface(.init(shape: .panel(14), color: NSColor(DashboardTheme.background), depth: 10, level: -20))
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(alignment: .bottomTrailing) {
-                Group {
-                    if let error = model.error { notice(error, error: true) }
-                    else if let message = model.message { notice(message, error: false) }
-                }.frame(maxWidth: 440).padding(12)
+                NoticeOverlay(notices: model.notices)
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         // Expand the entire clipped surface into the title bar. Expanding only
         // its children leaves the clipping mask below them and hides controls.
         .ignoresSafeArea(.container, edges: .top)
-        .task(id: model.message) {
-            guard let message = model.message else { return }
-            do { try await Task.sleep(for: .seconds(6)) } catch { return }
-            if model.message == message { model.message = nil }
-        }
         .onChange(of: model.homeRequest) { returnHome() }
         .onExitCommand(perform: returnHome)
         .onDisappear { cube.cancel() }
@@ -188,17 +180,6 @@ struct ContentView: View {
         cube.turn(to: target, mount: switchContent, finished: { transitioning = false })
     }
 
-    private func notice(_ text: String, error: Bool) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            RealityGlyph(asset: error ? .warning : .notice, color: error ? DashboardTheme.error : DashboardTheme.accent, level: 107)
-            Text(text).font(AppFont.body).textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Button { if error { model.error = nil } else { model.message = nil } } label: { RealityGlyph(asset: .close, size: 12, level: 107) }
-                .buttonStyle(HoverButtonStyle(plain: true)).help("关闭提示").accessibilityLabel("关闭提示")
-        }.padding(12)
-            .realityCard(radius: 8, depth: 6, level: 100)
-    }
     private var profilePage: some View {
         let current = model.status?.currentProfileId.flatMap { $0.isEmpty ? nil : $0 }
             ?? model.profiles.first(where: \.isCurrent)?.id
@@ -247,4 +228,32 @@ struct ContentView: View {
             .environmentObject(model)
     }
 
+}
+
+private struct NoticeOverlay: View {
+    @ObservedObject var notices: NoticeObservation
+    var body: some View {
+        Group {
+            if let error = notices.error { notice(error, error: true) }
+            else if let message = notices.message { notice(message, error: false) }
+        }
+        .frame(maxWidth: 440)
+        .padding(12)
+        .task(id: notices.message) {
+            guard let message = notices.message else { return }
+            do { try await Task.sleep(for: .seconds(6)) } catch { return }
+            if notices.message == message { notices.message = nil }
+        }
+    }
+    private func notice(_ text: String, error: Bool) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            RealityGlyph(asset: error ? .warning : .notice, color: error ? DashboardTheme.error : DashboardTheme.accent, level: 107)
+            Text(text).font(AppFont.body).textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button { if error { notices.error = nil } else { notices.message = nil } } label: { RealityGlyph(asset: .close, size: 12, level: 107) }
+                .buttonStyle(HoverButtonStyle(plain: true)).help("关闭提示").accessibilityLabel("关闭提示")
+        }.padding(12)
+            .realityCard(radius: 8, depth: 6, level: 100)
+    }
 }

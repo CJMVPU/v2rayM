@@ -81,7 +81,7 @@ extension RealityWindowScene {
             retireClockIfIdle()
             return
         }
-        let thumb = item.entity.findEntity(named: "switch-thumb")!
+        guard let thumb = item.entity.findEntity(named: "switch-thumb") else { return }
         let current = min(1, max(0, (thumb.position.x + 0.006)/0.012))
         if on != previous {
             slides[id] = Slide(from: current, to: target)
@@ -96,7 +96,10 @@ extension RealityWindowScene {
         let off = NSColor(DashboardTheme.line)
         var style = item.style
         style.color = off.blended(withFraction: CGFloat(progress), of: NSColor(DashboardTheme.accent)) ?? off
-        (item.entity.findEntity(named: ControlAsset.switchTrack.rawValue) as? ModelEntity)?.model?.materials = [material(style)]
+        // Only steady-state endpoints belong in the shared material cache; single-frame
+        // blend intermediates must not evict static surface materials.
+        let trackMaterial = (progress <= 0 || progress >= 1) ? material(style) : Self.makeMaterial(style)
+        (item.entity.findEntity(named: ControlAsset.switchTrack.rawValue) as? ModelEntity)?.model?.materials = [trackMaterial]
     }
 
     func turn(_ id: UUID, degrees: Float, duration: Double) {

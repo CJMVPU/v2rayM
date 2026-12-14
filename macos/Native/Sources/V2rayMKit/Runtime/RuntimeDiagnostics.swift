@@ -37,11 +37,10 @@ extension NativeRuntimeHost {
         let wanted = Set(ids)
         let selected = try await store.profileCatalog(group: wanted.isEmpty ? nil : "").filter { wanted.isEmpty || wanted.contains($0.id) }
         if single && selected.first?.canTest != true { throw ClientFailure("speedtest_invalid_profile") }
-        let supported = ["vMess", "vless", "trojan", "shadowsocks", "hysteria2", "wireGuard", "masque", "socks", "http", "custom", "outbound", "proxyChain", "policyGroup"]
-        if action != .tcping && selected.contains(where: { $0.coreType != "xray" || !supported.contains($0.protocol) }) {
+        if action != .tcping && selected.contains(where: { $0.coreType != "xray" || NodeKind(canonicalName: $0.protocol)?.supportsXray != true }) {
             throw ClientFailure("speedtest_core_unsupported")
         }
-        let nodes = selected.filter { $0.canTest || (action != .tcping && ["proxyChain", "policyGroup", "outbound"].contains($0.protocol)) }
+        let nodes = selected.filter { $0.canTest || (action != .tcping && NodeKind(canonicalName: $0.protocol)?.dependsOnGraph == true) }
         guard !nodes.isEmpty else { throw ClientFailure("speedtest_profile_selection_required") }
         let snapshot = action == .tcping ? nil : try await store.configurationSnapshot()
         let settings: SettingsValue

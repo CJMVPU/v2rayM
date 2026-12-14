@@ -32,7 +32,10 @@ import V2rayMKit
         set { if moduleObservation.progress != newValue { moduleObservation.progress = newValue } }
     }
     @Published var moduleUpdateActive = false
-    @Published var moduleUpdateError: String?
+    var moduleUpdateError: String? {
+        get { moduleObservation.error }
+        set { if moduleObservation.error != newValue { moduleObservation.error = newValue } }
+    }
     var logBuffer = RollingLogBuffer()
     var logCursor: Int64 = 0
     var logGeneration: Int64?
@@ -45,8 +48,15 @@ import V2rayMKit
     @Published var systemProxyEnabled = false
     @Published var proxyNeedsRecovery = false
     @Published var tun: MacTunStatus?
-    @Published var message: String?
-    @Published var error: String?
+    let notices = NoticeObservation()
+    var message: String? {
+        get { notices.message }
+        set { if notices.message != newValue { notices.message = newValue } }
+    }
+    var error: String? {
+        get { notices.error }
+        set { if notices.error != newValue { notices.error = newValue } }
+    }
     @Published var connection = ConnectionCoordinator()
     @Published var observationErrors: [String: String] = [:]
     var networkRecovery: NetworkRecovery { connection.recovery }

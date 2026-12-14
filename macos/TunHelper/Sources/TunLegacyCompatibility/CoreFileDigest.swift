@@ -1,6 +1,7 @@
 import Foundation
 import CryptoKit
 import Darwin
+import TunShared
 
 extension OfficialCorePolicy {
     /// Stream the exact opened regular file; do not follow a substituted symlink.

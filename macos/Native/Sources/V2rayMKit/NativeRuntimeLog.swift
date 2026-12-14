@@ -11,15 +11,10 @@ final class NativeRuntimeLog: @unchecked Sendable {
     private var buffer = RollingLogBuffer()
     private var sequence: Int64 = 0
     private var generation: Int64 = 0
-    private let formatter: ISO8601DateFormatter = {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return formatter
-    }()
     func append(source: String, lines: [String]) {
         guard !lines.isEmpty else { return }
         lock.lock(); defer { lock.unlock() }
-        let stamp = formatter.string(from: Date())
+        let stamp = DashboardStatus.timestamp(Date())
         let batch = lines.map { line in
             sequence += 1
             let message = line.utf16.count > 16384 ? String(decoding: line.utf16.prefix(16360), as: UTF16.self) + "… [log entry truncated]" : line

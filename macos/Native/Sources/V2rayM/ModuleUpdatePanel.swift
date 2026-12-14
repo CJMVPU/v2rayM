@@ -8,6 +8,7 @@ struct ModuleUpdatePanel: View {
 
 @MainActor final class ModuleObservation: ObservableObject {
     @Published var progress: ModuleUpdateProgress?
+    @Published var error: String?
 }
 
 private struct ModuleUpdateContent: View {
@@ -17,7 +18,7 @@ private struct ModuleUpdateContent: View {
     var body: some View {
         SettingsCard(title: "模块更新", symbol: .sync, headerAction: {
             HStack {
-                if let error = model.moduleUpdateError {
+                if let error = observation.error {
                     Text(error).font(AppFont.caption).foregroundStyle(DashboardTheme.warning)
                         .lineLimit(1).help(error)
                     Button("详情") { showingError = true }

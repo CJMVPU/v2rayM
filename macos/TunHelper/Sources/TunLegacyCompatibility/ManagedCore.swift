@@ -1,6 +1,7 @@
 import os
 import Foundation
 import Darwin
+import TunShared
 
 public protocol ManagedCore: AnyObject {
     var pid: Int32 { get }

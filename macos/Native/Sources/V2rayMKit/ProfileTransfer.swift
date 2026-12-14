@@ -2,9 +2,9 @@ import Foundation
 import CryptoKit
 
 enum ProfileTransfer {
-    static let kinds: [Int64: String] = [1:"vmess",3:"ss",4:"socks",5:"vless",6:"trojan",7:"hysteria2",9:"wireguard",10:"http",14:"masque"]
-    private static let fileNames: [Int64: String] = [13: "outbound"]
-    private static let groupNames: [Int64: String] = [101: "policygroup", 102: "proxychain"]
+    static let kinds: [Int64: String] = NodeKind.ordinaryTransferKinds
+    private static let fileNames: [Int64: String] = NodeKind.fileTransferKinds
+    private static let groupNames: [Int64: String] = NodeKind.groupTransferKinds
     private static let exportKey = SymmetricKey(size: .bits256)
 
     static func supportsXray(_ row: RuntimeDatabase.Row) -> Bool {
@@ -13,12 +13,12 @@ enum ProfileTransfer {
 
     static func isOrdinary(_ row: RuntimeDatabase.Row) -> Bool {
         guard case .integer(let kind) = row["ConfigType"] else { return false }
-        return kinds[kind] != nil
+        return NodeKind(rawValue: kind)?.isOrdinaryXray == true
     }
 
     static func isGroup(_ row: RuntimeDatabase.Row) -> Bool {
         guard case .integer(let kind) = row["ConfigType"] else { return false }
-        return groupNames[kind] != nil
+        return NodeKind(rawValue: kind)?.isGroup == true
     }
 
     private static func exportID(_ id: String) -> String {

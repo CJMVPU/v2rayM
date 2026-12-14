@@ -80,7 +80,7 @@ struct NativeDiagnosticAttempt {
     let dependsOnGraph: Bool
 
     init(node: Profile, snapshot: XrayConfigurationSnapshot) {
-        dependsOnGraph = ["proxyChain", "policyGroup", "outbound"].contains(node.protocol)
+        dependsOnGraph = NodeKind(canonicalName: node.protocol)?.dependsOnGraph == true
             || snapshot.configuration.subscriptions[node.subscriptionId ?? ""] != nil
         configuration = try? snapshot.generate(nodeID: node.id, metricsPort: nil, diagnosticID: id)
     }

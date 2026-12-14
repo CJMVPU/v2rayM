@@ -13,11 +13,6 @@ actor NativeTrafficSampler {
     private var lastRead = Date()
     private struct Sample { let at: Date; let seconds: Double; let amounts: [Int64] }
     private var window = [Sample]()
-    private let timestamps: ISO8601DateFormatter = {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return formatter
-    }()
 
     init(store: NativeConfigurationStore, nodeID: String, statistics: Bool,
          readTimeout: Duration = .seconds(1), onFailure: @escaping @Sendable () -> Void = {},
@@ -130,7 +125,7 @@ actor NativeTrafficSampler {
         }
         guard duration > 0 else { return nil }
         return RuntimeTraffic(proxyUp: totals[0], proxyDown: totals[1], directUp: totals[2], directDown: totals[3],
-                              sampleSeconds: duration, sampledAt: timestamps.string(from: end))
+                              sampleSeconds: duration, sampledAt: DashboardStatus.timestamp(end))
     }
 }
 

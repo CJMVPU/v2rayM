@@ -1,5 +1,6 @@
 import Foundation
 import Darwin
+import TunShared
 
 public struct PreparedLaunch {
     public let directory: URL

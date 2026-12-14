@@ -1,5 +1,6 @@
 import XCTest
 @testable import TunShared
+@testable import TunLegacyCompatibility
 
 final class CoreLogLinesTests: XCTestCase {
     func testCoalescedRecordsAndSplitUTF8RemainSeparateCompleteLines() {

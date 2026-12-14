@@ -4,6 +4,27 @@ import XCTest
 /// WindowServer can stop responding on an unattended runner. Bound both
 /// execution and shutdown, and never read a partial image after an error.
 func runWindowCapture(_ process: Process, timeout: TimeInterval = 10) throws {
+    let attempts = process.executableURL?.path == "/usr/sbin/screencapture" ? 3 : 1
+    var current = process
+    for attempt in 1...attempts {
+        do {
+            try runBoundedProcess(current, timeout: timeout)
+            return
+        } catch CaptureFailure.failed where attempt < attempts {
+            // WindowServer/ScreenCaptureKit occasionally rejects a freshly ordered window
+            // on the first attempt with a transient deinit transition.
+            Thread.sleep(forTimeInterval: 0.15)
+            let retry = Process()
+            retry.executableURL = current.executableURL
+            retry.arguments = current.arguments
+            retry.environment = current.environment
+            retry.currentDirectoryURL = current.currentDirectoryURL
+            current = retry
+        }
+    }
+}
+
+private func runBoundedProcess(_ process: Process, timeout: TimeInterval) throws {
     let finished = DispatchSemaphore(value: 0)
     process.terminationHandler = { _ in finished.signal() }
     try process.run()
