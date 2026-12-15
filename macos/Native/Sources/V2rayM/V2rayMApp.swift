@@ -2,7 +2,9 @@ import SwiftUI
 import AppKit
 
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
-    weak var model: AppModel?
+    weak var model: AppModel? {
+        didSet { statusBar?.bindModelIfNeeded() }
+    }
     var mainWindow: NSWindow?
     private var statusBar: StatusBarController?
     private var terminating = false

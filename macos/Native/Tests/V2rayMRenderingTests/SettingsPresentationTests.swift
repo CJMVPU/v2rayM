@@ -218,4 +218,27 @@ import V2rayMKit
             URL(fileURLWithPath: directory).appendingPathComponent(name + ".png").path]
         try runWindowCapture(capture)
     }
+
+    func testBackupWebDAVFieldsUseRealityRecessedInputs() async throws {
+        AppFont.register()
+        let model = AppModel(dataDirectory: URL(fileURLWithPath: "/tmp/v2raym-backup-fixture"))
+        let host = NSHostingView(rootView: RealityWindow {
+            VStack(alignment: .leading, spacing: 12) {
+                BackupSettingsFields(settings: .constant(.object([:])), dirty: .constant(false)) { _, _ in }
+                    .environmentObject(model)
+            }.font(AppFont.body).frame(width: 820, height: 360)
+        }.environment(\.colorScheme, .dark).environment(\.dashboardVisibilityOverride, true))
+        let window = NSWindow(contentRect: CGRect(x: 40, y: 40, width: 820, height: 360),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.orderFrontRegardless()
+        defer { window.close() }
+        try await Task.sleep(for: .milliseconds(200))
+        func anchors(_ view: NSView) -> [RealitySurfaceAnchor] {
+            ([view as? RealitySurfaceAnchor].compactMap { $0 }) + view.subviews.flatMap(anchors)
+        }
+        let wells = anchors(host).filter { $0.style.shape == .well(5) }
+        XCTAssertEqual(wells.count, 4, "All four WebDAV fields should use RealityTextFieldStyle wells")
+    }
 }

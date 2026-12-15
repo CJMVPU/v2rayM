@@ -13,27 +13,29 @@ enum Page: String, CaseIterable, Identifiable {
         switch self { case .home: return .home; case .profiles: return .nodes; case .logs: return .logs; case .settings: return .settings }
     }
 }
+
 struct ContentView: View {
     @EnvironmentObject var model: AppModel
     @State private var page: Page = .home
     @Environment(\.accessibilityReduceMotion) private var reduced
-    @State private var homeHovered = false
     @State private var editorNavigationRequest = 0
+    @State private var editorParentExitRequest = 0
     @State private var requestedPage: Page = .home
     @State private var cube = PageCubeNavigation()
     @State private var transitioning = false
     @State private var settingsEditing = false
-    @State private var selectedProfile: String?
-    @State private var importing = false
-    @State private var deletingProfile: Profile?
-    @State private var editingProfile: Profile?
-    private var editingContent: Bool { settingsEditing || importing || editingProfile != nil }
-    private var controlsDisabled: Bool { !model.ready || model.busy || model.moduleUpdateActive }
+    @State private var profilesEditing = false
+    @State private var profilesDeleting = false
+    private var editingContent: Bool { settingsEditing || profilesEditing }
     init(initialPage: Page = .home) { _page = State(initialValue: initialPage) }
+
     var body: some View {
         RealityWindow {
             VStack(spacing: 0) {
-                titleBar.zIndex(1)
+                TitleBarView(page: page, transitioning: transitioning, editingContent: editingContent,
+                             onSelectPage: requestNavigation(to:), onReturnHome: returnHome)
+                    .environmentObject(model)
+                    .zIndex(1)
                 PageTurnHost(page: page, navigation: cube) {
                     pageContent(page)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -57,62 +59,88 @@ struct ContentView: View {
         // its children leaves the clipping mask below them and hides controls.
         .ignoresSafeArea(.container, edges: .top)
         .onChange(of: model.homeRequest) { returnHome() }
-        .onExitCommand(perform: returnHome)
+        .onExitCommand(perform: handleExitCommand)
         .onDisappear { cube.cancel() }
-        .alert("删除节点？", isPresented: Binding(get: { deletingProfile != nil }, set: { if !$0 { deletingProfile = nil } })) {
-            Button("取消", role: .cancel) { deletingProfile = nil }
-            Button("删除", role: .destructive) { if let item = deletingProfile { model.deleteProfile(item) }; deletingProfile = nil }
-        } message: { Text("正在使用的节点被删除时会断开连接。") }
     }
+
     @ViewBuilder private func pageContent(_ displayedPage: Page) -> some View {
-        if importing {
-            ImportPane(navigationRequest: editorNavigationRequest, navigate: finishNavigation,
-                       close: { importing = false }, save: { try await model.importNodes($0) })
+        switch displayedPage {
+        case .home:
+            HomeDashboard().environmentObject(model)
+        case .profiles:
+            ProfilesPageView(editingLocked: $profilesEditing, confirmingDelete: $profilesDeleting,
+                             navigationRequest: editorNavigationRequest, parentExitRequest: editorParentExitRequest,
+                             navigate: finishNavigation)
                 .environmentObject(model)
-        } else if let profile = editingProfile {
-            ProfileEditor(profile: profile, navigationRequest: editorNavigationRequest, navigate: finishNavigation,
-                          close: { editingProfile = nil }).environmentObject(model)
-        } else if !model.ready && (displayedPage == .settings || displayedPage == .profiles) && !settingsEditing {
-            ContentUnavailableView {
-                RealityLabel(title: model.connecting ? "正在连接本地服务" : "本地服务尚未连接", asset: .desktop)
-            } description: { Text(model.connecting ? "首次启动可能需要几秒钟。" : "连接后即可管理节点。") }
-            actions: {
-                if model.connecting { RealityBusyIndicator() }
-                else { Button("重新连接服务") { Task { await model.connect() } } }
-            }.frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else {
-            switch displayedPage {
-            case .home: homePage
-            case .profiles: profilePage
-            case .logs:
-                VStack(spacing: 0) {
-                    ObservedLogConsole(state: model.logState).padding(3).realityField()
-                    if !model.ready {
-                        HStack {
-                            Text(model.connecting ? "正在连接本地服务" : "本地服务尚未连接")
-                            Spacer()
-                            if !model.connecting {
-                                Button("重新连接服务") { Task { await model.connect() } }
-                            }
-                        }
-                        .font(AppFont.caption)
-                        .padding(.top, PageLayout.gap)
-                    }
-                }
-                .padding(PageLayout.gap)
-            case .settings: SettingsPage(navigationLocked: $settingsEditing, navigationRequest: editorNavigationRequest, navigate: finishNavigation).environmentObject(model)
+        case .logs:
+            LogsPageView().environmentObject(model)
+        case .settings:
+            if !model.ready && !settingsEditing {
+                ServiceUnavailableView().environmentObject(model)
+            } else {
+                SettingsPage(navigationLocked: $settingsEditing, navigationRequest: editorNavigationRequest,
+                             parentExitRequest: editorParentExitRequest, navigate: finishNavigation)
+                    .environmentObject(model)
             }
         }
     }
 
-    private var titleBar: some View {
+    private func handleExitCommand() {
+        guard !cube.isTurning, !profilesDeleting else { return }
+        if editingContent {
+            editorParentExitRequest += 1
+        } else {
+            returnHome()
+        }
+    }
+
+    private func returnHome() { requestNavigation(to: .home) }
+
+    private func requestNavigation(to target: Page) {
+        guard !cube.isTurning, page != target, !profilesDeleting else { return }
+        if editingContent {
+            // Let the editor handle saving, cancellation and discard confirmation.
+            requestedPage = target
+            editorNavigationRequest += 1
+        } else {
+            turn(to: target)
+        }
+    }
+
+    private func finishNavigation() { turn(to: requestedPage) }
+
+    private func turn(to target: Page) {
+        guard !cube.isTurning, page != target else { return }
+        func switchContent() {
+            settingsEditing = false
+            profilesEditing = false
+            profilesDeleting = false
+            page = target
+        }
+        guard !reduced else { switchContent(); return }
+        transitioning = true
+        cube.turn(to: target, mount: switchContent, finished: { transitioning = false })
+    }
+}
+
+private struct TitleBarView: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    let page: Page
+    let transitioning: Bool
+    let editingContent: Bool
+    let onSelectPage: (Page) -> Void
+    let onReturnHome: () -> Void
+    @State private var homeHovered = false
+
+    var body: some View {
         HStack(spacing: 10) {
             WindowControlButtons().frame(width: 50, height: 24)
             HStack(spacing: 4) {
                 ForEach(Page.allCases) { item in
                     RealityNavigationIcon(symbol: item.symbol, selected: page == item,
                                           label: item.rawValue, locked: transitioning) {
-                        requestNavigation(to: item)
+                        onSelectPage(item)
                     }
                 }
             }.frame(height: 24, alignment: .center)
@@ -136,7 +164,7 @@ struct ContentView: View {
                     .shadow(color: .white.opacity(0.16), radius: 0.4, x: 0, y: 1)
                     .overlay {
                         if page != .home {
-                            NavigationButton(label: "返回主页", enabled: !transitioning, action: returnHome)
+                            NavigationButton(label: "返回主页", enabled: !transitioning, action: onReturnHome)
                                 .onHover { homeHovered = $0 }
                         }
                     }
@@ -150,37 +178,63 @@ struct ContentView: View {
             .padding(.horizontal, TitleBarGeometry.sideMargin)
             .padding(.top, TitleBarGeometry.topMargin)
     }
+}
 
-    private func returnHome() { requestNavigation(to: .home) }
-
-    private func requestNavigation(to target: Page) {
-        guard !cube.isTurning, page != target, deletingProfile == nil else { return }
-        if editingContent {
-            // Let the editor handle saving, cancellation and discard confirmation.
-            requestedPage = target
-            editorNavigationRequest += 1
-        } else {
-            turn(to: target)
+private struct ServiceUnavailableView: View {
+    @EnvironmentObject var model: AppModel
+    var body: some View {
+        ContentUnavailableView {
+            RealityLabel(title: model.connecting ? "正在连接本地服务" : "本地服务尚未连接", asset: .desktop)
+        } description: {
+            Text(model.connecting ? "首次启动可能需要几秒钟。" : "连接后即可管理节点。")
+        } actions: {
+            if model.connecting { RealityBusyIndicator() }
+            else { Button("重新连接服务") { Task { await model.connect() } } }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+private struct ProfilesPageView: View {
+    @EnvironmentObject var model: AppModel
+    @Binding var editingLocked: Bool
+    @Binding var confirmingDelete: Bool
+    let navigationRequest: Int
+    let parentExitRequest: Int
+    let navigate: () -> Void
+    @State private var selectedProfile: String?
+    @State private var importing = false
+    @State private var editingProfile: Profile?
+    @State private var deletingProfile: Profile?
+    private var controlsDisabled: Bool { !model.ready || model.busy || model.moduleUpdateActive }
+
+    var body: some View {
+        Group {
+            if importing {
+                ImportPane(navigationRequest: navigationRequest, parentExitRequest: parentExitRequest,
+                           navigate: navigate, close: { importing = false },
+                           save: { try await model.importNodes($0) })
+                    .environmentObject(model)
+            } else if let profile = editingProfile {
+                ProfileEditor(profile: profile, navigationRequest: navigationRequest,
+                              parentExitRequest: parentExitRequest, navigate: navigate,
+                              close: { editingProfile = nil })
+                    .environmentObject(model)
+            } else if !model.ready {
+                ServiceUnavailableView().environmentObject(model)
+            } else {
+                listContent
+            }
+        }
+        .onChange(of: importing || editingProfile != nil, initial: true) { _, locked in editingLocked = locked }
+        .onChange(of: deletingProfile != nil, initial: true) { _, active in confirmingDelete = active }
+        .alert("删除节点？", isPresented: Binding(get: { deletingProfile != nil }, set: { if !$0 { deletingProfile = nil } })) {
+            Button("取消", role: .cancel) { deletingProfile = nil }
+            Button("删除", role: .destructive) { if let item = deletingProfile { model.deleteProfile(item) }; deletingProfile = nil }
+        } message: { Text("正在使用的节点被删除时会断开连接。") }
     }
 
-    private func finishNavigation() { turn(to: requestedPage) }
-
-    private func turn(to target: Page) {
-        guard !cube.isTurning, page != target else { return }
-        func switchContent() {
-            editingProfile = nil
-            importing = false
-            settingsEditing = false
-            selectedProfile = nil
-            page = target
-        }
-        guard !reduced else { switchContent(); return }
-        transitioning = true
-        cube.turn(to: target, mount: switchContent, finished: { transitioning = false })
-    }
-
-    private var profilePage: some View {
+    private var listContent: some View {
         let current = model.status?.currentProfileId.flatMap { $0.isEmpty ? nil : $0 }
             ?? model.profiles.first(where: \.isCurrent)?.id
         let selection = Binding<String?>(get: { selectedProfile ?? current }, set: { selectedProfile = $0 })
@@ -209,7 +263,9 @@ struct ContentView: View {
                     .disabled(item == nil || controlsDisabled)
                 // Reserve the same label width when there is no selection, without
                 // mounting a hidden button in the separate RealityKit scene.
-                Text("设为当前节点").padding(.horizontal, 7).padding(.vertical, 2)
+                Text("设为当前节点")
+                    .padding(.horizontal, HoverButtonStyle.horizontalPadding)
+                    .padding(.vertical, HoverButtonStyle.verticalPadding)
                     .hidden().accessibilityHidden(true)
                     .overlay {
                         if let item {
@@ -222,12 +278,27 @@ struct ContentView: View {
         }
         .padding(PageLayout.gap)
     }
+}
 
-    private var homePage: some View {
-        HomeDashboard()
-            .environmentObject(model)
+private struct LogsPageView: View {
+    @EnvironmentObject var model: AppModel
+    var body: some View {
+        VStack(spacing: 0) {
+            ObservedLogConsole(state: model.logState).padding(3).realityField()
+            if !model.ready {
+                HStack {
+                    Text(model.connecting ? "正在连接本地服务" : "本地服务尚未连接")
+                    Spacer()
+                    if !model.connecting {
+                        Button("重新连接服务") { Task { await model.connect() } }
+                    }
+                }
+                .font(AppFont.caption)
+                .padding(.top, PageLayout.gap)
+            }
+        }
+        .padding(PageLayout.gap)
     }
-
 }
 
 private struct NoticeOverlay: View {

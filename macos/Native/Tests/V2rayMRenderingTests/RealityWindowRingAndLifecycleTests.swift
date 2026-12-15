@@ -377,4 +377,67 @@ extension RealityWindowTests {
             XCTAssertEqual(renderer.owner.entityCount, before)
         }
     }
+
+    func testHomeDashboardSharesSingleWindowVisibilityObserverThroughPageTurnHost() async throws {
+        let model = AppModel(dataDirectory: FileManager.default.temporaryDirectory)
+        model.ready = true
+        let host = NSHostingView(rootView: ContentView().environmentObject(model))
+        let window = NSWindow(contentRect: CGRect(x: 60, y: 60, width: 860, height: 600),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.orderFrontRegardless()
+        defer { window.close() }
+        try await Task.sleep(for: .milliseconds(200))
+        func watchers(_ view: NSView) -> [DashboardVisibilityObserver.Watcher] {
+            ([view as? DashboardVisibilityObserver.Watcher].compactMap { $0 }) + view.subviews.flatMap(watchers)
+        }
+        XCTAssertEqual(watchers(host).count, 1,
+                       "PageTurnHost must forward windowVisibility so HomeDashboard shares RealityWindow's single visibility observer")
+    }
+
+    func testWindowControlHoverUsesUnifiedClockWithoutPollutingMaterialCache() throws {
+        let scene = RealityWindowScene()
+        let stage = RealityStageView(owner: scene)
+        defer { stage.stop() }
+        scene.resize(CGSize(width: 200, height: 100))
+        let discID = UUID(), markID = UUID()
+        let discFrame = CGRect(x: 10, y: 10, width: 16, height: 16)
+        let markFrame = CGRect(x: 14, y: 14, width: 7, height: 7)
+        scene.update(discID, frame: discFrame, visible: discFrame,
+                     style: .init(shape: .disc, color: NSColor(DashboardTheme.graphite), depth: 4, level: 90, enabled: true))
+        scene.update(markID, frame: markFrame, visible: markFrame,
+                     style: .init(shape: .glyph(.close), color: NSColor(white: 0.09, alpha: 1), depth: 0.8, level: 93, visible: false))
+        let initialCacheCount = scene.materialCacheCount
+        let markEntity = try XCTUnwrap(scene.root.findEntity(named: "surface-" + markID.uuidString))
+        XCTAssertFalse(markEntity.isEnabled)
+
+        scene.setControlHover(discID, markID: markID, highlight: NSColor(DashboardTheme.error),
+                              target: 1, enabled: true, animated: true)
+        XCTAssertNotNil(scene.controlHovers[discID])
+        // Mid-transition steps must not insert intermediate blended colors into surfaceMaterials.
+        for _ in 0..<10 {
+            scene.advanceMotion(by: 0.02)
+            XCTAssertEqual(scene.materialCacheCount, initialCacheCount,
+                           "Intermediate hover blend materials must not pollute the shared cache")
+            XCTAssertTrue(markEntity.isEnabled)
+        }
+        // Finish the transition; only the steady-state endpoint enters the cache.
+        for _ in 0..<10 { scene.advanceMotion(by: 0.02) }
+        XCTAssertNil(scene.controlHovers[discID])
+        XCTAssertLessThanOrEqual(scene.materialCacheCount, initialCacheCount + 2)
+        XCTAssertTrue(markEntity.isEnabled)
+
+        // Synchronizing anchors while hovered must preserve mark visibility.
+        scene.update(markID, frame: markFrame, visible: markFrame,
+                     style: .init(shape: .glyph(.close), color: NSColor(white: 0.09, alpha: 1), depth: 0.8, level: 93, visible: false))
+        XCTAssertTrue(markEntity.isEnabled)
+
+        // Hover off returns to resting state and hides the mark.
+        scene.setControlHover(discID, markID: markID, highlight: NSColor(DashboardTheme.error),
+                              target: 0, enabled: true, animated: true)
+        scene.cancelNavigationAnimations()
+        XCTAssertNil(scene.controlHovers[discID])
+        XCTAssertFalse(markEntity.isEnabled)
+    }
 }

@@ -24,6 +24,7 @@ import RealityKit
     private let surfaceMaterials = WindowResourceCache<MaterialKey, SimpleMaterial>(limit: 128)
     let numericGlyphs = WindowResourceCache<GlyphKey, RealityNumberFace.Glyph>(limit: 160)
     private let staticMeshes = WindowResourceCache<MeshKey, MeshResource>(limit: 128)
+    var materialCacheCount: Int { surfaceMaterials.values.count }
 
     func mesh(for style: RealitySurfaceStyle, size: CGSize) throws -> MeshResource {
         // Each animated arc owns its visible index range.
@@ -80,6 +81,27 @@ import RealityKit
         var elapsed: Double = 0
     }
     var slides: [UUID: Slide] = [:]
+    struct ControlHover {
+        let markID: UUID
+        let highlightColor: NSColor
+        var from: Float
+        var to: Float
+        var elapsed: Double = 0
+        var duration: Double
+        var enabled: Bool
+        var progress: Float {
+            let t = Float(min(1, max(0, elapsed / max(0.001, duration))))
+            return from + (to - from) * t * t * (3 - 2 * t)
+        }
+    }
+    var controlHovers: [UUID: ControlHover] = [:]
+    var controlHoverLevels: [UUID: Float] = [:]
+    var controlHoverMarkVisible: [UUID: Bool] = [:]
+    final class WeakNumberFace {
+        weak var value: RealityNumberFace?
+        init(_ value: RealityNumberFace) { self.value = value }
+    }
+    var numberFaces: [ObjectIdentifier: WeakNumberFace] = [:]
     struct RingMotion {
         let mesh: MeshResource
         let from: Double
@@ -132,6 +154,9 @@ import RealityKit
         rings.removeValue(forKey: id)
         ringDisplayedFractions.removeValue(forKey: id)
         slides.removeValue(forKey: id)
+        controlHovers.removeValue(forKey: id)
+        controlHoverLevels.removeValue(forKey: id)
+        controlHoverMarkVisible.removeValue(forKey: id)
         retireClockIfIdle()
         if let parent = items[id]?.style.parentID { unlink(id, from: parent) }
         items.removeValue(forKey: id)?.entity.removeFromParent(); anchors.removeValue(forKey: id); faces.removeValue(forKey: id)
@@ -141,7 +166,13 @@ import RealityKit
         if childIDs[parent]?.isEmpty == true { childIDs.removeValue(forKey: parent) }
     }
 
-    func update(_ id: UUID, frame: CGRect, visible: CGRect, style: RealitySurfaceStyle) {
+    private struct ResolvedGeometry {
+        let frame: CGRect
+        let clipped: CGRect
+        let localClip: CGRect?
+    }
+
+    private func resolveClippedFrame(id: UUID, frame: CGRect, visible: CGRect, style: RealitySurfaceStyle) -> ResolvedGeometry? {
         var frame = frame
         // AppKit conversions introduce sub-ULP extent changes during translation.
         // Preserve true subpixel positions and compare sizes at the renderer's precision.
@@ -149,211 +180,253 @@ import RealityKit
         var visible = visible
         if let viewportID = style.viewportID {
             guard let viewport = viewports[viewportID]?.view, let stage, viewport.window === stage.window else {
-                items[id]?.entity.isEnabled = false; return
+                items[id]?.entity.isEnabled = false
+                return nil
             }
             visible = visible.intersection(viewport.convert(viewport.bounds, to: stage))
         }
         guard frame.width.isFinite, frame.height.isFinite, frame.width > 0, frame.height > 0,
               !visible.isNull, visible.width > 0, visible.height > 0 else {
-            items[id]?.entity.isEnabled = false; return
+            items[id]?.entity.isEnabled = false
+            return nil
         }
         let intersection = frame.intersection(visible)
-        guard !intersection.isEmpty else { items[id]?.entity.isEnabled = false; return }
+        guard !intersection.isEmpty else {
+            items[id]?.entity.isEnabled = false
+            return nil
+        }
         let useLocalClip = RealityViewportClip.supported && style.viewportID != nil && style.parentID == nil
         var clipped = useLocalClip || style.angle != 0 || style.tilt != 0 ? frame : intersection
         clipped.size = CGSize(width: CGFloat(Float(clipped.width)), height: CGFloat(Float(clipped.height)))
         let localClip = useLocalClip && intersection != frame
             ? intersection.offsetBy(dx: -frame.minX, dy: -frame.minY) : nil
+        return ResolvedGeometry(frame: frame, clipped: clipped, localClip: localClip)
+    }
+
+    private func applyGeometry(to entity: ModelEntity, size: CGSize, style: RealitySurfaceStyle) -> Bool {
+        if style.shape == .group {
+            entity.model = nil
+        } else if case .glyph(let asset) = style.shape {
+            do {
+                let glyph = try asset.instance(size: size, depth: style.depth, material: material(style), fit: true)
+                entity.children.removeAll()
+                entity.addChild(glyph)
+            } catch {
+                NSLog("Control asset %@: %@", asset.rawValue, String(describing: error))
+                return false
+            }
+        } else if style.switchOn != nil {
+            guard let track = try? ControlAsset.switchTrack.instance(size: size, depth: style.depth, material: material(style)) else { return false }
+            entity.findEntity(named: ControlAsset.switchTrack.rawValue)?.removeFromParent()
+            entity.addChild(track)
+        } else if case .symbol(let symbol) = style.shape {
+            entity.model = nil
+            entity.children.removeAll()
+            do {
+                let asset = try RealityNavigationAssets.load(symbol, selected: style.selected)
+                asset.scale = SIMD3<Float>(repeating: Float(min(size.width, size.height)) / 2000)
+                // Center the model itself. Book pages and recessed details
+                // need not have their authored origin at the visual midpoint.
+                asset.position -= asset.visualBounds(relativeTo: nil).center
+                entity.addChild(asset)
+            } catch {
+                // This is a packaging fault, not a silent flat-icon fallback.
+                NSLog("v2rayM navigation asset %@ could not load: %@", symbol.rawValue, String(describing: error))
+                entity.isEnabled = false
+                return false
+            }
+        } else if case .dashboard(let body) = style.shape {
+            do {
+                let shell: Entity
+                if body == .card {
+                    guard let materials = DashboardBodyAsset.cardMaterials else { throw CocoaError(.fileReadCorruptFile) }
+                    shell = ModelEntity(mesh: try mesh(for: style, size: size), materials: materials)
+                } else {
+                    shell = try body.load()
+                }
+                shell.name = "dashboard-shell"
+                shell.scale = [Float(size.width) / 1000, Float(size.height) / 1000, style.depth / 1000]
+                entity.findEntity(named: "dashboard-shell")?.removeFromParent()
+                entity.addChild(shell)
+            } catch {
+                NSLog("Dashboard asset %@: %@", body.rawValue, String(describing: error))
+                entity.isEnabled = false
+                return false
+            }
+        } else {
+            guard let mesh = try? self.mesh(for: style, size: size) else {
+                entity.isEnabled = false
+                return false
+            }
+            if style.rowOffset != nil {
+                let pivot = (entity.findEntity(named: "row-pivot") as? ModelEntity) ?? ModelEntity()
+                pivot.name = "row-pivot"
+                pivot.model = ModelComponent(mesh: mesh, materials: [material(style)])
+                if pivot.parent == nil { entity.addChild(pivot) }
+            } else if case .cardPanel = style.shape, let satin = DashboardBodyAsset.cardFace {
+                entity.model = ModelComponent(mesh: mesh, materials: [material(style), satin])
+            } else if case .shadow = style.shape {
+                var shadow = UnlitMaterial(color: .black)
+                shadow.blending = .transparent(opacity: .init(floatLiteral: 0.24))
+                entity.model = ModelComponent(mesh: mesh, materials: [shadow])
+            } else if style.level < 0 || style.shape == .panel(0) {
+                entity.model = ModelComponent(mesh: mesh, materials: [Self.flatMaterial(style.color)])
+            } else {
+                entity.model = ModelComponent(mesh: mesh, materials: [material(style)])
+            }
+        }
+        meshBuilds += 1
+        return true
+    }
+
+    private func applySurfaceColor(to entity: ModelEntity, style: RealitySurfaceStyle) {
+        if case .glyph(let asset) = style.shape {
+            (entity.findEntity(named: asset.rawValue) as? ModelEntity)?.model?.materials = [material(style)]
+        } else if case .cardPanel = style.shape, let satin = DashboardBodyAsset.cardFace {
+            entity.model?.materials = [material(style), satin]
+        } else {
+            entity.model?.materials = [material(style)]
+        }
+    }
+
+    private func updateRingMotion(id: UUID, mesh: MeshResource, fraction: Double,
+                                  previous: Item?, geometryChanged: Bool, style: RealitySurfaceStyle) {
+        let suspended = stage?.suspended == true || style.pausesRing
+        if suspended {
+            // Stop ring motion in place without snapping to the background target.
+            let held: Double
+            if let active = rings.removeValue(forKey: id) {
+                held = active.fraction
+            } else if let shown = ringDisplayedFractions[id] {
+                held = shown
+            } else if case .ring(let oldFraction) = previous?.style.shape {
+                held = oldFraction
+            } else {
+                held = fraction
+            }
+            ringDisplayedFractions[id] = held
+            RealityRingMesh.reveal(held, on: mesh)
+            retireClockIfIdle()
+        } else if !style.animatesRing || stage == nil {
+            rings.removeValue(forKey: id)
+            ringDisplayedFractions[id] = fraction
+            RealityRingMesh.reveal(fraction, on: mesh)
+            retireClockIfIdle()
+        } else if previous == nil {
+            if fraction > 0 {
+                // A dashboard can become visible with traffic already sampled.
+                // Animate that first nonzero reading from an empty ring too.
+                rings[id] = RingMotion(mesh: mesh, from: 0, to: fraction)
+                ringDisplayedFractions[id] = 0
+                RealityRingMesh.reveal(0, on: mesh)
+                startMotionClock()
+            } else {
+                rings.removeValue(forKey: id)
+                ringDisplayedFractions[id] = 0
+                RealityRingMesh.reveal(0, on: mesh)
+                retireClockIfIdle()
+            }
+        } else if geometryChanged {
+            let current = rings[id]?.fraction ?? ringDisplayedFractions[id] ?? fraction
+            if abs(current - fraction) > 1e-6 {
+                rings[id] = RingMotion(mesh: mesh, from: current, to: fraction)
+                ringDisplayedFractions[id] = current
+                RealityRingMesh.reveal(current, on: mesh)
+                startMotionClock()
+            } else {
+                rings.removeValue(forKey: id)
+                ringDisplayedFractions[id] = fraction
+                RealityRingMesh.reveal(fraction, on: mesh)
+                retireClockIfIdle()
+            }
+        } else {
+            let previousFraction: Double
+            if case .ring(let oldFraction) = previous?.style.shape { previousFraction = oldFraction }
+            else { previousFraction = fraction }
+            let current = rings[id]?.fraction ?? ringDisplayedFractions[id] ?? previousFraction
+            if abs(current - fraction) > 1e-6 {
+                rings[id] = RingMotion(mesh: mesh, from: current, to: fraction)
+                ringDisplayedFractions[id] = current
+                startMotionClock()
+            } else if rings[id] != nil {
+                rings.removeValue(forKey: id)
+                ringDisplayedFractions[id] = fraction
+                RealityRingMesh.reveal(fraction, on: mesh)
+                retireClockIfIdle()
+            } else {
+                ringDisplayedFractions[id] = fraction
+            }
+        }
+    }
+
+    private func updateTitleBarFace(on entity: ModelEntity, style: RealitySurfaceStyle) {
+        guard let shell = entity.findEntity(named: "dashboard-shell") else { return }
+        let tone = style.selected ? DashboardTheme.selectedPanel : style.highlighted ? DashboardTheme.line : DashboardTheme.raised
+        func applyFace(_ part: Entity) {
+            if let model = part as? ModelEntity, var component = model.model, component.materials.count >= 5 {
+                component.materials[4] = Self.flatMaterial(NSColor(tone))
+                model.model = component
+            }
+            for child in part.children { applyFace(child) }
+        }
+        applyFace(shell)
+    }
+
+    private func syncParentLink(id: UUID, previousParent: UUID?, newParent: UUID?) {
+        guard previousParent != newParent else { return }
+        if let parent = previousParent { unlink(id, from: parent) }
+        if let parent = newParent { childIDs[parent, default: []].insert(id) }
+    }
+
+    func update(_ id: UUID, frame: CGRect, visible: CGRect, style: RealitySurfaceStyle) {
+        guard let resolved = resolveClippedFrame(id: id, frame: frame, visible: visible, style: style) else { return }
         let previous = items[id]
         let entity = previous?.entity ?? ModelEntity()
-        if localClip != previous?.localClip {
-            if let localClip {
-                RealityViewportClip.apply(localClip, in: CGRect(origin: .zero, size: frame.size), to: entity)
+        if resolved.localClip != previous?.localClip {
+            if let localClip = resolved.localClip {
+                RealityViewportClip.apply(localClip, in: CGRect(origin: .zero, size: resolved.frame.size), to: entity)
             } else { RealityViewportClip.clear(entity) }
         }
-        if var existing = previous, existing.frame.size == clipped.size, existing.style == style {
-            let moved = existing.frame.origin != clipped.origin
-            existing.frame = clipped
-            existing.localClip = localClip
-            if moved || previous?.localClip != localClip { items[id] = existing }
-            entity.isEnabled = style.visible
+        if var existing = previous, existing.frame.size == resolved.clipped.size, existing.style == style {
+            let moved = existing.frame.origin != resolved.clipped.origin
+            existing.frame = resolved.clipped
+            existing.localClip = resolved.localClip
+            if moved || previous?.localClip != resolved.localClip { items[id] = existing }
+            entity.isEnabled = controlHoverMarkVisible[id] ?? style.visible
             if moved || style.parentID != nil { place(id) }
             if moved { placeChildren(of: id) }
             return
         }
         if previous == nil { entity.name = "surface-" + id.uuidString }
-        let geometryChanged = previous?.frame.size != clipped.size || !style.shape.sharesGeometry(with: previous?.style.shape) || previous?.style.depth != style.depth
+        let geometryChanged = previous?.frame.size != resolved.clipped.size
+            || !style.shape.sharesGeometry(with: previous?.style.shape)
+            || previous?.style.depth != style.depth
         let selectionChanged = previous?.style.selected != style.selected
         if geometryChanged || (selectionChanged && style.shape.isNavigationSymbol) {
-            if style.shape == .group { entity.model = nil }
-            else if case .glyph(let asset) = style.shape {
-                do {
-                    let glyph = try asset.instance(size: clipped.size, depth: style.depth, material: material(style), fit: true)
-                    entity.children.removeAll()
-                    entity.addChild(glyph)
-                } catch { NSLog("Control asset %@: %@", asset.rawValue, String(describing: error)); return }
-            } else if style.switchOn != nil {
-                guard let track = try? ControlAsset.switchTrack.instance(size: clipped.size, depth: style.depth, material: material(style)) else { return }
-                entity.findEntity(named: ControlAsset.switchTrack.rawValue)?.removeFromParent()
-                entity.addChild(track)
-            } else if case .symbol(let symbol) = style.shape {
-                entity.model = nil
-                entity.children.removeAll()
-                do {
-                    let asset = try RealityNavigationAssets.load(symbol, selected: style.selected)
-                    asset.scale = SIMD3<Float>(repeating: Float(min(clipped.width,clipped.height)) / 2000)
-                    // Center the model itself. Book pages and recessed details
-                    // need not have their authored origin at the visual midpoint.
-                    asset.position -= asset.visualBounds(relativeTo: nil).center
-                    entity.addChild(asset)
-                } catch {
-                    // This is a packaging fault, not a silent flat-icon fallback.
-                    NSLog("v2rayM navigation asset %@ could not load: %@", symbol.rawValue, String(describing: error))
-                    entity.isEnabled = false; return
-                }
-            } else if case .dashboard(let body) = style.shape {
-                do {
-                    let shell: Entity
-                    if body == .card {
-                        guard let materials = DashboardBodyAsset.cardMaterials else { throw CocoaError(.fileReadCorruptFile) }
-                        shell = ModelEntity(mesh: try mesh(for: style, size: clipped.size), materials: materials)
-                    } else {
-                        shell = try body.load()
-                    }
-                    shell.name = "dashboard-shell"
-                    shell.scale = [Float(clipped.width)/1000, Float(clipped.height)/1000, style.depth/1000]
-                    entity.findEntity(named: "dashboard-shell")?.removeFromParent()
-                    entity.addChild(shell)
-                } catch {
-                    NSLog("Dashboard asset %@: %@", body.rawValue, String(describing: error))
-                    entity.isEnabled = false; return
-                }
-            } else {
-                guard let mesh = try? self.mesh(for: style, size: clipped.size) else {
-                    entity.isEnabled = false; return
-                }
-                if style.rowOffset != nil {
-                    let pivot = (entity.findEntity(named: "row-pivot") as? ModelEntity) ?? ModelEntity()
-                    pivot.name = "row-pivot"
-                    pivot.model = ModelComponent(mesh: mesh, materials: [material(style)])
-                    if pivot.parent == nil { entity.addChild(pivot) }
-                } else {
-                    if case .cardPanel = style.shape, let satin = DashboardBodyAsset.cardFace {
-                        entity.model = ModelComponent(mesh: mesh, materials: [material(style), satin])
-                    } else if case .shadow = style.shape {
-                        var shadow = UnlitMaterial(color: .black)
-                        shadow.blending = .transparent(opacity: .init(floatLiteral: 0.24))
-                        entity.model = ModelComponent(mesh: mesh, materials: [shadow])
-                    } else if style.level < 0 || style.shape == .panel(0) {
-                        entity.model = ModelComponent(mesh: mesh, materials: [Self.flatMaterial(style.color)])
-                    } else { entity.model = ModelComponent(mesh: mesh, materials: [material(style)]) }
-                }
-            }
-            meshBuilds += 1
+            guard applyGeometry(to: entity, size: resolved.clipped.size, style: style) else { return }
         } else if previous?.style.color != style.color || previous?.style.highlighted != style.highlighted || previous?.style.enabled != style.enabled {
-            if case .glyph(let asset) = style.shape {
-                (entity.findEntity(named: asset.rawValue) as? ModelEntity)?.model?.materials = [material(style)]
-            } else if case .cardPanel = style.shape, let satin = DashboardBodyAsset.cardFace {
-                entity.model?.materials = [material(style), satin]
-            } else { entity.model?.materials = [material(style)] }
+            applySurfaceColor(to: entity, style: style)
         }
         if case .ring(let fraction) = style.shape, let mesh = entity.model?.mesh {
-            let suspended = stage?.suspended == true || style.pausesRing
-            if suspended {
-                // Stop ring motion in place without snapping to the background target.
-                let held: Double
-                if let active = rings.removeValue(forKey: id) {
-                    held = active.fraction
-                } else if let shown = ringDisplayedFractions[id] {
-                    held = shown
-                } else if case .ring(let oldFraction) = previous?.style.shape {
-                    held = oldFraction
-                } else {
-                    held = fraction
-                }
-                ringDisplayedFractions[id] = held
-                RealityRingMesh.reveal(held, on: mesh)
-                retireClockIfIdle()
-            } else if !style.animatesRing || stage == nil {
-                rings.removeValue(forKey: id)
-                ringDisplayedFractions[id] = fraction
-                RealityRingMesh.reveal(fraction, on: mesh)
-                retireClockIfIdle()
-            } else if previous == nil {
-                if fraction > 0 {
-                    // A dashboard can become visible with traffic already sampled.
-                    // Animate that first nonzero reading from an empty ring too.
-                    rings[id] = RingMotion(mesh: mesh, from: 0, to: fraction)
-                    ringDisplayedFractions[id] = 0
-                    RealityRingMesh.reveal(0, on: mesh)
-                    startMotionClock()
-                } else {
-                    rings.removeValue(forKey: id)
-                    ringDisplayedFractions[id] = 0
-                    RealityRingMesh.reveal(0, on: mesh)
-                    retireClockIfIdle()
-                }
-            } else if geometryChanged {
-                let current = rings[id]?.fraction ?? ringDisplayedFractions[id] ?? fraction
-                if abs(current - fraction) > 1e-6 {
-                    rings[id] = RingMotion(mesh: mesh, from: current, to: fraction)
-                    ringDisplayedFractions[id] = current
-                    RealityRingMesh.reveal(current, on: mesh)
-                    startMotionClock()
-                } else {
-                    rings.removeValue(forKey: id)
-                    ringDisplayedFractions[id] = fraction
-                    RealityRingMesh.reveal(fraction, on: mesh)
-                    retireClockIfIdle()
-                }
-            } else {
-                let previousFraction: Double
-                if case .ring(let oldFraction) = previous?.style.shape { previousFraction = oldFraction }
-                else { previousFraction = fraction }
-                let current = rings[id]?.fraction ?? ringDisplayedFractions[id] ?? previousFraction
-                if abs(current - fraction) > 1e-6 {
-                    rings[id] = RingMotion(mesh: mesh, from: current, to: fraction)
-                    ringDisplayedFractions[id] = current
-                    startMotionClock()
-                } else if rings[id] != nil {
-                    rings.removeValue(forKey: id)
-                    ringDisplayedFractions[id] = fraction
-                    RealityRingMesh.reveal(fraction, on: mesh)
-                    retireClockIfIdle()
-                } else {
-                    ringDisplayedFractions[id] = fraction
-                }
-            }
+            updateRingMotion(id: id, mesh: mesh, fraction: fraction, previous: previous, geometryChanged: geometryChanged, style: style)
         }
         if style.shape == .dashboard(.titleBar),
-           geometryChanged || selectionChanged || previous?.style.highlighted != style.highlighted,
-           let shell = entity.findEntity(named: "dashboard-shell") {
-            let tone = style.selected ? DashboardTheme.selectedPanel : style.highlighted ? DashboardTheme.line : DashboardTheme.raised
-            func applyFace(_ part: Entity) {
-                if let model = part as? ModelEntity, var component = model.model, component.materials.count >= 5 {
-                    component.materials[4] = Self.flatMaterial(NSColor(tone))
-                    model.model = component
-                }
-                for child in part.children { applyFace(child) }
-            }
-            applyFace(shell)
+           geometryChanged || selectionChanged || previous?.style.highlighted != style.highlighted {
+            updateTitleBarFace(on: entity, style: style)
         }
         if style.faceScale != (previous?.style.faceScale ?? 1) {
             entity.scale = SIMD3(repeating: Float(style.faceScale))
         }
-        entity.isEnabled = style.visible
+        entity.isEnabled = controlHoverMarkVisible[id] ?? style.visible
         if case .symbol = style.shape, !style.allowsFlip || !style.enabled {
             turnTimes.removeValue(forKey: id)
             retireClockIfIdle()
         }
         if turnTimes[id] == nil && style.rowOffset == nil { entity.orientation = Self.orientation(style) }
-        if previous?.style.parentID != style.parentID {
-            if let parent = previous?.style.parentID { unlink(id, from: parent) }
-            if let parent = style.parentID { childIDs[parent, default: []].insert(id) }
-        }
-        items[id] = Item(frame: clipped, localClip: localClip, style: style, entity: entity)
+        syncParentLink(id: id, previousParent: previous?.style.parentID, newParent: style.parentID)
+        items[id] = Item(frame: resolved.clipped, localClip: resolved.localClip, style: style, entity: entity)
         place(id)
-        if let fraction = style.progress { entity.updateProgress(width: clipped.width, fraction: fraction, offset: style.progressOffset) }
+        if let fraction = style.progress { entity.updateProgress(width: resolved.clipped.width, fraction: fraction, offset: style.progressOffset) }
         if let on = style.switchOn {
             updateSwitch(id, on: on, previous: previous?.style.switchOn, animated: style.allowsFlip)
         }

@@ -38,206 +38,374 @@ struct AdvancedSettingsPanel: View {
     }
 }
 
+/// Routes to the pane-specific editor so each settings section owns only its own draft state.
 struct SettingsEditor: View {
-    @State private var webDAV = SettingsValue.object([:])
-    @State private var parameterDraft = ParameterSettingsDraft()
-    @State private var dnsDraft = DNSSettingsDraft()
-    @State private var routingDraft = RoutingSettingsDraft()
-    @State private var selectActiveAfterPreset = false
     let pane: SettingsPane
     @EnvironmentObject var model: AppModel
     var navigationRequest = 0
+    var parentExitRequest = 0
     var navigate: () -> Void = {}
     let close: () -> Void
-    @State private var loaded = false
-    @State private var working = false
-    @State private var result = ""
-    @State private var failed = false
-    @State private var deleteConfirmation = false
-    @State private var dirty = false
-    @State private var exit = EditorExit(EditorDestination.parent)
-
-    private func requestReturn(_ target: EditorDestination) {
-        if exit.request(target, dirty: dirty, blocked: working || deleteConfirmation) { finishReturn() }
-    }
-    private func finishReturn() {
-        if exit.destination == .page { navigate() } else { close() }
-    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Button { requestReturn(.parent) } label: {
-                    RealityLabel(title: "返回设置", asset: .back)
-                }.disabled(working).help("返回设置总览")
-                Divider().frame(height: 20)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(pane.rawValue).font(AppFont.title)
-                    Text(pane.detail).font(AppFont.caption).foregroundStyle(DashboardTheme.muted)
-                }
-                Spacer()
-                Text(dirty ? "未保存" : "").font(AppFont.caption).foregroundStyle(DashboardTheme.warning)
-                    .frame(width: 56)
-            }
-            Divider()
-            if loaded {
-                ScrollView(showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        switch pane {
-                        case .backup:
-                            BackupSettingsFields(settings: $webDAV, dirty: $dirty) { message, work in
-                                action(success: message, work)
-                            }
-
-                        case .parameters: ParameterSettingsFields(settings: $parameterDraft.settings, tunSettings: $parameterDraft.tunSettings, dirty: $dirty)
-                        case .routing:
-                            RoutingSettingsFields(routes: routingDraft.routes, profiles: model.profiles, route: $routingDraft.route, rules: $routingDraft.rules,
-                                routeID: $routingDraft.routeID, ruleIndex: $routingDraft.ruleIndex, dirty: $dirty,
-                                select: { item in action(success: "已切换方案") { try await loadRoute(item) } },
-                                create: newRoute, delete: { deleteConfirmation = true }, activate: {
-                                    action {
-                                        try await model.settingsWrite { try await $0.activateRoute(routingDraft.routeID) }
-                                        try await reloadRoutes()
-                                    }
-                                }, importRoutes: {
-                                    action(success: "路由方案已导入") {
-                                        try await model.settingsWrite { try await $0.importRoutes() }
-                                        try await reloadRoutes()
-                                    }
-                                }, applyPreset: { region in
-                                    action(success: "地区预设已应用") {
-                                        try await model.settingsWrite { try await $0.applyRegion(region) }
-                                        loaded = false
-                                        selectActiveAfterPreset = true
-                                        try await reloadRoutes()
-                                        loaded = true
-                                    }
-                                })
-                        case .dns:
-                            DNSSettingsFields(simpleDNS: $dnsDraft.simpleDNS, dns: $dnsDraft.dns, dirty: $dirty, remotePresets: dnsDraft.remotePresets,
-                                saveSimple: { action {
-                                    try await model.settingsWrite { try await $0.saveSettings(.simpleDNS, dnsDraft.simpleDNS) }
-                                    dnsDraft.savedSimpleDNS = dnsDraft.simpleDNS
-                                } }, saveCustom: { action {
-                                    try await model.settingsWrite { try await $0.saveConfigurationProfile(.dns, dnsDraft.dns) }
-                                    dnsDraft.savedCustomDNS = dnsDraft.dns
-                                } })
-                        }
-                    }.frame(maxWidth: .infinity, alignment: .leading).padding(.trailing, 2).background(SettingsWheelScroll())
-                }.scrollIndicators(.never).realityClipped().disabled(working)
-            } else {
-                Spacer()
-                if failed { Button("重新加载") { Task { await load() } }.frame(maxWidth: .infinity) }
-                else { RealityBusyIndicator().frame(maxWidth: .infinity) }
-                Spacer()
-            }
-            Divider()
-            HStack {
-                Text(!model.ready ? "后台服务未就绪，草稿已保留" : result.isEmpty ? (working ? "正在处理…" : "修改后保存，设置将自动应用") : result).font(AppFont.caption).foregroundStyle(failed ? DashboardTheme.warning : DashboardTheme.muted)
-                    .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
-                InlineActivityIndicator(active: working)
-                if !model.ready {
-                    Button("重新连接服务") { Task { await model.connect() } }
-                        .disabled(working || model.connecting)
-                }
-                if pane == .backup {
-                    Button("保存 WebDAV 设置") {
-                        action {
-                            try await model.settingsWrite { try await $0.saveSettings(.webDAV, webDAV) }
-                            webDAV = try await model.settingsRead { try await $0.settingsSection(.webDAV) }
-                        }
-                    }.disabled(!loaded || working || !dirty || !model.ready)
-                }
-                if pane == .parameters { Button("保存参数") { saveParameters() }.disabled(!loaded || working || !dirty || !model.ready) }
-                if pane == .routing { Button("保存方案与规则") { saveRoute() }.disabled(!loaded || working || !dirty || !model.ready) }
-            }.frame(height: 32)
-        }.padding(16).frame(maxWidth: .infinity, maxHeight: .infinity).font(AppFont.body).buttonStyle(HoverButtonStyle())
-            .task { await load() }
-            .onChange(of: navigationRequest) { requestReturn(.page) }
-            .alert("放弃未保存的修改？", isPresented: $exit.confirming) {
-                Button("继续编辑", role: .cancel) {}
-                Button("放弃修改", role: .destructive, action: finishReturn)
-            }
-            .alert("删除这个路由方案？", isPresented: $deleteConfirmation) {
-                Button("取消", role: .cancel) {}
-                Button("删除", role: .destructive) { action {
-                    try await model.settingsWrite { try await $0.deleteRoute(routingDraft.routeID) }
-                    // The write was acknowledged. Only expose another document after its rules load.
-                    loaded = false
-                    try await reloadRoutes()
-                    loaded = true
-                } }
-            }
+        switch pane {
+        case .parameters:
+            ParameterSettingsEditor(navigationRequest: navigationRequest, parentExitRequest: parentExitRequest,
+                                    navigate: navigate, close: close).environmentObject(model)
+        case .routing:
+            RoutingSettingsEditor(navigationRequest: navigationRequest, parentExitRequest: parentExitRequest,
+                                  navigate: navigate, close: close).environmentObject(model)
+        case .dns:
+            DNSSettingsEditor(navigationRequest: navigationRequest, parentExitRequest: parentExitRequest,
+                              navigate: navigate, close: close).environmentObject(model)
+        case .backup:
+            BackupSettingsEditor(navigationRequest: navigationRequest, parentExitRequest: parentExitRequest,
+                                 navigate: navigate, close: close).environmentObject(model)
+        }
     }
-    private func action(success: String = "已保存并应用", _ work: @escaping () async throws -> Void) {
+}
+
+@MainActor private final class SettingsPaneSession: ObservableObject {
+    @Published var loaded = false
+    @Published var working = false
+    @Published var result = ""
+    @Published var failed = false
+    @Published var dirty = false
+    @Published var exit = EditorExit(EditorDestination.parent)
+
+    func statusText(ready: Bool) -> String {
+        if !ready { return "后台服务未就绪，草稿已保留" }
+        if !result.isEmpty { return result }
+        return working ? "正在处理…" : "修改后保存，设置将自动应用"
+    }
+
+    func requestReturn(_ target: EditorDestination, blocked: Bool = false, onReturn: () -> Void) {
+        if exit.request(target, dirty: dirty, blocked: working || blocked) { onReturn() }
+    }
+
+    func load(_ work: () async throws -> Void) async {
+        working = true; failed = false; result = ""
+        defer { working = false }
+        do { try await work(); loaded = true }
+        catch { result = error.localizedDescription; failed = true }
+    }
+
+    func run(success: String = "已保存并应用", afterSuccess: @escaping () -> Bool = { false },
+             _ work: @escaping () async throws -> Void) {
         working = true; result = ""; failed = false
         Task {
             defer { working = false }
-            do { try await work(); if result.isEmpty { result = success }; dirty = pane == .dns && (dnsDraft.simpleDNS != dnsDraft.savedSimpleDNS || dnsDraft.dns != dnsDraft.savedCustomDNS) }
-            catch { result = error.localizedDescription; failed = true }
+            do {
+                try await work()
+                if result.isEmpty { result = success }
+                dirty = afterSuccess()
+            } catch {
+                result = error.localizedDescription
+                failed = true
+            }
         }
     }
-    private func load() async {
-        working = true; failed = false; result = ""
-        defer { working = false }
-        do {
-            if pane == .backup { webDAV = try await model.settingsRead { try await $0.settingsSection(.webDAV) } }
-            if pane == .parameters {
-                parameterDraft.settings = try await model.settingsRead { try await $0.settings() }
-                parameterDraft.settings["application"] = parameterDraft.settings["app"]
-                parameterDraft.tunSettings = try await model.settingsRead { try await $0.settingsSection(.nativeTun) }
-            }
-            if pane == .routing { try await reloadRoutes() }
-            if pane == .dns {
-                let options = try await model.settingsRead { try await $0.editorResource(.dnsOptions) }
-                dnsDraft.remotePresets = options["remoteDnsAddresses"].items.map(\.text)
-                dnsDraft.simpleDNS = try await model.settingsRead { try await $0.settingsSection(.simpleDNS) }
-                let profiles = try await model.settingsRead { try await $0.configurationProfiles(.dns) }
-                guard let xray = profiles.items.first(where: { $0["coreType"].text.lowercased() == "xray" }) else { throw ClientFailure("dns_profile_not_found") }
-                dnsDraft.dns = xray; dnsDraft.savedSimpleDNS = dnsDraft.simpleDNS; dnsDraft.savedCustomDNS = dnsDraft.dns
-            }
-            loaded = true
-        } catch { result = error.localizedDescription; failed = true }
+}
+
+private struct SettingsPaneFrame<Content: View, Footer: View>: View {
+    @EnvironmentObject var model: AppModel
+    @ObservedObject var session: SettingsPaneSession
+    let pane: SettingsPane
+    let navigationRequest: Int
+    let parentExitRequest: Int
+    var exitBlocked: Bool = false
+    let navigate: () -> Void
+    let close: () -> Void
+    let reload: () async -> Void
+    @ViewBuilder let content: Content
+    @ViewBuilder let footer: Footer
+
+    private func finishReturn() {
+        if session.exit.destination == .page { navigate() } else { close() }
     }
+
+    var body: some View {
+        InlineEditorScaffold(
+            backTitle: "返回设置", backHelp: "返回设置总览",
+            title: pane.rawValue, subtitle: pane.detail,
+            dirty: session.dirty, working: session.working,
+            statusText: session.statusText(ready: model.ready), statusIsError: session.failed,
+            confirmingDiscard: $session.exit.confirming,
+            onBack: { session.requestReturn(.parent, blocked: exitBlocked, onReturn: finishReturn) },
+            onConfirmDiscard: finishReturn
+        ) {
+            if session.loaded {
+                ScrollView(showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        content
+                    }.frame(maxWidth: .infinity, alignment: .leading).padding(.trailing, 2).background(SettingsWheelScroll())
+                }.scrollIndicators(.never).realityClipped().disabled(session.working)
+            } else {
+                Spacer()
+                if session.failed { Button("重新加载") { Task { await reload() } }.frame(maxWidth: .infinity) }
+                else { RealityBusyIndicator().frame(maxWidth: .infinity) }
+                Spacer()
+            }
+        } footerActions: {
+            if !model.ready {
+                Button("重新连接服务") { Task { await model.connect() } }
+                    .disabled(session.working || model.connecting)
+            }
+            footer
+        }
+        .task { await reload() }
+        .onChange(of: navigationRequest) { session.requestReturn(.page, blocked: exitBlocked, onReturn: finishReturn) }
+        .onChange(of: parentExitRequest) { session.requestReturn(.parent, blocked: exitBlocked, onReturn: finishReturn) }
+    }
+}
+
+private struct ParameterSettingsEditor: View {
+    @EnvironmentObject var model: AppModel
+    @StateObject private var session = SettingsPaneSession()
+    @State private var draft = ParameterSettingsDraft()
+    let navigationRequest: Int
+    let parentExitRequest: Int
+    let navigate: () -> Void
+    let close: () -> Void
+
+    var body: some View {
+        SettingsPaneFrame(session: session, pane: .parameters,
+                          navigationRequest: navigationRequest, parentExitRequest: parentExitRequest,
+                          navigate: navigate, close: close, reload: load) {
+            ParameterSettingsFields(settings: $draft.settings, tunSettings: $draft.tunSettings, dirty: $session.dirty)
+        } footer: {
+            Button("保存参数", action: save)
+                .keyboardShortcut("s", modifiers: .command)
+                .disabled(!session.loaded || session.working || !session.dirty || !model.ready)
+        }
+    }
+
+    private func load() async {
+        await session.load {
+            draft.settings = try await model.settingsRead { try await $0.settings() }
+            draft.settings["application"] = draft.settings["app"]
+            draft.tunSettings = try await model.settingsRead { try await $0.settingsSection(.nativeTun) }
+        }
+    }
+
+    private func save() {
+        session.run {
+            // Keep the full snapshot so hidden upstream options survive edits.
+            try await model.settingsWrite { try await $0.saveSettings(.apply, draft.submission) }
+            draft.settings = try await model.settingsRead { try await $0.settings() }
+            draft.settings["application"] = draft.settings["app"]
+            draft.tunSettings = try await model.settingsRead { try await $0.settingsSection(.nativeTun) }
+        }
+    }
+}
+
+private struct RoutingSettingsEditor: View {
+    @EnvironmentObject var model: AppModel
+    @StateObject private var session = SettingsPaneSession()
+    @State private var draft = RoutingSettingsDraft()
+    @State private var selectActiveAfterPreset = false
+    @State private var deleteConfirmation = false
+    let navigationRequest: Int
+    let parentExitRequest: Int
+    let navigate: () -> Void
+    let close: () -> Void
+
+    var body: some View {
+        SettingsPaneFrame(session: session, pane: .routing,
+                          navigationRequest: navigationRequest, parentExitRequest: parentExitRequest,
+                          exitBlocked: deleteConfirmation,
+                          navigate: navigate, close: close, reload: load) {
+            RoutingSettingsFields(
+                routes: draft.routes, profiles: model.profiles, route: $draft.route, rules: $draft.rules,
+                routeID: $draft.routeID, ruleIndex: $draft.ruleIndex, dirty: $session.dirty,
+                select: { item in session.run(success: "已切换方案") { try await loadRoute(item) } },
+                create: newRoute, delete: { deleteConfirmation = true },
+                activate: {
+                    session.run(afterSuccess: { draft.routes.isEmpty }) {
+                        try await model.settingsWrite { try await $0.activateRoute(draft.routeID) }
+                        try await reloadRoutes()
+                    }
+                },
+                importRoutes: {
+                    session.run(success: "路由方案已导入", afterSuccess: { draft.routes.isEmpty }) {
+                        try await model.settingsWrite { try await $0.importRoutes() }
+                        try await reloadRoutes()
+                    }
+                },
+                applyPreset: { region in
+                    session.run(success: "地区预设已应用", afterSuccess: { draft.routes.isEmpty }) {
+                        try await model.settingsWrite { try await $0.applyRegion(region) }
+                        session.loaded = false
+                        selectActiveAfterPreset = true
+                        try await reloadRoutes()
+                        session.loaded = true
+                    }
+                }
+            )
+        } footer: {
+            Button("保存方案与规则", action: save)
+                .keyboardShortcut("s", modifiers: .command)
+                .disabled(!session.loaded || session.working || !session.dirty || !model.ready)
+        }
+        .alert("删除这个路由方案？", isPresented: $deleteConfirmation) {
+            Button("取消", role: .cancel) {}
+            Button("删除", role: .destructive) {
+                session.run(afterSuccess: { draft.routes.isEmpty }) {
+                    try await model.settingsWrite { try await $0.deleteRoute(draft.routeID) }
+                    // The write was acknowledged. Only expose another document after its rules load.
+                    session.loaded = false
+                    try await reloadRoutes()
+                    session.loaded = true
+                }
+            }
+        }
+    }
+
+    private func load() async {
+        await session.load { try await reloadRoutes() }
+    }
+
     private func reloadRoutes() async throws {
         let routes = try await model.settingsRead { try await $0.routeDocuments() }.items
-        routingDraft = try await routingDraft.refreshing(routes: routes, preferActive: selectActiveAfterPreset) { id in
+        draft = try await draft.refreshing(routes: routes, preferActive: selectActiveAfterPreset) { id in
             try await model.settingsRead { try await $0.routingRules(id: id) }.items
         }
         selectActiveAfterPreset = false
-        dirty = routes.isEmpty
+        session.dirty = routes.isEmpty
     }
+
     private func loadRoute(_ selected: SettingsValue) async throws {
-        routingDraft = try await routingDraft.selecting(selected) { id in
+        draft = try await draft.selecting(selected) { id in
             try await model.settingsRead { try await $0.routingRules(id: id) }.items
         }
-        dirty = false
+        session.dirty = false
     }
+
     private func newRoute() {
-        routingDraft.routeID = ""; routingDraft.route = RoutingDraft.newProfile()
-        routingDraft.rules = []; routingDraft.ruleIndex = 0; dirty = true
+        draft.routeID = ""; draft.route = RoutingDraft.newProfile()
+        draft.rules = []; draft.ruleIndex = 0; session.dirty = true
     }
-    private func saveParameters() {
-        action {
-            // Keep the full snapshot so hidden upstream options survive edits.
-            try await model.settingsWrite { try await $0.saveSettings(.apply, parameterDraft.submission) }
-            parameterDraft.settings = try await model.settingsRead { try await $0.settings() }
-            parameterDraft.settings["application"] = parameterDraft.settings["app"]
-            parameterDraft.tunSettings = try await model.settingsRead { try await $0.settingsSection(.nativeTun) }
-        }
-    }
-    private func saveRoute() {
-        action {
-            guard !routingDraft.route["remarks"].text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw ClientFailure("routing_name_required") }
-            let draft = routingDraft.submission()
-            let response = try await model.settingsWrite { try await $0.saveRoute(id: routingDraft.savedID, draft) }
-            routingDraft.acceptSaved(response)
-            dirty = false
+
+    private func save() {
+        session.run {
+            guard !draft.route["remarks"].text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw ClientFailure("routing_name_required")
+            }
+            let submission = draft.submission()
+            let response = try await model.settingsWrite { try await $0.saveRoute(id: draft.savedID, submission) }
+            draft.acceptSaved(response)
+            session.dirty = false
             do { try await reloadRoutes() }
             catch {
-                result = "已保存，刷新失败；再次保存会更新同一方案。"
+                session.result = "已保存，刷新失败；再次保存会更新同一方案。"
                 return
             }
+        }
+    }
+}
+
+private struct DNSSettingsEditor: View {
+    @EnvironmentObject var model: AppModel
+    @StateObject private var session = SettingsPaneSession()
+    @State private var draft = DNSSettingsDraft()
+    let navigationRequest: Int
+    let parentExitRequest: Int
+    let navigate: () -> Void
+    let close: () -> Void
+
+    private var hasUnsavedDNS: Bool {
+        draft.simpleDNS != draft.savedSimpleDNS || draft.dns != draft.savedCustomDNS
+    }
+
+    var body: some View {
+        SettingsPaneFrame(session: session, pane: .dns,
+                          navigationRequest: navigationRequest, parentExitRequest: parentExitRequest,
+                          navigate: navigate, close: close, reload: load) {
+            DNSSettingsFields(simpleDNS: $draft.simpleDNS, dns: $draft.dns, dirty: $session.dirty,
+                              remotePresets: draft.remotePresets, saveSimple: saveSimple, saveCustom: saveCustom)
+        } footer: {
+            Button("保存当前修改", action: saveModified)
+                .keyboardShortcut("s", modifiers: .command)
+                .disabled(!session.loaded || session.working || !hasUnsavedDNS || !model.ready)
+        }
+    }
+
+    private func load() async {
+        await session.load {
+            let options = try await model.settingsRead { try await $0.editorResource(.dnsOptions) }
+            draft.remotePresets = options["remoteDnsAddresses"].items.map(\.text)
+            draft.simpleDNS = try await model.settingsRead { try await $0.settingsSection(.simpleDNS) }
+            let profiles = try await model.settingsRead { try await $0.configurationProfiles(.dns) }
+            guard let xray = profiles.items.first(where: { $0["coreType"].text.lowercased() == "xray" }) else {
+                throw ClientFailure("dns_profile_not_found")
+            }
+            draft.dns = xray
+            draft.savedSimpleDNS = draft.simpleDNS
+            draft.savedCustomDNS = draft.dns
+        }
+    }
+
+    private func saveSimple() {
+        session.run(afterSuccess: { hasUnsavedDNS }) {
+            try await model.settingsWrite { try await $0.saveSettings(.simpleDNS, draft.simpleDNS) }
+            draft.savedSimpleDNS = draft.simpleDNS
+        }
+    }
+
+    private func saveCustom() {
+        session.run(afterSuccess: { hasUnsavedDNS }) {
+            try await model.settingsWrite { try await $0.saveConfigurationProfile(.dns, draft.dns) }
+            draft.savedCustomDNS = draft.dns
+        }
+    }
+
+    private func saveModified() {
+        session.run(afterSuccess: { hasUnsavedDNS }) {
+            if draft.simpleDNS != draft.savedSimpleDNS {
+                try await model.settingsWrite { try await $0.saveSettings(.simpleDNS, draft.simpleDNS) }
+                draft.savedSimpleDNS = draft.simpleDNS
+            }
+            if draft.dns != draft.savedCustomDNS {
+                try await model.settingsWrite { try await $0.saveConfigurationProfile(.dns, draft.dns) }
+                draft.savedCustomDNS = draft.dns
+            }
+        }
+    }
+}
+
+private struct BackupSettingsEditor: View {
+    @EnvironmentObject var model: AppModel
+    @StateObject private var session = SettingsPaneSession()
+    @State private var webDAV = SettingsValue.object([:])
+    let navigationRequest: Int
+    let parentExitRequest: Int
+    let navigate: () -> Void
+    let close: () -> Void
+
+    var body: some View {
+        SettingsPaneFrame(session: session, pane: .backup,
+                          navigationRequest: navigationRequest, parentExitRequest: parentExitRequest,
+                          navigate: navigate, close: close, reload: load) {
+            BackupSettingsFields(settings: $webDAV, dirty: $session.dirty) { message, work in
+                session.run(success: message, work)
+            }
+        } footer: {
+            Button("保存 WebDAV 设置", action: save)
+                .keyboardShortcut("s", modifiers: .command)
+                .disabled(!session.loaded || session.working || !session.dirty || !model.ready)
+        }
+    }
+
+    private func load() async {
+        await session.load {
+            webDAV = try await model.settingsRead { try await $0.settingsSection(.webDAV) }
+        }
+    }
+
+    private func save() {
+        session.run {
+            try await model.settingsWrite { try await $0.saveSettings(.webDAV, webDAV) }
+            webDAV = try await model.settingsRead { try await $0.settingsSection(.webDAV) }
         }
     }
 }

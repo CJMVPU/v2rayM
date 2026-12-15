@@ -81,7 +81,7 @@ struct ParameterSettingsFields: SettingsFields {
                         .help("XHTTP 自动健康检查仅使用不含账号密码的 HTTPS 地址。")
                     if HealthEndpoint.validated(speed.wrappedValue["speedPingTestUrl"].text) == nil {
                         Text("自动健康检查已停用，请使用不含账号密码的 HTTPS 地址。")
-                            .font(AppFont.caption).foregroundStyle(.orange)
+                            .font(AppFont.caption).foregroundStyle(DashboardTheme.warning)
                     }
                 }
             } else {

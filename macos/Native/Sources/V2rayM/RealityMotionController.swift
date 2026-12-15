@@ -9,6 +9,11 @@ extension RealityWindowScene {
             if let item = items[id] { item.entity.orientation = Self.orientation(item.style) }
         }
         for (id, slide) in slides { drawSwitch(id, progress: slide.to) }
+        for (id, hover) in controlHovers {
+            controlHoverLevels[id] = hover.to
+            drawControlHover(id, markID: hover.markID, highlight: hover.highlightColor,
+                             progress: hover.to, enabled: hover.enabled)
+        }
         // Freeze active rings at their currently displayed angle rather than snapping
         // to the target so foreground return can smoothly bridge from the stopped point.
         for (id, ring) in rings {
@@ -16,8 +21,12 @@ extension RealityWindowScene {
             ringDisplayedFractions[id] = stopped
             RealityRingMesh.reveal(stopped, on: ring.mesh)
         }
+        let faces = numberFaces.values.compactMap(\.value)
+        numberFaces.removeAll()
+        for face in faces { face.settle() }
         rings.removeAll()
         slides.removeAll()
+        controlHovers.removeAll()
         turnTimes.removeAll()
         retireClockIfIdle()
     }
@@ -49,8 +58,18 @@ extension RealityWindowScene {
         }
     }
 
+    func registerNumberFace(_ face: RealityNumberFace) {
+        numberFaces[ObjectIdentifier(face)] = WeakNumberFace(face)
+        startMotionClock()
+    }
+
+    func unregisterNumberFace(_ face: RealityNumberFace) {
+        numberFaces.removeValue(forKey: ObjectIdentifier(face))
+        retireClockIfIdle()
+    }
+
     func retireClockIfIdle() {
-        if turnTimes.isEmpty && slides.isEmpty && rings.isEmpty {
+        if turnTimes.isEmpty && slides.isEmpty && rings.isEmpty && controlHovers.isEmpty && numberFaces.isEmpty {
             motionSubscription?.cancel()
             motionSubscription = nil
         }
@@ -88,7 +107,73 @@ extension RealityWindowScene {
             if t == 1 { slides.removeValue(forKey: id) }
             else { slides[id] = slide }
         }
+        for (id, var hover) in controlHovers {
+            hover.elapsed += step
+            let progress = hover.progress
+            controlHoverLevels[id] = progress
+            drawControlHover(id, markID: hover.markID, highlight: hover.highlightColor,
+                             progress: progress, enabled: hover.enabled)
+            if hover.elapsed >= hover.duration {
+                controlHoverLevels[id] = hover.to
+                controlHovers.removeValue(forKey: id)
+            } else {
+                controlHovers[id] = hover
+            }
+        }
+        for (key, weakFace) in numberFaces {
+            guard let face = weakFace.value else { numberFaces.removeValue(forKey: key); continue }
+            if !face.advance(by: delta) { numberFaces.removeValue(forKey: key) }
+        }
         retireClockIfIdle()
+    }
+
+    func setControlHover(_ id: UUID, markID: UUID, highlight: NSColor, target: Float, enabled: Bool, animated: Bool) {
+        let clamped = enabled ? min(1, max(0, target)) : 0
+        let current = controlHovers[id]?.progress ?? controlHoverLevels[id] ?? 0
+        guard animated, stage?.suspended == false, abs(current - clamped) > 1e-4 else {
+            controlHovers.removeValue(forKey: id)
+            controlHoverLevels[id] = clamped
+            drawControlHover(id, markID: markID, highlight: highlight, progress: clamped, enabled: enabled)
+            retireClockIfIdle()
+            return
+        }
+        let duration = clamped > current ? 0.24 : 0.18
+        controlHovers[id] = ControlHover(markID: markID, highlightColor: highlight,
+                                         from: current, to: clamped, duration: duration, enabled: enabled)
+        controlHoverLevels[id] = current
+        drawControlHover(id, markID: markID, highlight: highlight, progress: current, enabled: enabled)
+        startMotionClock()
+    }
+
+    private func drawControlHover(_ id: UUID, markID: UUID, highlight: NSColor, progress: Float, enabled: Bool) {
+        let level = CGFloat(enabled ? min(1, max(0, progress)) : 0)
+        let steady = level <= 0 || level >= 1
+        let base = NSColor(DashboardTheme.graphite)
+        let color: NSColor
+        if level <= 0 { color = base }
+        else if level >= 1 { color = highlight }
+        else { color = base.blended(withFraction: level, of: highlight) ?? base }
+        if let item = items[id] {
+            var style = item.style
+            style.color = color
+            style.highlighted = level > 0
+            style.enabled = enabled
+            // Only steady-state endpoints belong in the shared material cache.
+            let mat = steady ? material(style) : Self.makeMaterial(style)
+            item.entity.model?.materials = [mat]
+        }
+        if let mark = items[markID] {
+            let showMark = level > 0
+            controlHoverMarkVisible[markID] = showMark
+            mark.entity.isEnabled = showMark
+            if showMark, case .glyph(let asset) = mark.style.shape {
+                var style = mark.style
+                let darkInk = NSColor(white: 0.09, alpha: 1)
+                style.color = level >= 1 ? darkInk : (color.blended(withFraction: level, of: darkInk) ?? color)
+                let mat = steady ? material(style) : Self.makeMaterial(style)
+                (mark.entity.findEntity(named: asset.rawValue) as? ModelEntity)?.model?.materials = [mat]
+            }
+        }
     }
 
     func updateSwitch(_ id: UUID, on: Bool, previous: Bool?, animated: Bool) {

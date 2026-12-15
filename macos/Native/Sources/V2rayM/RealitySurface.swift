@@ -25,6 +25,34 @@ enum RealityShape: Hashable {
     }
 }
 
+struct SurfaceTransform: Equatable {
+    var angle: Double = 0
+    var tilt: Double = 0
+    var faceScale: CGFloat = 1
+}
+
+struct SurfaceAttachment: Equatable {
+    var viewportID: UUID? = nil
+    var parentID: UUID? = nil
+    var layoutFrame: CGRect? = nil
+    var facePoint: CGPoint? = nil
+    var rowOffset: CGFloat? = nil
+    var insidePage = false
+}
+
+struct SurfaceControlState: Equatable {
+    var flipToken = 0
+    var allowsFlip = true
+    var switchOn: Bool? = nil
+    var progress: Double? = nil
+    var progressOffset: Double = 0
+}
+
+struct SurfaceRingBehavior: Equatable {
+    var animates = false
+    var pauses = false
+}
+
 struct RealitySurfaceStyle: Equatable {
     var shape: RealityShape = .panel(10)
     var color = NSColor(DashboardTheme.panel)
@@ -33,23 +61,68 @@ struct RealitySurfaceStyle: Equatable {
     var highlighted = false
     var selected = false
     var enabled = true
-    var angle: Double = 0
-    var tilt: Double = 0
-    var faceScale: CGFloat = 1
-    var viewportID: UUID? = nil
-    var parentID: UUID? = nil
-    var layoutFrame: CGRect?
-    var facePoint: CGPoint?
-    var rowOffset: CGFloat? = nil
-    var insidePage = false
     var visible = true
-    var flipToken = 0
-    var allowsFlip = true
-    var switchOn: Bool? = nil
-    var progress: Double? = nil
-    var progressOffset: Double = 0
-    var animatesRing = false
-    var pausesRing = false
+    var transform = SurfaceTransform()
+    var attachment = SurfaceAttachment()
+    var control = SurfaceControlState()
+    var ring = SurfaceRingBehavior()
+
+    var angle: Double { get { transform.angle } set { transform.angle = newValue } }
+    var tilt: Double { get { transform.tilt } set { transform.tilt = newValue } }
+    var faceScale: CGFloat { get { transform.faceScale } set { transform.faceScale = newValue } }
+    var viewportID: UUID? { get { attachment.viewportID } set { attachment.viewportID = newValue } }
+    var parentID: UUID? { get { attachment.parentID } set { attachment.parentID = newValue } }
+    var layoutFrame: CGRect? { get { attachment.layoutFrame } set { attachment.layoutFrame = newValue } }
+    var facePoint: CGPoint? { get { attachment.facePoint } set { attachment.facePoint = newValue } }
+    var rowOffset: CGFloat? { get { attachment.rowOffset } set { attachment.rowOffset = newValue } }
+    var insidePage: Bool { get { attachment.insidePage } set { attachment.insidePage = newValue } }
+    var flipToken: Int { get { control.flipToken } set { control.flipToken = newValue } }
+    var allowsFlip: Bool { get { control.allowsFlip } set { control.allowsFlip = newValue } }
+    var switchOn: Bool? { get { control.switchOn } set { control.switchOn = newValue } }
+    var progress: Double? { get { control.progress } set { control.progress = newValue } }
+    var progressOffset: Double { get { control.progressOffset } set { control.progressOffset = newValue } }
+    var animatesRing: Bool { get { ring.animates } set { ring.animates = newValue } }
+    var pausesRing: Bool { get { ring.pauses } set { ring.pauses = newValue } }
+
+    init(shape: RealityShape = .panel(10),
+         color: NSColor = NSColor(DashboardTheme.panel),
+         depth: Float = 6,
+         level: Float = 10,
+         highlighted: Bool = false,
+         selected: Bool = false,
+         enabled: Bool = true,
+         angle: Double = 0,
+         tilt: Double = 0,
+         faceScale: CGFloat = 1,
+         viewportID: UUID? = nil,
+         parentID: UUID? = nil,
+         layoutFrame: CGRect? = nil,
+         facePoint: CGPoint? = nil,
+         rowOffset: CGFloat? = nil,
+         insidePage: Bool = false,
+         visible: Bool = true,
+         flipToken: Int = 0,
+         allowsFlip: Bool = true,
+         switchOn: Bool? = nil,
+         progress: Double? = nil,
+         progressOffset: Double = 0,
+         animatesRing: Bool = false,
+         pausesRing: Bool = false) {
+        self.shape = shape
+        self.color = color
+        self.depth = depth
+        self.level = level
+        self.highlighted = highlighted
+        self.selected = selected
+        self.enabled = enabled
+        self.visible = visible
+        self.transform = SurfaceTransform(angle: angle, tilt: tilt, faceScale: faceScale)
+        self.attachment = SurfaceAttachment(viewportID: viewportID, parentID: parentID, layoutFrame: layoutFrame,
+                                            facePoint: facePoint, rowOffset: rowOffset, insidePage: insidePage)
+        self.control = SurfaceControlState(flipToken: flipToken, allowsFlip: allowsFlip, switchOn: switchOn,
+                                           progress: progress, progressOffset: progressOffset)
+        self.ring = SurfaceRingBehavior(animates: animatesRing, pauses: pausesRing)
+    }
 }
 
 private struct RealitySceneKey: EnvironmentKey {

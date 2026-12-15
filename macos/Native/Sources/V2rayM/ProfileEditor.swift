@@ -5,6 +5,7 @@ struct ProfileEditor: View {
     let profile: Profile
     @EnvironmentObject private var model: AppModel
     var navigationRequest = 0
+    var parentExitRequest = 0
     var navigate: (() -> Void)?
     private enum Navigation { case list, page, reload }
     @State private var exit = EditorExit(Navigation.list)
@@ -19,19 +20,20 @@ struct ProfileEditor: View {
     @State private var section = "基本信息"
     private var dirty: Bool { loaded && value != original }
     private var simple: Bool { !["custom", "outbound", "policygroup", "proxychain"].contains(value["configType"].text.lowercased()) }
+    private static let networkPresets = ["raw", "xhttp", "ws", "grpc", "httpupgrade"]
+    private static let securityPresets = ["", "tls", "reality"]
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Button { request(.list) } label: {
-                    RealityLabel(title: "节点", asset: .back)
-                }.disabled(saving)
-                Divider().frame(height: 20)
-                Text("配置节点").font(AppFont.title)
-                Text(profile.remarks).font(AppFont.caption).foregroundStyle(DashboardTheme.muted).lineLimit(1)
-                Spacer()
-                Text(dirty ? "未保存" : "").font(AppFont.caption).foregroundStyle(DashboardTheme.warning).frame(width: 56)
-            }
-            Divider()
+        let parsedTransport = try? SettingsValue.parse(value["transportExtra"].text)
+        InlineEditorScaffold(
+            backTitle: "节点", backHelp: "返回节点列表",
+            title: "配置节点", subtitle: profile.remarks,
+            dirty: dirty, working: saving,
+            statusText: result, statusIsError: failed,
+            confirmingDiscard: $exit.confirming,
+            onBack: { request(.list) },
+            onConfirmDiscard: finishReturn
+        ) {
             if loaded {
                 if simple {
                     RealitySegments(title: "配置分类", selection: $section, options: ["基本信息", "传输与 TLS", "扩展配置"])
@@ -49,20 +51,24 @@ struct ProfileEditor: View {
                             field("服务器", "address")
                             field("端口", "port")
                             field("用户名称", "username")
-                            HStack { Text("密码 / UUID").frame(width: 110, alignment: .leading)
-                                SecureField("密码 / UUID", text: binding("password")) }
+                            HStack {
+                                Text("密码 / UUID").frame(width: 110, alignment: .leading)
+                                SecureField("密码 / UUID", text: binding("password"))
+                            }
                         } else if section == "传输与 TLS" {
-                            field("传输方式", "network")
-                            extraField("Host", key: "Host")
-                            extraField("路径", key: "Path")
-                            if value["network"].text == "xhttp" { extraField("XHTTP 模式", key: "XhttpMode") }
+                            presetField("传输方式", "network", presets: Self.networkPresets) { $0 }
+                            extraField("Host", key: "Host", cached: parsedTransport)
+                            extraField("路径", key: "Path", cached: parsedTransport)
+                            if value["network"].text == "xhttp" {
+                                extraField("XHTTP 模式", key: "XhttpMode", cached: parsedTransport)
+                            }
                             if value["network"].text == "grpc" {
-                                extraField("服务名称", key: "GrpcServiceName")
-                                extraField("Authority", key: "GrpcAuthority")
+                                extraField("服务名称", key: "GrpcServiceName", cached: parsedTransport)
+                                extraField("Authority", key: "GrpcAuthority", cached: parsedTransport)
                             }
                             Text("传输方式例如 raw、xhttp、ws、grpc；更多参数在扩展配置中修改。")
                                 .font(AppFont.caption).foregroundStyle(DashboardTheme.muted)
-                            field("安全类型", "streamSecurity")
+                            presetField("安全类型", "streamSecurity", presets: Self.securityPresets) { $0.isEmpty ? "无" : $0 }
                             field("SNI", "sni")
                             field("ALPN", "alpn")
                             field("指纹", "fingerprint")
@@ -72,7 +78,7 @@ struct ProfileEditor: View {
                                 field("证书校验名称", "verifyPeerCertByName")
                                 if value["cert"].text.isEmpty { field("证书 SHA-256", "certSha") }
                                 else { Text("此节点使用已导入的 PEM 证书校验对端。").font(AppFont.caption).foregroundStyle(DashboardTheme.muted) }
-                                if ["true","1"].contains(value["allowInsecure"].text.lowercased()) {
+                                if ["true", "1"].contains(value["allowInsecure"].text.lowercased()) {
                                     Text("已保留旧版“允许不安全证书”标记。当前 Xray 仍会校验证书。")
                                         .font(AppFont.caption).foregroundStyle(DashboardTheme.muted)
                                 }
@@ -83,37 +89,31 @@ struct ProfileEditor: View {
                             Text("传输扩展（JSON，包括 XHTTP 模式、路径、Host 和 extra）").foregroundStyle(DashboardTheme.muted)
                             TextEditor(text: binding("transportExtra")).scrollIndicators(.never).scrollContentBackground(.hidden).padding(5).modifier(RealityEditorSurface()).frame(height: 145)
                         }
-                    }.textFieldStyle(RealityTextFieldStyle()).padding(2)
+                    }.textFieldStyle(RealityTextFieldStyle()).padding(2).background(SettingsWheelScroll())
                 }.scrollIndicators(.never).realityClipped().disabled(saving)
             } else {
                 Spacer()
-                if failed { Button("重新加载") { Task { await load() } } }
-                else { RealityBusyIndicator() }
+                if failed { Button("重新加载") { Task { await load() } }.frame(maxWidth: .infinity) }
+                else { RealityBusyIndicator().frame(maxWidth: .infinity) }
+                Spacer()
             }
-            Spacer(minLength: 0)
-            Divider()
-            HStack {
-                Text(result).font(AppFont.caption).foregroundStyle(failed ? DashboardTheme.warning : DashboardTheme.muted)
-                    .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
-                InlineActivityIndicator(active: saving)
-                if needsReload && loaded {
-                    Button("重新载入") { request(.reload) }.disabled(saving)
-                }
-                Button("保存节点") { Task { await save() } }
-                    .disabled(!loaded || saving || !model.ready || model.busy || model.moduleUpdateActive || !dirty)
-            }.frame(height: 32)
-        }.padding(16).frame(maxWidth: .infinity, maxHeight: .infinity).font(AppFont.body)
-            .buttonStyle(HoverButtonStyle())
-            .task { await load() }
-            .onChange(of: navigationRequest) { request(.page) }
-            .confirmationDialog("放弃未保存的修改？", isPresented: $exit.confirming) {
-                Button("放弃修改", role: .destructive) { finishReturn() }
-                Button("继续编辑", role: .cancel) {}
+        } footerActions: {
+            if needsReload && loaded {
+                Button("重新载入") { request(.reload) }.disabled(saving)
             }
+            Button("保存节点") { Task { await save() } }
+                .keyboardShortcut("s", modifiers: .command)
+                .disabled(!loaded || saving || !model.ready || model.busy || model.moduleUpdateActive || !dirty)
+        }
+        .task { await load() }
+        .onChange(of: navigationRequest) { request(.page) }
+        .onChange(of: parentExitRequest) { request(.list) }
     }
+
     private func request(_ destination: Navigation) {
         if exit.request(destination, dirty: dirty, blocked: saving) { finishReturn() }
     }
+
     private func finishReturn() {
         switch exit.destination {
         case .list: close()
@@ -121,15 +121,28 @@ struct ProfileEditor: View {
         case .reload: Task { saving = true; await load(); saving = false }
         }
     }
+
     private func binding(_ key: String) -> Binding<String> {
         Binding(get: { value[key].text }, set: { value[key] = .string($0) })
     }
-    private func extraField(_ label: String, key: String) -> some View {
+
+    private func presetField(_ label: String, _ key: String, presets: [String], title: @escaping (String) -> String) -> some View {
+        HStack {
+            Text(label).frame(width: 110, alignment: .leading)
+            TextField(label, text: binding(key), prompt: Text(label))
+            RealityMenuButton(title: "常用" + label, caption: "常用", values: presets,
+                              selected: presets.contains(value[key].text) ? value[key].text : nil,
+                              name: title) { chosen in
+                value[key] = .string(chosen)
+            }.frame(width: 68)
+        }
+    }
+
+    private func extraField(_ label: String, key: String, cached: SettingsValue?) -> some View {
         HStack {
             Text(label).frame(width: 110, alignment: .leading)
             TextField(label, text: Binding(get: {
-                let extra = try? SettingsValue.parse(value["transportExtra"].text)
-                return extra?[key].text ?? ""
+                cached?[key].text ?? ""
             }, set: { text in
                 do {
                     var extra = value["transportExtra"].text.isEmpty ? SettingsValue.object([:]) : try SettingsValue.parse(value["transportExtra"].text)
@@ -140,14 +153,20 @@ struct ProfileEditor: View {
             }))
         }
     }
+
     private func field(_ label: String, _ key: String, placeholder: String? = nil) -> some View {
-        HStack { Text(label).frame(width: 110, alignment: .leading); TextField(label, text: binding(key), prompt: Text(placeholder ?? label)) }
+        HStack {
+            Text(label).frame(width: 110, alignment: .leading)
+            TextField(label, text: binding(key), prompt: Text(placeholder ?? label))
+        }
     }
+
     @MainActor private func load() async {
         failed = false; result = ""
         do { value = try await model.profileDocument(id: profile.id); original = value; loaded = true; needsReload = false }
         catch { failed = true; result = error.localizedDescription }
     }
+
     @MainActor private func save() async {
         guard !saving else { return }
         saving = true; failed = false

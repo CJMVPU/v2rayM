@@ -87,11 +87,24 @@ struct ModuleUpdateRow: View {
 private struct UpdateDetails: View {
     let text: String
     var body: some View {
-        RealityWindow {
-            ScrollView(showsIndicators: false) {
-                Text(text).font(AppFont.body).textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(14).background(SettingsWheelScroll())
-            }.realityClipped().realityCard(radius: 8).padding(3)
-        }.frame(width: 390, height: 180)
+        ScrollView(showsIndicators: false) {
+            Text(text).font(AppFont.body).foregroundStyle(DashboardTheme.text)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(14)
+                .background(SettingsWheelScroll())
+        }
+        .scrollIndicators(.never)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(DashboardTheme.panel)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .stroke(DashboardTheme.line.opacity(0.6), lineWidth: 0.5)
+                )
+        )
+        .padding(3)
+        .background(DashboardTheme.background)
+        .environment(\.colorScheme, .dark)
+        .frame(width: 390, height: 180)
     }
 }

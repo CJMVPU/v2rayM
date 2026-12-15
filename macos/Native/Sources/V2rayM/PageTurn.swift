@@ -86,6 +86,7 @@ struct PageTurnHost<Content: View>: NSViewRepresentable {
             .environment(\.realityViewport, nil)
             .environment(\.insideRealitySolid, false)
             .environment(\.realityContentVisible, true)
+            .environment(\.windowVisibility, context.environment.windowVisibility)
             .environment(\.dashboardMotionEnabled, context.environment.dashboardMotionEnabled)
             .environment(\.dashboardVisibilityOverride, context.environment.dashboardVisibilityOverride)
             .environment(\.scenePhase, context.environment.scenePhase)

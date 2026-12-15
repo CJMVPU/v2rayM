@@ -1,11 +1,15 @@
 import AppKit
+import Combine
 import V2rayMKit
 
 @MainActor final class StatusBarController: NSObject, NSMenuDelegate {
     private let item: NSStatusItem
     private let model: () -> AppModel?
     private let show: () -> Void
-    private var appearanceTask: Task<Void, Never>?
+    private weak var observedModel: AppModel?
+    private var subscriptions: [AnyCancellable] = []
+    private var refreshQueued = false
+    private var stalenessTask: Task<Void, Never>?
     private var lastMode: MenuBarMode?
 
     init(model: @escaping () -> AppModel?, show: @escaping () -> Void) {
@@ -24,18 +28,50 @@ import V2rayMKit
         let menu = NSMenu(title: "v2rayM"); menu.delegate = self; menu.autoenablesItems = false
         menu.font = NSFont(name: AppFont.postScriptName, size: 13) ?? .menuFont(ofSize: 13)
         item.menu = menu
+        bindModelIfNeeded()
         refreshAppearance()
-        appearanceTask = Task { @MainActor [weak self] in
-            while !Task.isCancelled {
-                self?.refreshAppearance()
-                do { try await Task.sleep(for: .seconds(1)) } catch { break }
-            }
+    }
+    deinit { stalenessTask?.cancel() }
+
+    func bindModelIfNeeded() {
+        guard let current = model(), observedModel !== current else { return }
+        observedModel = current
+        subscriptions.removeAll()
+        for publisher in [current.objectWillChange, current.telemetry.objectWillChange] {
+            subscriptions.append(publisher.sink { [weak self] _ in
+                self?.scheduleRefresh()
+            })
+        }
+        refreshAppearance()
+    }
+
+    private func scheduleRefresh() {
+        guard !refreshQueued else { return }
+        refreshQueued = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.refreshQueued = false
+            self.refreshAppearance()
         }
     }
-    deinit { appearanceTask?.cancel() }
+
+    private func scheduleStalenessCheck(for current: AppModel, state: DashboardStatus, now: Date) {
+        stalenessTask?.cancel()
+        stalenessTask = nil
+        guard current.ready, let lastRefresh = current.lastStatusRefresh, state != .stale, state != .offline else { return }
+        let remaining = 8.05 - now.timeIntervalSince(lastRefresh)
+        guard remaining > 0 else { return }
+        stalenessTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .seconds(remaining)) } catch { return }
+            self?.refreshAppearance()
+        }
+    }
+
     private func refreshAppearance() {
+        bindModelIfNeeded()
         guard let current = model() else { return }
-        let state = current.displayStatus(at: Date())
+        let now = Date()
+        let state = current.displayStatus(at: now)
         let mode = MenuBarMode(state)
         if mode != lastMode {
             item.button?.image = MenuBarIcon.image(for: mode)
@@ -44,6 +80,7 @@ import V2rayMKit
         let label = "v2rayM · " + (mode == .attention ? state.title : mode.label)
         item.button?.toolTip = label
         item.button?.setAccessibilityLabel(label)
+        scheduleStalenessCheck(for: current, state: state, now: now)
     }
     func menuNeedsUpdate(_ menu: NSMenu) {
         refreshAppearance()
@@ -51,12 +88,12 @@ import V2rayMKit
         let open = NSMenuItem(title: "显示主页", action: #selector(showWindow), keyEquivalent: "")
         open.target = self; menu.addItem(open)
         let current = model()
-        let system = NSMenuItem(title: "代理模式", action: #selector(toggleSystemProxy), keyEquivalent: "")
+        let system = NSMenuItem(title: "系统代理", action: #selector(toggleSystemProxy), keyEquivalent: "")
         system.target = self
         system.state = systemRequested(current) ? .on : .off
         system.isEnabled = current?.canToggle(.system) == true
         menu.addItem(system)
-        let tun = NSMenuItem(title: "tun模式", action: #selector(toggleTunMode), keyEquivalent: "")
+        let tun = NSMenuItem(title: "TUN", action: #selector(toggleTunMode), keyEquivalent: "")
         tun.target = self
         tun.state = current?.desiredMode == .tun ? .on : .off
         tun.isEnabled = current?.canToggle(.tun) == true && current?.tun != nil

@@ -15,8 +15,13 @@ struct DashboardTrendPlot: NSViewRepresentable {
     private let realityAnchor = RealitySurfaceAnchor()
     private let realityPlot = RealityPlotModel()
     private weak var sceneOwner: RealityWindowScene?
-    private let grid = CAShapeLayer(), baseline = CAShapeLayer(), clip = CALayer()
-    private let held = CALayer()
+    private let clip = CALayer()
+    private var gridPath: CGPath?
+    private var baselinePath: CGPath?
+    private let gridColor = NSColor.white.withAlphaComponent(0.08).cgColor
+    private let baselineColor = NSColor.white.withAlphaComponent(0.13).cgColor
+    private var heldStrokes: [RealityPlotStroke] = []
+    private var heldOpacity: Float = 1
     private var seenResume: Date?
     private var frozenSnapshotDate: Date?
     private var frozenDisplayDate: Date?
@@ -51,7 +56,7 @@ struct DashboardTrendPlot: NSViewRepresentable {
     private var settledCeiling: Double?
     private var completedBlendAt: Date?
     private(set) var blendFraction = 1.0
-    var hasHeldFrame: Bool { !(held.sublayers ?? []).isEmpty }
+    var hasHeldFrame: Bool { !heldStrokes.isEmpty }
     let clock = DashboardDisplayClock()
     private var configuration: TrendFrameConfiguration?
     private var screenObserver: NSObjectProtocol?
@@ -60,19 +65,17 @@ struct DashboardTrendPlot: NSViewRepresentable {
     private(set) var gridBuilds = 0
     override init(frame: NSRect = .zero) {
         super.init(frame: frame)
-        for (shape, alpha) in [(grid, 0.08), (baseline, 0.13)] {
-            shape.fillColor = nil; shape.strokeColor = NSColor.white.withAlphaComponent(alpha).cgColor
-            shape.lineWidth = 0.5; shape.contentsScale = 2; layer?.addSublayer(shape)
-        }
-        clip.masksToBounds = true; layer?.addSublayer(clip)
-        clip.addSublayer(held); clip.addSublayer(old.root); clip.addSublayer(current.root)
+        clip.masksToBounds = true
+        layer?.addSublayer(clip)
+        clip.addSublayer(old.root)
+        clip.addSublayer(current.root)
         clock.onFrame = { [weak self] in self?.renderFrame(at: $0) }
         addSubview(realityAnchor)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) unavailable") }
     func setScene(_ scene: RealityWindowScene?) {
         sceneOwner = scene
-        grid.isHidden = scene != nil; baseline.isHidden = scene != nil; clip.isHidden = scene != nil
+        clip.isHidden = scene != nil
         realityAnchor.frame = bounds
         realityAnchor.configure(scene: scene, style: .init(shape: .panel(0), color: NSColor(DashboardTheme.background), depth: 0.1, level: 5, insidePage: true))
         scene?.attachDrawing(realityPlot.entity, to: realityAnchor.surfaceID)
@@ -101,7 +104,9 @@ struct DashboardTrendPlot: NSViewRepresentable {
                 && !fromSamples.isEmpty && !configuration.input.samples.isEmpty
                 && gap > 0 && gap < TrafficTrend.duration
             if canGlide, let fromDate {
-                withoutActions { held.sublayers = nil; old.clear() }
+                heldStrokes = []
+                heldOpacity = 1
+                withoutActions { old.clear() }
                 glide = GlideBridge(fromDate: fromDate, fromCeiling: fromCeiling,
                                     frozenSamples: fromSamples, startedAt: date,
                                     duration: TrafficTrendCatchUp.bridgeDuration(for: gap))
@@ -134,28 +139,9 @@ struct DashboardTrendPlot: NSViewRepresentable {
     /// Freeze actual paths, viewport offsets and partially blended opacities.
     /// Repeated hide/show therefore starts at exactly the last drawn composition.
     private func captureVisibleFrame() {
-        let copies: [CAShapeLayer] = [held, old.root, current.root].flatMap { group -> [CAShapeLayer] in
-            guard !group.isHidden, group.opacity > 0 else { return [] }
-            return (group.sublayers ?? []).compactMap { layer in
-                guard let shape = layer as? CAShapeLayer, let path = shape.path, !path.isEmpty else { return nil }
-                let opacity = group.opacity * shape.opacity
-                guard opacity >= 1.0 / 255 else { return nil }
-                let copy = CAShapeLayer()
-                copy.path = path
-                copy.strokeColor = shape.strokeColor
-                copy.fillColor = shape.fillColor
-                copy.lineWidth = shape.lineWidth
-                copy.lineCap = shape.lineCap
-                copy.lineJoin = shape.lineJoin
-                copy.contentsScale = shape.contentsScale
-                copy.position = CGPoint(x: group.position.x + shape.position.x, y: 0)
-                copy.opacity = opacity
-                return copy
-            }
-        }
+        heldStrokes = plotStrokes().filter { $0.opacity >= 1.0 / 255 }
+        heldOpacity = 1
         withoutActions {
-            held.sublayers = copies
-            held.opacity = 1
             old.clear(); current.clear()
         }
     }
@@ -198,11 +184,12 @@ struct DashboardTrendPlot: NSViewRepresentable {
             let start = blendStart ?? date
             blendStart = start
             blendFraction = configuration.reduceMotion ? 1 : TrafficTrendCatchUp.progress(after: date.timeIntervalSince(start))
-            withoutActions { held.opacity = Float(1 - blendFraction) }
+            heldOpacity = Float(1 - blendFraction)
             update(input: frame.input, date: frame.date, ceiling: configuration.maximum,
                    reveal: 1, opacity: blendFraction)
             if blendFraction >= 1 {
-                withoutActions { held.sublayers = nil }
+                heldStrokes = []
+                heldOpacity = 1
                 settledSample = frame.input.samples.last?.date
                 settledCeiling = configuration.maximum
                 completedBlendAt = date
@@ -253,7 +240,7 @@ struct DashboardTrendPlot: NSViewRepresentable {
     override func layout() {
         super.layout()
         withoutActions {
-            clip.frame = bounds
+            if !clip.isHidden { clip.frame = bounds }
             if gridSize != bounds.size {
                 gridSize = bounds.size; gridBuilds += 1
                 let lines = CGMutablePath(), bottom = CGMutablePath()
@@ -262,7 +249,7 @@ struct DashboardTrendPlot: NSViewRepresentable {
                     let y = 3 + Double(index) / 6 * max(0, bounds.height - 6)
                     path.move(to: CGPoint(x: 0, y: y)); path.addLine(to: CGPoint(x: bounds.width, y: y))
                 }
-                grid.path = lines; baseline.path = bottom
+                gridPath = lines; baselinePath = bottom
             }
             current.resize(bounds.size); old.resize(bounds.size)
         }
@@ -287,16 +274,21 @@ struct DashboardTrendPlot: NSViewRepresentable {
     private func updateRealityPlot() {
         guard sceneOwner != nil else { return }
         var strokes: [RealityPlotStroke] = []
-        for shape in [grid, baseline] {
-            if let path = shape.path, let color = shape.strokeColor { strokes.append(.init(path: path, color: color, width: shape.lineWidth)) }
-        }
+        if let gridPath { strokes.append(.init(path: gridPath, color: gridColor, width: 0.5)) }
+        if let baselinePath { strokes.append(.init(path: baselinePath, color: baselineColor, width: 0.5)) }
         strokes += plotStrokes()
         realityPlot.update(strokes, size: bounds.size)
         sceneOwner?.attachDrawing(realityPlot.entity, to: realityAnchor.surfaceID)
     }
     func plotStrokes() -> [RealityPlotStroke] {
         var strokes: [RealityPlotStroke] = []
-        for group in [held, old.root, current.root] where !group.isHidden && group.opacity > 0 {
+        if heldOpacity > 0 {
+            for var stroke in heldStrokes {
+                stroke.opacity *= heldOpacity
+                if stroke.opacity >= 1.0 / 255 { strokes.append(stroke) }
+            }
+        }
+        for group in [old.root, current.root] where !group.isHidden && group.opacity > 0 {
             for case let shape as CAShapeLayer in group.sublayers ?? [] {
                 if let path = shape.path, !path.isEmpty, let color = shape.strokeColor ?? shape.fillColor {
                     strokes.append(.init(path: path, color: color, width: shape.strokeColor == nil ? 1.2 : shape.lineWidth,

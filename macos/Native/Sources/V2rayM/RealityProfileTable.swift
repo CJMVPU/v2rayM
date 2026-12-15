@@ -31,9 +31,10 @@ struct RealityProfileTable: View {
                             Button("删除节点", role: .destructive) { delete(profile) }.disabled(controlsDisabled)
                         }
                     }
-                }
+                }.background(SettingsWheelScroll())
             }
             .realityClipped()
+            .onAppear { if !profiles.isEmpty { focused = true } }
             .onChange(of: selection, initial: true) { previous, current in
                 // The initial callback receives the same value twice. A late
                 // status instead changes nil to an ID. Leave manual row changes alone.
@@ -79,7 +80,7 @@ struct RealityProfileRow: View {
         Button(action: action) {
             HStack(spacing: 14) {
                 HStack(spacing: 8) {
-                    RealityGlyph(asset: profile.isCurrent ? .current : .circle, color: profile.isCurrent ? Color.green : DashboardTheme.muted)
+                    RealityGlyph(asset: profile.isCurrent ? .current : .circle, color: profile.isCurrent ? DashboardTheme.directUpload : DashboardTheme.muted)
                     Text(name).lineLimit(1).help(name)
                 }.frame(width: 304, alignment: .leading)
                 cell("协议", profile.protocol.uppercased(), width: 62)

@@ -1,6 +1,5 @@
 import RealityKit
 import AppKit
-import Combine
 
 /// Text metrics and bitmaps come from AppKit. Each character is an instance
 /// on the card's front face. Only a changed digit rolls and softens.
@@ -37,7 +36,7 @@ import Combine
     private var current: [Letter] = []
     private var moving: [Transition] = []
     private var elapsed = 0.0
-    private var subscription: (any Cancellable)?
+    private weak var motionOwner: RealityWindowScene?
 
     func reset() {
         settle()
@@ -45,8 +44,8 @@ import Combine
         current.removeAll()
     }
     func settle() {
-        subscription?.cancel()
-        subscription = nil
+        motionOwner?.unregisterNumberFace(self)
+        motionOwner = nil
         for change in moving {
             if change.incoming {
                 change.letter.model.position.y = 0
@@ -55,6 +54,16 @@ import Combine
             } else { change.letter.model.removeFromParent() }
         }
         moving.removeAll()
+    }
+    func advance(by delta: Double) -> Bool {
+        guard !moving.isEmpty else { motionOwner = nil; return false }
+        elapsed += max(0, delta)
+        if elapsed >= 0.45 {
+            settle()
+            return false
+        }
+        draw(Float(elapsed / 0.45))
+        return true
     }
     func display(_ text: String, size: CGFloat, roll: Bool, fade: Bool, scene: RealityWindowScene,
                  glyphFor: (Character) -> Glyph?) {
@@ -88,14 +97,8 @@ import Combine
         guard !moving.isEmpty, let stage = scene.stage, !stage.suspended else { settle(); return }
         elapsed = 0
         draw(0)
-        subscription = stage.renderer.scene.subscribe(to: SceneEvents.Update.self) { [weak self] event in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                self.elapsed += max(0, event.deltaTime)
-                if self.elapsed >= 0.45 { self.settle() }
-                else { self.draw(Float(self.elapsed / 0.45)) }
-            }
-        }
+        motionOwner = scene
+        scene.registerNumberFace(self)
     }
     private func draw(_ t: Float) {
         let eased = t*t*(3-2*t)

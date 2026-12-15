@@ -38,11 +38,21 @@ struct BackupSettingsFields: View {
             }.disabled(dirty)
         }
         SettingsCard(title: "WebDAV", symbol: .network) {
-            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
-                GridRow { Text("服务器"); TextField("https://", text: binding("url")) }
-                GridRow { Text("目录"); TextField("v2rayN_backup", text: binding("dirName")) }
-                GridRow { Text("用户名"); TextField("", text: binding("userName")) }
-                GridRow { Text("密码"); SecureField(settings["hasPassword"].flag ? "已保存" : "", text: binding("password")) }
+            SettingsFieldRow(title: "服务器") {
+                TextField("https://", text: binding("url"))
+                    .textFieldStyle(RealityTextFieldStyle()).accessibilityLabel("服务器")
+            }
+            SettingsFieldRow(title: "目录") {
+                TextField("v2rayN_backup", text: binding("dirName"))
+                    .textFieldStyle(RealityTextFieldStyle()).accessibilityLabel("目录")
+            }
+            SettingsFieldRow(title: "用户名") {
+                TextField("", text: binding("userName"))
+                    .textFieldStyle(RealityTextFieldStyle()).accessibilityLabel("用户名")
+            }
+            SettingsFieldRow(title: "密码") {
+                SecureField(settings["hasPassword"].flag ? "已保存" : "", text: binding("password"))
+                    .textFieldStyle(RealityTextFieldStyle()).accessibilityLabel("密码")
             }
             HStack {
                 Button("测试连接") { perform("WebDAV 读写验证通过") { try await model.settingsWrite { try await $0.checkWebDAV() } } }
