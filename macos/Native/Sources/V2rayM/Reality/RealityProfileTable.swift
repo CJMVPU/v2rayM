@@ -14,7 +14,7 @@ struct RealityProfileTable: View {
     let delete: (Profile) -> Void
     @FocusState private var focused: Bool
     var body: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: 6) {
             HStack(spacing: 14) {
                 headerCell("节点名称", width: 304, alignment: .leading)
                 headerCell("协议", width: 62, alignment: .leading)
@@ -24,15 +24,13 @@ struct RealityProfileTable: View {
                 headerCell("延迟", width: 75, alignment: .trailing)
             }
             .padding(.horizontal, 12)
-            .padding(.bottom, 3)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .overlay(alignment: .bottom) {
-                Rectangle().fill(DashboardTheme.line.opacity(0.55)).frame(height: 0.5)
-            }
+            .frame(height: 22)
+            .realityField()
             .accessibilityHidden(true)
             ScrollViewReader { proxy in
                 ScrollView(showsIndicators: false) {
-                    LazyVStack(spacing: PageLayout.gap) {
+                    LazyVStack(spacing: 5) {
                         ForEach(profiles) { profile in
                             RealityProfileRow(profile: profile, selected: selection == profile.id) {
                                 selection = profile.id; focused = true
@@ -101,28 +99,70 @@ struct RealityProfileRow: View {
         [profile.isCurrent ? "当前节点" : nil, "协议 " + profile.protocol.uppercased(), "传输 " + network, "TLS " + security,
          "服务器 " + server, "延迟 " + delay].compactMap { $0 }.joined(separator: "，")
     }
+    private var securityColor: Color {
+        if security == "REALITY" { return DashboardTheme.accent.opacity(0.88) }
+        if security == "—" { return DashboardTheme.muted.opacity(0.55) }
+        return selected ? DashboardTheme.text.opacity(0.88) : DashboardTheme.text.opacity(0.75)
+    }
     var body: some View {
         Button(action: action) {
             HStack(spacing: 14) {
                 HStack(spacing: 8) {
-                    RealityGlyph(asset: profile.isCurrent ? .current : .circle, color: profile.isCurrent ? DashboardTheme.directUpload : DashboardTheme.muted)
+                    RealityGlyph(asset: profile.isCurrent ? .current : .circle, size: 12,
+                                 color: profile.isCurrent ? DashboardTheme.directUpload : (selected ? DashboardTheme.accent : DashboardTheme.muted))
                     Text(name)
                         .foregroundStyle(profile.isCurrent ? DashboardTheme.directUpload : DashboardTheme.text)
                         .lineLimit(1).help(name)
                 }.frame(width: 304, alignment: .leading)
-                cell("协议", profile.protocol.uppercased(), width: 62)
+                HStack(spacing: 0) {
+                    Text(verbatim: profile.protocol.uppercased())
+                        .font(AppFont.caption)
+                        .foregroundStyle(selected ? DashboardTheme.text.opacity(0.9) : DashboardTheme.muted)
+                        .lineLimit(1)
+                        .padding(.horizontal, 5).padding(.vertical, 1)
+                        .background(
+                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                .fill(Color.black.opacity(selected ? 0.28 : 0.34))
+                        )
+                        .help("协议 " + profile.protocol.uppercased())
+                    Spacer(minLength: 0)
+                }.frame(width: 62, alignment: .leading)
                 cell("传输", network, width: 64)
-                cell("TLS", security, width: 64)
+                Text(verbatim: security).font(AppFont.caption).foregroundStyle(securityColor)
+                    .lineLimit(1).frame(width: 64, alignment: .leading).help("TLS " + security)
                 cell("服务器", server, width: 170)
-                Text(verbatim: delay)
-                    .font(AppFont.caption).monospacedDigit()
-                    .foregroundStyle(delayColor)
-                    .lineLimit(1).frame(width: 75, alignment: .trailing)
-                    .help("延迟 " + delay)
-            }.padding(.horizontal, 12).frame(maxWidth: .infinity, alignment: .leading).frame(height: TitleBarGeometry.height)
-                .contentShape(Rectangle())
-                .realitySurface(.init(shape: .dashboard(.titleBar),
-                    depth: 3, level: 15, highlighted: hovering, selected: selected))
+                HStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    Text(verbatim: delay)
+                        .font(AppFont.caption).monospacedDigit()
+                        .foregroundStyle(delayColor)
+                        .lineLimit(1)
+                        .padding(.horizontal, profile.delay == 0 ? 0 : 6)
+                        .padding(.vertical, 1)
+                        .background(
+                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                .fill(profile.delay == 0 ? Color.clear : delayColor.opacity(0.14))
+                        )
+                        .help("延迟 " + delay)
+                }.frame(width: 75, alignment: .trailing)
+            }
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: TitleBarGeometry.height)
+            .overlay(alignment: .leading) {
+                if profile.isCurrent {
+                    Capsule()
+                        .fill(DashboardTheme.directUpload)
+                        .frame(width: 2.5, height: 14)
+                        .padding(.leading, 2)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+            .contentShape(Rectangle())
+            .realitySurface(.init(shape: .cardPanel(6),
+                color: NSColor(selected ? DashboardTheme.accent : DashboardTheme.panel),
+                depth: 3, level: 15, highlighted: hovering, selected: selected))
         }.buttonStyle(.plain).onHover { hovering = $0 }
             .accessibilityAddTraits(selected ? [.isSelected] : [])
             .accessibilityLabel(Text(verbatim: name))

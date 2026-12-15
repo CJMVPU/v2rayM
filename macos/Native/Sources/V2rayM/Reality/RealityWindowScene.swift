@@ -280,7 +280,7 @@ import RealityKit
                 pivot.model = ModelComponent(mesh: mesh, materials: [material(style)])
                 if pivot.parent == nil { entity.addChild(pivot) }
             } else if case .cardPanel = style.shape, let satin = DashboardBodyAsset.cardFace {
-                entity.model = ModelComponent(mesh: mesh, materials: [material(style), satin])
+                entity.model = ModelComponent(mesh: mesh, materials: [material(style), Self.cardFaceMaterial(for: style, fallback: satin)])
             } else if case .well = style.shape {
                 entity.model = ModelComponent(mesh: mesh, materials: Self.wellMaterials(for: style))
             } else if case .shadow = style.shape {
@@ -301,7 +301,7 @@ import RealityKit
         if case .glyph(let asset) = style.shape {
             (entity.findEntity(named: asset.rawValue) as? ModelEntity)?.model?.materials = [material(style)]
         } else if case .cardPanel = style.shape, let satin = DashboardBodyAsset.cardFace {
-            entity.model?.materials = [material(style), satin]
+            entity.model?.materials = [material(style), Self.cardFaceMaterial(for: style, fallback: satin)]
         } else if case .well = style.shape {
             entity.model?.materials = Self.wellMaterials(for: style)
         } else {
@@ -422,9 +422,13 @@ import RealityKit
             || !style.shape.sharesGeometry(with: previous?.style.shape)
             || previous?.style.depth != style.depth
         let selectionChanged = previous?.style.selected != style.selected
+        let cardPanelSelectionChanged: Bool = {
+            if selectionChanged, case .cardPanel = style.shape { return true }
+            return false
+        }()
         if geometryChanged || (selectionChanged && style.shape.isNavigationSymbol) {
             guard applyGeometry(to: entity, size: resolved.clipped.size, style: style) else { return }
-        } else if previous?.style.color != style.color || previous?.style.highlighted != style.highlighted || previous?.style.enabled != style.enabled {
+        } else if previous?.style.color != style.color || previous?.style.highlighted != style.highlighted || previous?.style.enabled != style.enabled || cardPanelSelectionChanged {
             applySurfaceColor(to: entity, style: style)
         }
         if case .ring(let fraction) = style.shape, let mesh = entity.model?.mesh {
@@ -521,6 +525,16 @@ import RealityKit
             floor = NSColor(srgbRed: 0.075, green: 0.078, blue: 0.086, alpha: 1)
         }
         return [flatMaterial(rim), flatMaterial(floor)]
+    }
+
+    private static func cardFaceMaterial(for style: RealitySurfaceStyle, fallback: any RealityKit.Material) -> any RealityKit.Material {
+        if style.selected {
+            return flatMaterial(InterfacePalette.primarySurface)
+        }
+        if style.highlighted && style.enabled {
+            return flatMaterial(NSColor(srgbRed: 0.175, green: 0.18, blue: 0.19, alpha: 1))
+        }
+        return fallback
     }
 
     private static func flatMaterial(_ color: NSColor) -> UnlitMaterial {

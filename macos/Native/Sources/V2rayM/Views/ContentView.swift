@@ -273,8 +273,6 @@ private struct ProfilesPageView: View {
                 InlineActivityIndicator(active: model.busy)
                 Spacer()
                 let item = model.profiles.first(where: { $0.id == selection.wrappedValue })
-                Text(item?.coreType ?? "").font(AppFont.caption).foregroundStyle(DashboardTheme.muted)
-                    .frame(width: 44, alignment: .trailing)
                 Button("测试延迟") {
                     if let item { model.run { try await $0.testLatency(item.id) } }
                 }

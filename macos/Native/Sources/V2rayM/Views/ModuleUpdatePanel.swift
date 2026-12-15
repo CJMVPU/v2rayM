@@ -16,23 +16,34 @@ private struct ModuleUpdateContent: View {
     @ObservedObject var observation: ModuleObservation
     @State private var showingError = false
     var body: some View {
-        SettingsCard(title: "模块更新", symbol: .sync, headerAction: {
-            HStack {
+        SettingsCard(title: "模块更新", fillHeight: true, headerAction: {
+            HStack(spacing: 6) {
                 if let error = observation.error {
                     Text(error).font(AppFont.caption).foregroundStyle(DashboardTheme.warning)
-                        .lineLimit(1).help(error)
+                        .lineLimit(1).truncationMode(.tail).help(error)
                     Button("详情") { showingError = true }
+                        .font(AppFont.caption)
                         .popover(isPresented: $showingError) { UpdateDetails(text: error) }
+                } else {
+                    Text("内置引擎").font(AppFont.caption).foregroundStyle(DashboardTheme.muted)
                 }
-            }.frame(height: 24)
+            }.frame(height: 22)
         }) {
-            VStack(spacing: PageLayout.gap) {
-                HStack {
-                    RealityLabel(title: "Xray 内核", asset: .package)
-                    Spacer()
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 8) {
+                    RealityLabel(title: "Xray 内核", asset: .package, color: DashboardTheme.directUpload)
+                        .font(AppFont.body)
+                    Spacer(minLength: 6)
                     Text(model.status?.installedXrayVersion ?? "—")
-                    Text("随 App 更新").foregroundStyle(DashboardTheme.muted)
-                }.font(AppFont.caption).padding(10).realityCard(radius: 6, depth: 3, level: 16)
+                        .font(AppFont.caption)
+                        .foregroundStyle(DashboardTheme.text)
+                        .lineLimit(1).truncationMode(.middle)
+                    Text("随 App")
+                        .font(AppFont.caption)
+                        .foregroundStyle(DashboardTheme.muted)
+                        .lineLimit(1)
+                }.frame(height: 22)
+                Rectangle().fill(DashboardTheme.line.opacity(0.45)).frame(height: 0.5)
                 ModuleUpdateRow(progress: observation.progress,
                     queued: model.moduleUpdateActive,
                     disabled: !model.canMutate,
@@ -40,6 +51,7 @@ private struct ModuleUpdateContent: View {
                     proxied: { model.updateGeoFiles(useProxy: true) },
                     direct: { model.updateGeoFiles(useProxy: false) })
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         }
     }
 }
@@ -70,38 +82,56 @@ struct ModuleUpdateRow: View {
         return "\(Int((min(1, max(0, fraction)) * 100).rounded(.down)))%"
     }
     var body: some View {
-        VStack(spacing: 7) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                RealityLabel(title: "分流规则数据", asset: .globe)
-                    .font(AppFont.body).frame(width: 132, alignment: .leading)
+                RealityLabel(title: "分流规则数据", asset: .globe, color: DashboardTheme.muted)
+                    .font(AppFont.body)
+                    .lineLimit(1)
+                Spacer(minLength: 6)
+                Button { showingDetails = true } label: {
+                    Text("详情").frame(width: 32)
+                }
+                .font(AppFont.caption)
+                .disabled(detail == nil)
+                .help(detail == nil ? "当前没有可查看的更新详情" : "查看更新详情")
+                .popover(isPresented: $showingDetails) { UpdateDetails(text: detail ?? "") }
+                Button(action: update) {
+                    Text("更新数据").frame(width: 62)
+                }
+                .font(AppFont.caption)
+                .buttonStyle(HoverButtonStyle(emphasis: disabled ? .standard : .primary))
+                .contextMenu {
+                    if let proxied { Button("仅本次经代理更新", action: proxied).disabled(disabled) }
+                    if let direct { Button("仅本次直连更新", action: direct).disabled(disabled) }
+                }
+                .disabled(disabled)
+            }.frame(height: 24)
+            HStack(spacing: 6) {
                 Text(progress?.phaseLabel ?? (queued ? "等待更新" : "尚未检查"))
                     .foregroundStyle(phaseColor)
-                    .lineLimit(1).frame(maxWidth: .infinity, alignment: .trailing)
+                    .lineLimit(1)
                     .help(detail ?? progress?.phaseLabel ?? "")
-                Text(progress?.version ?? "").lineLimit(1).truncationMode(.middle)
-                    .frame(width: 84, alignment: .trailing).help(progress?.version ?? "")
+                if let version = progress?.version, !version.isEmpty {
+                    Text("· " + version)
+                        .foregroundStyle(DashboardTheme.muted)
+                        .lineLimit(1).truncationMode(.middle)
+                        .help(version)
+                }
+                Spacer(minLength: 0)
                 Text(percentageText)
                     .foregroundStyle(DashboardTheme.accent)
-                    .monospacedDigit().frame(width: 38, alignment: .trailing)
-                Button("详情") { showingDetails = true }.frame(width: 36)
-                    .disabled(detail == nil)
-                    .help(detail == nil ? "当前没有可查看的更新详情" : "查看更新详情")
-                    .popover(isPresented: $showingDetails) { UpdateDetails(text: detail ?? "") }
-                Button("更新数据", action: update)
-                    .contextMenu {
-                        if let proxied { Button("仅本次经代理更新", action: proxied).disabled(disabled) }
-                        if let direct { Button("仅本次直连更新", action: direct).disabled(disabled) }
-                    }
-                    .disabled(disabled).frame(width: 76, alignment: .trailing)
-            }.font(AppFont.caption).frame(height: 24)
+                    .monospacedDigit()
+                    .frame(width: 36, alignment: .trailing)
+            }
+            .font(AppFont.caption)
+            .frame(height: 16)
             RealityProgressTrack(
                 fraction: active
                     ? (progress?.phase == "downloading" ? progress?.downloadFraction : nil)
                     : (progress?.success == true ? 1 : 0),
                 tint: trackTint
             )
-        }.padding(10)
-            .realityCard(radius: 6, depth: 3, level: 16)
+        }
     }
 }
 

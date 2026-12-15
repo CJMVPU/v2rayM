@@ -4,15 +4,18 @@ import SwiftUI
 struct SettingsCard<Content: View, HeaderAction: View>: View {
     let title: String
     let symbol: ControlAsset?
+    let symbolColor: Color
     let subtitle: String
     let fillHeight: Bool
     let headerAction: HeaderAction
     let content: Content
 
-    init(title: String, symbol: ControlAsset? = nil, subtitle: String = "", fillHeight: Bool = false,
+    init(title: String, symbol: ControlAsset? = nil, symbolColor: Color = DashboardTheme.muted,
+         subtitle: String = "", fillHeight: Bool = false,
          @ViewBuilder headerAction: () -> HeaderAction = { EmptyView() }, @ViewBuilder content: () -> Content) {
         self.title = title
         self.symbol = symbol
+        self.symbolColor = symbolColor
         self.subtitle = subtitle
         self.fillHeight = fillHeight
         self.headerAction = headerAction()
@@ -22,11 +25,11 @@ struct SettingsCard<Content: View, HeaderAction: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 4) {
-                HStack {
+                HStack(spacing: 8) {
                     Group {
-                        if let symbol { RealityLabel(title: title, asset: symbol, color: DashboardTheme.accent) }
+                        if let symbol { RealityLabel(title: title, asset: symbol, color: symbolColor) }
                         else { Text(title) }
-                    }.font(AppFont.body).foregroundStyle(DashboardTheme.accent).fixedSize(horizontal: true, vertical: false)
+                    }.font(AppFont.size(13)).foregroundStyle(DashboardTheme.text).fixedSize(horizontal: true, vertical: false)
                     Spacer(minLength: 0)
                     headerAction
                 }

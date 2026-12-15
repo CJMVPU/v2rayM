@@ -137,7 +137,7 @@ private struct RealityInteractionView: View {
             XCTAssertTrue(button.isEnabled)
             if face.page == .profiles {
                 let rows = all(face).compactMap { $0 as? RealitySurfaceAnchor }.filter {
-                    $0.style.shape == .dashboard(.titleBar) && $0.style.level == 15
+                    $0.style.shape == .cardPanel(6) && $0.style.level == 15
                 }.sorted { $0.convert($0.bounds, to: face).midY < $1.convert($1.bounds, to: face).midY }
                 if model.profiles.count == 2 {
                     XCTAssertEqual(rows.map(\.style.selected), [false, true], "Show the list with the current node selected, never auto-open the editor")

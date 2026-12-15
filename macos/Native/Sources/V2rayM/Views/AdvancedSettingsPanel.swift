@@ -15,26 +15,85 @@ enum SettingsPane: String, CaseIterable, Identifiable {
 struct AdvancedSettingsPanel: View {
     @EnvironmentObject var model: AppModel
     let select: (SettingsPane) -> Void
+
+    private func accent(for pane: SettingsPane) -> Color {
+        switch pane {
+        case .parameters: return DashboardTheme.accent
+        case .routing: return DashboardTheme.directUpload
+        case .dns: return DashboardTheme.proxyDownload
+        case .backup: return DashboardTheme.muted
+        }
+    }
+
+    private func badges(for pane: SettingsPane) -> [(String, Color)] {
+        switch pane {
+        case .parameters:
+            let port = model.status?.runningProxyPort ?? model.status?.configuredProxyPort
+            let portText = port.map { "端口 \($0)" } ?? "监听待读取"
+            let tunText = model.tun?.isRunning == true ? "TUN 运行中" : "原生 TUN"
+            return [(portText, DashboardTheme.muted), (tunText, model.tun?.isRunning == true ? DashboardTheme.directUpload : DashboardTheme.muted)]
+        case .routing:
+            let active = model.routes.first(where: \.isActive).map { settingsRouteLabel($0.remarks) }
+            let primary = active.map { "当前：\($0)" } ?? "未选择方案"
+            let count = "\(model.routes.count) 套方案"
+            return [(primary, active != nil ? DashboardTheme.accent : DashboardTheme.muted), (count, DashboardTheme.muted)]
+        case .dns:
+            return [("常规分流", DashboardTheme.muted), ("自定义配置", DashboardTheme.muted)]
+        case .backup:
+            return []
+        }
+    }
+
     var body: some View {
         HStack(spacing: PageLayout.gap) {
             ForEach([SettingsPane.parameters, .routing, .dns]) { item in
+                let chips = badges(for: item)
                 Button { select(item) } label: {
-                    HStack(alignment: .top, spacing: 10) {
-                        RealityGlyph(asset: item.symbol, size: 20, color: DashboardTheme.accent)
-                            .frame(width: 34, height: 34)
-
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(item.rawValue).font(AppFont.body)
-                            Text(item.detail).font(AppFont.caption).foregroundStyle(DashboardTheme.muted)
-                                .lineLimit(2).frame(height: 30, alignment: .topLeading)
+                    VStack(alignment: .leading, spacing: 0) {
+                        HStack(alignment: .center) {
+                            RealityGlyph(asset: item.symbol, size: 17, color: accent(for: item))
+                                .frame(width: 34, height: 34)
+                                .realityField()
+                            Spacer(minLength: 0)
+                            Text("›")
+                                .font(AppFont.size(18))
+                                .foregroundStyle(DashboardTheme.muted.opacity(0.65))
+                                .accessibilityHidden(true)
                         }
-                        Spacer(minLength: 0)
-                    }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
-                        .realityCard(radius: 7, depth: 4, level: 16, edge: DashboardTheme.cardEdge)
-                }.buttonStyle(HoverButtonStyle(plain: true))
-                    .disabled(!model.canMutate)
+                        Spacer(minLength: 8)
+                        Text(item.rawValue)
+                            .font(AppFont.size(14))
+                            .foregroundStyle(DashboardTheme.text)
+                            .lineLimit(1)
+                        Text(item.detail)
+                            .font(AppFont.caption)
+                            .foregroundStyle(DashboardTheme.muted)
+                            .lineLimit(1)
+                            .padding(.top, 3)
+                        Spacer(minLength: 8)
+                        HStack(spacing: 6) {
+                            ForEach(Array(chips.enumerated()), id: \.offset) { _, chip in
+                                Text(chip.0)
+                                    .font(AppFont.caption)
+                                    .monospacedDigit()
+                                    .foregroundStyle(chip.1)
+                                    .lineLimit(1)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 3)
+                                    .realityField()
+                            }
+                            Spacer(minLength: 0)
+                        }
+                    }
+                    .padding(.horizontal, 14).padding(.vertical, 12)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .realityCard()
+                }
+                .buttonStyle(HoverButtonStyle(plain: true))
+                .disabled(!model.canMutate)
             }
         }
+        .frame(height: 148)
     }
 }
 

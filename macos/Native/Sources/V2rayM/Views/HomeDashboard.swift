@@ -242,40 +242,35 @@ struct RecentConnectionsCard: View {
             rows(displayed, active: presentedActive)
         }
     }
-    private static let headerHeight: CGFloat = 16
-    private static let headerSpacing: CGFloat = 6
+    private static let maxVisibleRows = 7
+    private static let cardPadding: CGFloat = 5
+    private static let rowSpacing: CGFloat = 3
     private func rows(_ connections: [RecentConnection], active: Bool) -> some View {
-        VStack(alignment: .leading, spacing: Self.headerSpacing) {
-            HStack(spacing: 6) {
-                Text("最近连接").font(AppFont.size(13))
-                Spacer(minLength: 0)
-                if !connections.isEmpty {
-                    Text("\(min(connections.count, 6)) 条")
-                        .font(AppFont.caption).monospacedDigit()
-                        .foregroundStyle(DashboardTheme.muted)
-                }
-            }.frame(height: Self.headerHeight)
-            GeometryReader { geometry in
-                if connections.isEmpty {
-                    Text(coreRunning ? "等待新的连接记录" : "开启代理后显示连接")
-                        .font(AppFont.caption).foregroundStyle(DashboardTheme.muted)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    let rows = Array(connections.prefix(6))
-                    let rowHeight = max(0, (geometry.size.height - 20) / 6)
-                    let shift = (Self.headerHeight + Self.headerSpacing) / 2
-                    VStack(spacing: 4) {
-                        // Stable slots share a two-turn budget; each keeps its own bitmap cache.
-                        ForEach(rows.indices, id: \.self) { index in
-                            RecentConnectionRow(connection: rows[index], slot: index,
-                                                rowOffset: CGFloat(index) - CGFloat(rows.count - 1) / 2,
-                                                verticalShift: shift, scheduler: rowScheduler, active: active)
-                                .frame(height: rowHeight)
-                        }
-                    }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-                }
+        GeometryReader { geometry in
+            if connections.isEmpty {
+                Text(coreRunning ? "等待新的连接记录" : "开启代理后显示连接")
+                    .font(AppFont.caption).foregroundStyle(DashboardTheme.muted)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                let rows = Array(connections.prefix(Self.maxVisibleRows))
+                let totalGap = Self.rowSpacing * CGFloat(Self.maxVisibleRows - 1)
+                let rowHeight = max(0, (geometry.size.height - totalGap) / CGFloat(Self.maxVisibleRows))
+                VStack(spacing: Self.rowSpacing) {
+                    // Stable slots share a two-turn budget; each keeps its own bitmap cache.
+                    ForEach(rows.indices, id: \.self) { index in
+                        RecentConnectionRow(connection: rows[index], slot: index,
+                                            rowOffset: CGFloat(index) - CGFloat(rows.count - 1) / 2,
+                                            verticalShift: 0, scheduler: rowScheduler, active: active)
+                            .frame(height: rowHeight)
+                    }
+                }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
             }
-        }.padding(12).frame(maxHeight: .infinity).dashboardPanel()
+        }
+        .padding(Self.cardPadding)
+        .frame(maxHeight: .infinity)
+        .dashboardPanel()
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("最近连接")
     }
 }
 

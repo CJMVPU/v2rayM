@@ -36,7 +36,7 @@ import XCTest
             defer { window.close() }
             let host = try XCTUnwrap(window.contentView)
             let cards = anchors(host).filter { $0.style.shape == .cardPanel(10) }
-            XCTAssertEqual(cards.count, 5)
+            XCTAssertEqual(cards.count, 7)
             let rects = cards.map { $0.convert($0.bounds, to: host) }
             let bounds = rects.reduce(CGRect.null) { $0.union($1) }
             XCTAssertEqual(bounds.minX, PageLayout.gap, accuracy: 1)
