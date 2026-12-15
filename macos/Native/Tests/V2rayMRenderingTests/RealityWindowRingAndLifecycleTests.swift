@@ -30,6 +30,53 @@ extension RealityWindowTests {
         XCTAssertEqual(scene.meshBuilds, 1)
     }
 
+    func testRingFreezesAtDisplayedFractionOnSuspendAndGlidesToCurrentOnResume() throws {
+        let scene = RealityWindowScene(), id = UUID()
+        let stage = RealityStageView(owner: scene)
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 300, height: 300),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = stage
+        defer { stage.stop(); window.close() }
+        scene.resize(stage.bounds.size)
+        let frame = CGRect(x: 20, y: 20, width: 260, height: 260)
+        func set(_ value: Double, paused: Bool = false) {
+            scene.update(id, frame: frame, visible: frame,
+                         style: .init(shape: .ring(value), animatesRing: true, pausesRing: paused))
+        }
+        set(0)
+        let entity = try XCTUnwrap(scene.root.findEntity(named: "surface-" + id.uuidString) as? ModelEntity)
+        let mesh = try XCTUnwrap(entity.model?.mesh.lowLevelMesh)
+        set(1)
+        scene.advanceMotion(by: 0.6)
+        XCTAssertEqual(mesh.parts.first?.indexCount, mesh.indexCapacity / 2)
+
+        // Background / Stage Manager tuck stops animation right at 0.5 instead of snapping to 1.0.
+        stage.suspend()
+        XCTAssertNil(scene.rings[id])
+        XCTAssertEqual(scene.ringDisplayedFractions[id] ?? -1, 0.5, accuracy: 0.001)
+        XCTAssertEqual(mesh.parts.first?.indexCount, mesh.indexCapacity / 2)
+
+        // Updates arriving while paused keep the frozen visual angle.
+        set(0.8, paused: true)
+        XCTAssertNil(scene.rings[id])
+        XCTAssertEqual(mesh.parts.first?.indexCount, mesh.indexCapacity / 2)
+
+        // Foreground return wakes the stage first, then smoothly glides from 0.5 -> 0.8.
+        stage.resume()
+        set(0.8, paused: false)
+        XCTAssertEqual(scene.rings[id]?.from ?? -1, 0.5, accuracy: 0.001)
+        XCTAssertEqual(scene.rings[id]?.to ?? -1, 0.8, accuracy: 0.001)
+        XCTAssertEqual(mesh.parts.first?.indexCount, mesh.indexCapacity / 2)
+        scene.advanceMotion(by: 0.6)
+        XCTAssertEqual(scene.rings[id]?.fraction ?? -1, 0.65, accuracy: 0.01)
+        scene.advanceMotion(by: 0.6)
+        XCTAssertNil(scene.rings[id])
+        XCTAssertEqual(scene.ringDisplayedFractions[id] ?? -1, 0.8, accuracy: 0.001)
+        XCTAssertEqual(mesh.parts.first?.indexCount,
+                       Int((0.8 * Double(RealityRingMesh.segments)).rounded()) * 8 * 6)
+    }
+
     func testReturnPreparesTwoTexturedCubeFacesAndKeepsTitleStill() async throws {
         let model = AppModel(dataDirectory: FileManager.default.temporaryDirectory)
         model.ready = true

@@ -79,7 +79,7 @@ struct ConnectionDashboard: View {
     static let discInset: CGFloat = 48
 
     private func ring(diameter: CGFloat, color: Color, fraction: Double) -> some View {
-        DashboardRing(fraction: fraction, color: color, animate: windowVisible && !reduceMotion)
+        DashboardRing(fraction: fraction, color: color, animate: !reduceMotion, paused: !windowVisible)
             .frame(width: max(0, diameter - 4), height: max(0, diameter - 4))
     }
 }

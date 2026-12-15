@@ -19,6 +19,31 @@ struct DashboardTrendPlot: NSViewRepresentable {
     private let held = CALayer()
     private var seenResume: Date?
     private var frozenSnapshotDate: Date?
+    private var frozenDisplayDate: Date?
+    private var frozenCeiling: Double?
+    private var frozenSamples: [TrafficTrendSample] = []
+    private var wasCrossfadingBeforeFreeze = false
+    private(set) var renderedDisplayDate: Date?
+    private(set) var renderedCeiling: Double?
+    private var renderedSamples: [TrafficTrendSample] = []
+    private struct GlideBridge {
+        let fromDate: Date
+        let fromCeiling: Double
+        let frozenSamples: [TrafficTrendSample]
+        let startedAt: Date
+        let duration: TimeInterval
+        var cachedLive: [TrafficTrendSample] = []
+        var mergedInput: TrendLayerInput?
+        mutating func input(for live: [TrafficTrendSample]) -> TrendLayerInput {
+            if let mergedInput, cachedLive == live { return mergedInput }
+            cachedLive = live
+            let combined = TrendLayerInput(TrafficTrendCatchUp.mergedSamples(frozen: frozenSamples, live: live))
+            mergedInput = combined
+            return combined
+        }
+    }
+    private var glide: GlideBridge?
+    var isGliding: Bool { glide != nil }
     private var awaitingResumeSnapshot: Bool { frozenSnapshotDate != nil }
     private var transitioning = false
     private var blendStart: Date?
@@ -63,17 +88,43 @@ struct DashboardTrendPlot: NSViewRepresentable {
         let newResume = resume != nil && resume?.startedAt != seenResume
         let refreshedAfterFreeze = frozenSnapshotDate.map { configuration.presentationActive && configuration.now > $0 } ?? false
         if newResume || refreshedAfterFreeze {
-            if !awaitingResumeSnapshot { captureVisibleFrame() }
-            if !hasHeldFrame, let resume, !resume.samples.isEmpty {
-                // SwiftUI can recreate the native view during navigation.
-                old.update(input: TrendLayerInput(resume.samples), date: resume.displayDate, ceiling: resume.ceiling,
-                           reveal: 1, opacity: 1, size: bounds.size)
-                captureVisibleFrame()
+            let fromDate = frozenDisplayDate ?? renderedDisplayDate ?? resume?.displayDate
+            let fromCeiling = frozenCeiling ?? renderedCeiling ?? resume?.ceiling ?? configuration.maximum
+            let fromSamples: [TrafficTrendSample]
+            if !frozenSamples.isEmpty { fromSamples = frozenSamples }
+            else if !renderedSamples.isEmpty { fromSamples = renderedSamples }
+            else { fromSamples = resume?.samples ?? [] }
+            let targetDate = configuration.animate && configuration.presentationActive ? date : configuration.now
+            let gap = fromDate.map { targetDate.timeIntervalSince($0) } ?? 0
+            let canGlide = !wasCrossfadingBeforeFreeze && !transitioning
+                && !configuration.reduceMotion && configuration.animate
+                && !fromSamples.isEmpty && !configuration.input.samples.isEmpty
+                && gap > 0 && gap < TrafficTrend.duration
+            if canGlide, let fromDate {
+                withoutActions { held.sublayers = nil; old.clear() }
+                glide = GlideBridge(fromDate: fromDate, fromCeiling: fromCeiling,
+                                    frozenSamples: fromSamples, startedAt: date,
+                                    duration: TrafficTrendCatchUp.bridgeDuration(for: gap))
+                transitioning = false
+                blendStart = nil
+            } else {
+                glide = nil
+                if !awaitingResumeSnapshot { captureVisibleFrame() }
+                if !hasHeldFrame, let resume, !resume.samples.isEmpty {
+                    // SwiftUI can recreate the native view during navigation.
+                    old.update(input: TrendLayerInput(resume.samples), date: resume.displayDate, ceiling: resume.ceiling,
+                               reveal: 1, opacity: 1, size: bounds.size)
+                    captureVisibleFrame()
+                }
+                transitioning = hasHeldFrame
+                blendStart = nil
             }
             seenResume = resume?.startedAt
             frozenSnapshotDate = nil
-            transitioning = hasHeldFrame
-            blendStart = nil
+            frozenDisplayDate = nil
+            frozenCeiling = nil
+            frozenSamples = []
+            wasCrossfadingBeforeFreeze = false
         }
         guard !awaitingResumeSnapshot else { return }
         renderFrame(at: date)
@@ -110,15 +161,37 @@ struct DashboardTrendPlot: NSViewRepresentable {
     }
 
     private func attachClock() {
+        let gliding = glide != nil && configuration?.reduceMotion == false
         let blending = transitioning && blendStart != nil && configuration?.reduceMotion == false
         clock.attach(window: window, enabled: !frozen && !awaitingResumeSnapshot &&
-                     (blending || (!transitioning && configuration?.enabled == true)))
+                     (gliding || blending || (!transitioning && configuration?.enabled == true)))
     }
 
     private func renderFrame(at date: Date) {
         guard !frozen, !awaitingResumeSnapshot, let configuration else { return }
         let frame = configuration.frame(at: date)
-        if transitioning {
+        if var active = glide {
+            guard !frame.input.samples.isEmpty, configuration.animate, !configuration.reduceMotion else {
+                glide = nil
+                update(input: frame.input, date: frame.date, ceiling: configuration.maximum, reveal: 1, opacity: 1)
+                attachClock()
+                return
+            }
+            let raw = min(1, max(0, date.timeIntervalSince(active.startedAt) / active.duration))
+            let eased = raw * raw * (3 - 2 * raw)
+            let displayDate = active.fromDate.addingTimeInterval(frame.date.timeIntervalSince(active.fromDate) * eased)
+            let displayCeiling = active.fromCeiling + (configuration.maximum - active.fromCeiling) * eased
+            let merged = active.input(for: frame.input.samples)
+            glide = active
+            update(input: merged, date: displayDate, ceiling: displayCeiling, reveal: 1, opacity: 1)
+            if raw >= 1 {
+                glide = nil
+                settledSample = frame.input.samples.last?.date
+                settledCeiling = configuration.maximum
+                completedBlendAt = date
+                attachClock()
+            }
+        } else if transitioning {
             // Missing telemetry may outlast the entire five-minute window.
             // Keep the saved composition until a real target is available.
             guard !frame.input.samples.isEmpty else { updateRealityPlot(); return }
@@ -160,6 +233,11 @@ struct DashboardTrendPlot: NSViewRepresentable {
     override func freeze() {
         clock.freeze()
         if !frozen, configuration != nil {
+            wasCrossfadingBeforeFreeze = transitioning && hasHeldFrame
+            frozenDisplayDate = renderedDisplayDate ?? configuration?.now
+            frozenCeiling = renderedCeiling ?? configuration?.maximum
+            frozenSamples = renderedSamples.isEmpty ? (configuration?.input.samples ?? []) : renderedSamples
+            glide = nil
             captureVisibleFrame()
             frozenSnapshotDate = configuration?.now
         }
@@ -194,6 +272,9 @@ struct DashboardTrendPlot: NSViewRepresentable {
     func update(input: TrendLayerInput, date: Date, ceiling: Double, reveal: Double, opacity: Double,
                 retired: TrendLayerInput? = nil, retirement: TrafficTrendRetirement? = nil) {
         guard !frozen else { return }
+        renderedDisplayDate = date
+        renderedCeiling = ceiling
+        renderedSamples = input.samples
         withoutActions {
             current.update(input: input, date: date, ceiling: ceiling, reveal: reveal, opacity: opacity, size: bounds.size)
             if let retired, let retirement, opacity < 1 {

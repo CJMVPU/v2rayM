@@ -102,6 +102,84 @@ import SwiftUI
         }
     }
 
+    func testBackgroundReturnGlidesContinuouslyFromStoppedPointToCurrentSample() throws {
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 550, height: 100),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let view = TrendLayerView(frame: window.contentLayoutRect)
+        window.contentView = view
+        view.layout()
+        defer { view.freeze(); window.close() }
+
+        let initial = samples(61) // t = 1000...1300
+        let frozenAt = try XCTUnwrap(initial.last?.date)
+        view.configure(TrendFrameConfiguration(input: TrendLayerInput(initial), retired: nil,
+            now: frozenAt, maximum: 300, animate: true, presentationActive: true, reduceMotion: false,
+            catchUp: nil, retirement: nil, scaleFrom: 300, scaleTo: 300, scaleChanged: frozenAt, sampleArrived: frozenAt),
+            at: frozenAt)
+        XCTAssertTrue(view.clock.isRunning)
+        XCTAssertEqual(view.renderedDisplayDate, frozenAt)
+        XCTAssertEqual(view.renderedCeiling, 300)
+
+        // App moves to background / Stage Manager left strip: motion stops immediately.
+        view.freeze()
+        XCTAssertFalse(view.clock.isRunning)
+        let stoppedPosition = view.current.root.position.x
+        view.clock.onFrame?(frozenAt.addingTimeInterval(20))
+        XCTAssertEqual(view.current.root.position.x, stoppedPosition)
+
+        // 45 seconds later in background, 9 new samples arrived and old prefix pruned.
+        let resumedAt = frozenAt.addingTimeInterval(45)
+        let live = (9..<70).map { index -> TrafficTrendSample in
+            let date = Date(timeIntervalSince1970: 1000 + Double(index) * 5)
+            return TrafficTrendSample(date: date, upload: 120, download: 400, directUpload: 40, directDownload: 80, segment: 2)
+        }
+        let resume = TrafficTrendCatchUp(previous: TrafficTrend(), displayedAt: frozenAt, resumedAt: resumedAt)
+        view.thaw()
+        view.configure(TrendFrameConfiguration(input: TrendLayerInput(live), retired: nil,
+            now: resumedAt, maximum: 600, animate: true, presentationActive: true, reduceMotion: false,
+            catchUp: resume, retirement: nil, scaleFrom: 600, scaleTo: 600, scaleChanged: resumedAt, sampleArrived: resumedAt),
+            at: resumedAt)
+        XCTAssertTrue(view.isGliding)
+        XCTAssertFalse(view.hasHeldFrame, "Overlapping return should glide continuously instead of opacity cross-fading")
+        XCTAssertEqual(view.current.root.opacity, 1)
+        XCTAssertTrue(view.clock.isRunning)
+        XCTAssertEqual(try XCTUnwrap(view.renderedDisplayDate).timeIntervalSince1970, frozenAt.timeIntervalSince1970, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(view.renderedCeiling), 300, accuracy: 0.001)
+
+        let duration = TrafficTrendCatchUp.bridgeDuration(for: 45)
+        let buildsAtStart = view.current.geometryBuilds
+        let midpoint = resumedAt.addingTimeInterval(duration / 2)
+        view.clock.onFrame?(midpoint)
+        XCTAssertTrue(view.isGliding)
+        XCTAssertEqual(view.current.geometryBuilds, buildsAtStart, "Glide frames must reuse merged curve geometry")
+        let midDate = try XCTUnwrap(view.renderedDisplayDate)
+        let midCeiling = try XCTUnwrap(view.renderedCeiling)
+        XCTAssertEqual(midDate.timeIntervalSince(frozenAt), midpoint.timeIntervalSince(frozenAt) / 2, accuracy: 0.05)
+        XCTAssertEqual(midCeiling, 450, accuracy: 0.1)
+
+        // Freezing mid-glide stops at the midpoint and resumes smoothly from that exact midpoint.
+        view.freeze()
+        XCTAssertFalse(view.isGliding)
+        XCTAssertFalse(view.clock.isRunning)
+        let secondResumeAt = midpoint.addingTimeInterval(15)
+        let secondResume = TrafficTrendCatchUp(holding: resume, resumedAt: secondResumeAt)
+        view.thaw()
+        view.configure(TrendFrameConfiguration(input: TrendLayerInput(live), retired: nil,
+            now: secondResumeAt, maximum: 600, animate: true, presentationActive: true, reduceMotion: false,
+            catchUp: secondResume, retirement: nil, scaleFrom: 600, scaleTo: 600, scaleChanged: secondResumeAt, sampleArrived: secondResumeAt),
+            at: secondResumeAt)
+        XCTAssertTrue(view.isGliding)
+        XCTAssertEqual(try XCTUnwrap(view.renderedDisplayDate).timeIntervalSince1970, midDate.timeIntervalSince1970, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(view.renderedCeiling), midCeiling, accuracy: 0.1)
+
+        let finishedAt = secondResumeAt.addingTimeInterval(2)
+        view.clock.onFrame?(finishedAt)
+        XCTAssertFalse(view.isGliding)
+        XCTAssertEqual(try XCTUnwrap(view.renderedDisplayDate).timeIntervalSince1970, finishedAt.timeIntervalSince1970, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(view.renderedCeiling), 600, accuracy: 0.001)
+    }
+
     func testLongBackgroundBlendsEndpointsAndRepeatedSuspensionKeepsActualComposition() throws {
         let view = TrendLayerView(frame: CGRect(x: 0, y: 0, width: 550, height: 100))
         view.layout()

@@ -49,6 +49,7 @@ struct RealitySurfaceStyle: Equatable {
     var progress: Double? = nil
     var progressOffset: Double = 0
     var animatesRing = false
+    var pausesRing = false
 }
 
 private struct RealitySceneKey: EnvironmentKey {
@@ -83,10 +84,11 @@ struct RealityWindow<Content: View>: View {
         content
             .coordinateSpace(name: ObjectIdentifier(scene))
             .environment(\.realityScene, scene)
+            .environment(\.windowVisibility, visibility)
             .environment(\.dashboardMotionEnabled, visibilityOverride ?? visibility.phase.rendersMotion)
             .background { RealityStage(scene: scene, preparesDashboard: presentsInitialDashboard).allowsHitTesting(false).accessibilityHidden(true) }
             .background {
-                DashboardVisibilityObserver(rendering: visibility.phase.rendersMotion) { state in
+                DashboardVisibilityObserver(rendering: visibilityOverride ?? visibility.phase.rendersMotion) { state in
                     if let visibilityOverride {
                         if visibilityOverride { scene.stage?.resume() } else { scene.stage?.suspend() }
                         return
@@ -97,10 +99,15 @@ struct RealityWindow<Content: View>: View {
                     if state.permitsRendering && visibility.phase.rendersMotion { scene.stage?.resume() }
                 }
             }
+            .onAppear {
+                visibility.stagePhaseChanged = { [scene] phase in
+                    if phase.rendersMotion { scene.stage?.resume() }
+                }
+            }
             .onChange(of: visibility.phase) { _, phase in
                 if phase.rendersMotion { scene.stage?.resume() }
             }
-            .onDisappear { visibility.stop() }
+            .onDisappear { visibility.stagePhaseChanged = nil; visibility.stop() }
     }
 }
 

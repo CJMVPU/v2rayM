@@ -27,4 +27,18 @@ public struct TrafficTrendCatchUp: Equatable, Sendable {
         let value = min(1, max(0, seconds / duration))
         return value * value * (3 - 2 * value)
     }
+
+    /// Bounded continuous glide duration for overlapping pause intervals (< 5 min).
+    public static func bridgeDuration(for gap: TimeInterval) -> TimeInterval {
+        let ratio = min(1, max(0, gap / TrafficTrend.duration))
+        return 0.45 + ratio * 0.55
+    }
+
+    /// Retains frozen prefix points older than the pruned live window so the
+    /// left edge glides out smoothly while background samples enter from the right.
+    public static func mergedSamples(frozen: [TrafficTrendSample], live: [TrafficTrendSample]) -> [TrafficTrendSample] {
+        guard let firstLive = live.first?.date else { return frozen }
+        let prefix = frozen.filter { $0.date < firstLive }
+        return prefix.isEmpty ? live : prefix + live
+    }
 }

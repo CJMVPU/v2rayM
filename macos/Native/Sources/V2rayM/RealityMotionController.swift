@@ -9,11 +9,31 @@ extension RealityWindowScene {
             if let item = items[id] { item.entity.orientation = Self.orientation(item.style) }
         }
         for (id, slide) in slides { drawSwitch(id, progress: slide.to) }
-        for ring in rings.values { RealityRingMesh.reveal(ring.to, on: ring.mesh) }
+        // Freeze active rings at their currently displayed angle rather than snapping
+        // to the target so foreground return can smoothly bridge from the stopped point.
+        for (id, ring) in rings {
+            let stopped = ring.fraction
+            ringDisplayedFractions[id] = stopped
+            RealityRingMesh.reveal(stopped, on: ring.mesh)
+        }
         rings.removeAll()
         slides.removeAll()
         turnTimes.removeAll()
         retireClockIfIdle()
+    }
+
+    func resumePausedRings() {
+        guard stage?.suspended == false else { return }
+        for (id, item) in items {
+            guard case .ring(let target) = item.style.shape,
+                  item.style.animatesRing, !item.style.pausesRing,
+                  let mesh = item.entity.model?.mesh else { continue }
+            let current = rings[id]?.fraction ?? ringDisplayedFractions[id] ?? target
+            guard abs(current - target) > 1e-6 else { continue }
+            rings[id] = RingMotion(mesh: mesh, from: current, to: target)
+            ringDisplayedFractions[id] = current
+            startMotionClock()
+        }
     }
 
     func flipNavigation(_ id: UUID) {
@@ -42,9 +62,15 @@ extension RealityWindowScene {
         let step = min(1.0/30.0, max(0, delta))
         for (id, var ring) in rings {
             ring.elapsed += max(0, delta)
-            RealityRingMesh.reveal(ring.fraction, on: ring.mesh)
-            if ring.elapsed >= 1.2 { rings.removeValue(forKey: id) }
-            else { rings[id] = ring }
+            let value = ring.fraction
+            ringDisplayedFractions[id] = value
+            RealityRingMesh.reveal(value, on: ring.mesh)
+            if ring.elapsed >= 1.2 {
+                ringDisplayedFractions[id] = ring.to
+                rings.removeValue(forKey: id)
+            } else {
+                rings[id] = ring
+            }
         }
         for (id, elapsed) in turnTimes {
             guard let item = items[id] else { continue }

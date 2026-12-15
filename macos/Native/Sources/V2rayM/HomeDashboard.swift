@@ -3,15 +3,35 @@ import V2rayMKit
 
 struct HomeDashboard: View {
     @EnvironmentObject var model: AppModel
-    var body: some View { DashboardSession(model: model) }
+    @Environment(\.windowVisibility) private var windowVisibility
+    var body: some View { DashboardSession(model: model, sharedVisibility: windowVisibility) }
 }
 
 private struct DashboardSession: View {
     @Environment(\.dashboardVisibilityOverride) private var visibilityOverride
     @Environment(\.accessibilityReduceMotion) private var reduced
-    @StateObject private var visibility = DashboardVisibilityCoordinator()
+    @StateObject private var fallbackVisibility = DashboardVisibilityCoordinator()
     @StateObject private var source: DashboardPresentationSource
-    init(model: AppModel) { _source = StateObject(wrappedValue: DashboardPresentationSource(model: model)) }
+    private let sharedVisibility: DashboardVisibilityCoordinator?
+    init(model: AppModel, sharedVisibility: DashboardVisibilityCoordinator?) {
+        self.sharedVisibility = sharedVisibility
+        _source = StateObject(wrappedValue: DashboardPresentationSource(model: model))
+    }
+    var body: some View {
+        DashboardSessionBody(visibility: sharedVisibility ?? fallbackVisibility,
+                             ownsVisibility: sharedVisibility == nil,
+                             visibilityOverride: visibilityOverride,
+                             reduced: reduced,
+                             source: source)
+    }
+}
+
+private struct DashboardSessionBody: View {
+    @ObservedObject var visibility: DashboardVisibilityCoordinator
+    let ownsVisibility: Bool
+    let visibilityOverride: Bool?
+    let reduced: Bool
+    @ObservedObject var source: DashboardPresentationSource
     private var phase: DashboardPresentationPhase {
         visibilityOverride.map { $0 ? .live : .suspended } ?? visibility.phase
     }
@@ -24,7 +44,7 @@ private struct DashboardSession: View {
                 if !phase.rendersMotion { $0.disablesAnimations = true; $0.animation = nil }
             }
             .background {
-                if visibilityOverride == nil {
+                if visibilityOverride == nil && ownsVisibility {
                     DashboardVisibilityObserver(rendering: phase.rendersMotion) { state in
                         if !state.permitsRendering { source.setEnabled(false) }
                         visibility.update(state)
@@ -36,7 +56,7 @@ private struct DashboardSession: View {
                 let reduceMotion = reduced, overridden = visibilityOverride != nil
                 visibility.phaseChanged = { [weak source = self.source] phase in
                     guard !overridden else { return }
-                    // Prepare the latest snapshot/replay before the render gate thaws.
+                    // Prepare the latest snapshot/replay after the window stage resumes.
                     withAnimation(phase == .catchingUp && !reduceMotion ? .easeInOut(duration: duration) : nil) {
                         source?.setEnabled(phase.acceptsData)
                     }
@@ -48,7 +68,11 @@ private struct DashboardSession: View {
                     source.setEnabled(phase.acceptsData)
                 }
             }
-            .onDisappear { visibility.phaseChanged = nil; source.setEnabled(false); visibility.stop() }
+            .onDisappear {
+                visibility.phaseChanged = nil
+                source.setEnabled(false)
+                if ownsVisibility { visibility.stop() }
+            }
     }
 }
 

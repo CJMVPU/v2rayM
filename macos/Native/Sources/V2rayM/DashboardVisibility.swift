@@ -200,9 +200,17 @@ enum DashboardPresentationPhase: Equatable {
 }
 
 @MainActor final class DashboardVisibilityCoordinator: ObservableObject {
+    /// Window-stage listeners run before dashboard data publishers so the RealityKit
+    /// renderer is awake before catch-up ring fractions and plot frames arrive.
+    var stagePhaseChanged: ((DashboardPresentationPhase) -> Void)?
     var phaseChanged: ((DashboardPresentationPhase) -> Void)?
     @Published private(set) var phase: DashboardPresentationPhase = .suspended {
-        didSet { if phase != oldValue { phaseChanged?(phase) } }
+        didSet {
+            if phase != oldValue {
+                stagePhaseChanged?(phase)
+                phaseChanged?(phase)
+            }
+        }
     }
     private var worker: Task<Void, Never>?
     private var lastState: DashboardVisibilityState?
@@ -246,6 +254,7 @@ enum DashboardPresentationPhase: Equatable {
 
 private struct DashboardMotionEnabledKey: EnvironmentKey { static let defaultValue = true }
 private struct DashboardFlipsEnabledKey: EnvironmentKey { static let defaultValue = true }
+private struct WindowVisibilityCoordinatorKey: EnvironmentKey { static let defaultValue: DashboardVisibilityCoordinator? = nil }
 extension EnvironmentValues {
     var dashboardMotionEnabled: Bool {
         get { self[DashboardMotionEnabledKey.self] }
@@ -254,6 +263,10 @@ extension EnvironmentValues {
     var dashboardFlipsEnabled: Bool {
         get { self[DashboardFlipsEnabledKey.self] }
         set { self[DashboardFlipsEnabledKey.self] = newValue }
+    }
+    var windowVisibility: DashboardVisibilityCoordinator? {
+        get { self[WindowVisibilityCoordinatorKey.self] }
+        set { self[WindowVisibilityCoordinatorKey.self] = newValue }
     }
 }
 

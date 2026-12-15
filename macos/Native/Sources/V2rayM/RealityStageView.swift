@@ -131,6 +131,7 @@ struct RealityStage: NSViewRepresentable {
         suspended = false
         if renderer.superview == nil { addSubview(renderer); renderer.frame = bounds }
         synchronize()
+        owner.resumePausedRings()
     }
     func stop() {
         initialDashboard?.detach(); initialDashboard = nil

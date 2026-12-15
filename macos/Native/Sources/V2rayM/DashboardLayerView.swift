@@ -58,12 +58,13 @@ struct DashboardRing: View {
     let fraction: Double
     let color: Color
     let animate: Bool
+    var paused = false
     var body: some View {
         Color.clear
             .background { RealitySurface(style: .init(shape: .ringTrack, color: NSColor(DashboardTheme.line), depth: 5, level: 16), attachesToSceneRoot: true) }
             .background {
                 RealitySurface(style: .init(shape: .ring(fraction), color: NSColor(color),
-                                            depth: 5, level: 20, animatesRing: animate), attachesToSceneRoot: true)
+                                            depth: 5, level: 20, animatesRing: animate, pausesRing: paused), attachesToSceneRoot: true)
             }
     }
 }

@@ -234,6 +234,26 @@ final class DashboardRenderingEfficiencyTests: XCTestCase {
         coordinator.stop()
     }
 
+    @MainActor func testStageResumeRunsBeforeDashboardCatchUpPublication() async throws {
+        let coordinator = DashboardVisibilityCoordinator(returnDelay: 0.02, catchUpDuration: 0.02)
+        var state = DashboardVisibilityState(windowVisible: true, occluded: false)
+        coordinator.update(state)
+        state.appActive = false; coordinator.update(state)
+        var order: [String] = []
+        let done = expectation(description: "Returned to live")
+        coordinator.stagePhaseChanged = { phase in
+            if phase == .catchingUp { order.append("stage") }
+        }
+        coordinator.phaseChanged = { phase in
+            if phase == .catchingUp { order.append("dashboard") }
+            if phase == .live { done.fulfill() }
+        }
+        state.appActive = true; coordinator.update(state)
+        await fulfillment(of: [done], timeout: 2)
+        XCTAssertEqual(order, ["stage", "dashboard"], "Stage must thaw before catch-up ring fractions publish")
+        coordinator.stop()
+    }
+
     @MainActor func testWillMiniaturizeFreezesBeforeMinimizedFlagAndGeometryDefersReturn() async throws {
         let coordinator = DashboardVisibilityCoordinator(returnDelay: 0.06, catchUpDuration: 0.02)
         var state = DashboardVisibilityState(windowVisible: true, occluded: false)

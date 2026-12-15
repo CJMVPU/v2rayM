@@ -91,6 +91,7 @@ import RealityKit
         }
     }
     var rings: [UUID: RingMotion] = [:]
+    var ringDisplayedFractions: [UUID: Double] = [:]
     var motionSubscription: (any Cancellable)?
     var size = CGSize.zero
     var layoutSyncQueued = false
@@ -129,6 +130,7 @@ import RealityKit
     func remove(_ id: UUID) {
         turnTimes.removeValue(forKey: id)
         rings.removeValue(forKey: id)
+        ringDisplayedFractions.removeValue(forKey: id)
         slides.removeValue(forKey: id)
         retireClockIfIdle()
         if let parent = items[id]?.style.parentID { unlink(id, from: parent) }
@@ -256,20 +258,71 @@ import RealityKit
             } else { entity.model?.materials = [material(style)] }
         }
         if case .ring(let fraction) = style.shape, let mesh = entity.model?.mesh {
-            if style.animatesRing, previous == nil, stage?.suspended == false, fraction > 0 {
-                // A dashboard can become visible with traffic already sampled.
-                // Animate that first nonzero reading from an empty ring too.
-                rings[id] = RingMotion(mesh: mesh, from: 0, to: fraction)
-                RealityRingMesh.reveal(0, on: mesh)
-                startMotionClock()
-            } else if style.animatesRing, !geometryChanged, stage?.suspended == false,
-               case .ring(let oldFraction) = previous?.style.shape, oldFraction != fraction {
-                rings[id] = RingMotion(mesh: mesh, from: rings[id]?.fraction ?? oldFraction, to: fraction)
-                startMotionClock()
-            } else if geometryChanged || !style.animatesRing || stage?.suspended != false {
+            let suspended = stage?.suspended == true || style.pausesRing
+            if suspended {
+                // Stop ring motion in place without snapping to the background target.
+                let held: Double
+                if let active = rings.removeValue(forKey: id) {
+                    held = active.fraction
+                } else if let shown = ringDisplayedFractions[id] {
+                    held = shown
+                } else if case .ring(let oldFraction) = previous?.style.shape {
+                    held = oldFraction
+                } else {
+                    held = fraction
+                }
+                ringDisplayedFractions[id] = held
+                RealityRingMesh.reveal(held, on: mesh)
+                retireClockIfIdle()
+            } else if !style.animatesRing || stage == nil {
                 rings.removeValue(forKey: id)
+                ringDisplayedFractions[id] = fraction
                 RealityRingMesh.reveal(fraction, on: mesh)
                 retireClockIfIdle()
+            } else if previous == nil {
+                if fraction > 0 {
+                    // A dashboard can become visible with traffic already sampled.
+                    // Animate that first nonzero reading from an empty ring too.
+                    rings[id] = RingMotion(mesh: mesh, from: 0, to: fraction)
+                    ringDisplayedFractions[id] = 0
+                    RealityRingMesh.reveal(0, on: mesh)
+                    startMotionClock()
+                } else {
+                    rings.removeValue(forKey: id)
+                    ringDisplayedFractions[id] = 0
+                    RealityRingMesh.reveal(0, on: mesh)
+                    retireClockIfIdle()
+                }
+            } else if geometryChanged {
+                let current = rings[id]?.fraction ?? ringDisplayedFractions[id] ?? fraction
+                if abs(current - fraction) > 1e-6 {
+                    rings[id] = RingMotion(mesh: mesh, from: current, to: fraction)
+                    ringDisplayedFractions[id] = current
+                    RealityRingMesh.reveal(current, on: mesh)
+                    startMotionClock()
+                } else {
+                    rings.removeValue(forKey: id)
+                    ringDisplayedFractions[id] = fraction
+                    RealityRingMesh.reveal(fraction, on: mesh)
+                    retireClockIfIdle()
+                }
+            } else {
+                let previousFraction: Double
+                if case .ring(let oldFraction) = previous?.style.shape { previousFraction = oldFraction }
+                else { previousFraction = fraction }
+                let current = rings[id]?.fraction ?? ringDisplayedFractions[id] ?? previousFraction
+                if abs(current - fraction) > 1e-6 {
+                    rings[id] = RingMotion(mesh: mesh, from: current, to: fraction)
+                    ringDisplayedFractions[id] = current
+                    startMotionClock()
+                } else if rings[id] != nil {
+                    rings.removeValue(forKey: id)
+                    ringDisplayedFractions[id] = fraction
+                    RealityRingMesh.reveal(fraction, on: mesh)
+                    retireClockIfIdle()
+                } else {
+                    ringDisplayedFractions[id] = fraction
+                }
             }
         }
         if style.shape == .dashboard(.titleBar),
