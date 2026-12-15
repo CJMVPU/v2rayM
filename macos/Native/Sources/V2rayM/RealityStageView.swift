@@ -19,6 +19,7 @@ struct RealityStage: NSViewRepresentable {
     var suspended = false
     private var initialDashboard: InitialDashboardPresentation?
     private var freezeAfterFirstFrame = false
+    var awaitingFirstFrameFreeze: Bool { freezeAfterFirstFrame }
     private var recoveringInitialDrawable = false
     private var backgroundScrollAllowed = false
     private var scrollDeadline = 0.0
@@ -121,8 +122,8 @@ struct RealityStage: NSViewRepresentable {
             if let image {
                 self.recoveringInitialDrawable = false
                 self.frozenImage.image = image
-                self.renderer.removeFromSuperview()
             }
+            self.renderer.removeFromSuperview()
         }
     }
     func resume() {

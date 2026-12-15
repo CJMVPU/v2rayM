@@ -55,6 +55,7 @@ private struct NativeNumericText: NSViewRepresentable {
     private var text = ""
     private var fontSize: CGFloat = 14
     private var tint = NSColor(DashboardTheme.text)
+    private var lastRawColor: NSColor?
     private var scale: CGFloat = 2
     private var layoutSize = CGSize.zero
     private var recover = false
@@ -104,11 +105,15 @@ private struct NativeNumericText: NSViewRepresentable {
         guard !frozen else { return }
         let motionStopped = animationAllowed && !animate
         animationAllowed = animate
+        let newScale = window?.backingScaleFactor ?? 2
+        if value == text && size == fontSize && color == lastRawColor && scale == newScale && !recover && !motionStopped {
+            return
+        }
+        lastRawColor = color
         var resolved = color
         NSAppearance(named: .darkAqua)?.performAsCurrentDrawingAppearance {
             resolved = color.usingColorSpace(.deviceRGB) ?? color
         }
-        let newScale = window?.backingScaleFactor ?? 2
         let styleChanged = size != fontSize || resolved != tint || scale != newScale
         guard value != text || styleChanged || recover || motionStopped else { return }
         if styleChanged { fontSize = size; tint = resolved; scale = newScale; cache.removeAll(); textures.removeAll(); face.reset() }

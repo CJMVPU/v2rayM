@@ -28,7 +28,15 @@ final class RuntimeDatabase {
         guard let transfer = sqlite3_backup_init(copy.handle, "main", handle, "main") else {
             throw ClientFailure("backup_database_failed")
         }
-        let status = sqlite3_backup_step(transfer, -1)
+        let deadline = ContinuousClock.now + .seconds(3)
+        var status: Int32
+        repeat {
+            status = sqlite3_backup_step(transfer, -1)
+            if status == SQLITE_BUSY || status == SQLITE_LOCKED {
+                if ContinuousClock.now >= deadline { break }
+                sqlite3_sleep(50)
+            }
+        } while status == SQLITE_BUSY || status == SQLITE_LOCKED
         let finished = sqlite3_backup_finish(transfer)
         guard status == SQLITE_DONE && finished == SQLITE_OK else { throw ClientFailure("backup_database_failed") }
         // The ZIP carries one database file. Force the snapshot out of WAL mode while
@@ -82,9 +90,12 @@ final class RuntimeDatabase {
                     case SQLITE_INTEGER: row[name] = .integer(sqlite3_column_int64(statement, index))
                     case SQLITE_FLOAT: row[name] = .real(sqlite3_column_double(statement, index))
                     case SQLITE_TEXT:
-                        let bytes = UnsafeBufferPointer(start: sqlite3_column_text(statement, index),
-                                                        count: Int(sqlite3_column_bytes(statement, index)))
-                        row[name] = .text(String(decoding: bytes, as: UTF8.self))
+                        if let pointer = sqlite3_column_text(statement, index) {
+                            let bytes = UnsafeBufferPointer(start: pointer, count: Int(sqlite3_column_bytes(statement, index)))
+                            row[name] = .text(String(decoding: bytes, as: UTF8.self))
+                        } else {
+                            row[name] = .text("")
+                        }
                     case SQLITE_BLOB:
                         let bytes = sqlite3_column_blob(statement, index)
                         row[name] = .blob(bytes.map { Data(bytes: $0, count: Int(sqlite3_column_bytes(statement, index))) } ?? Data())
@@ -115,6 +126,7 @@ public actor NativeConfigurationStore {
     var catalogCache = CatalogCache()
     var recoveredTraffic = [TrafficBatch]()
     var pendingTraffic = TrafficBatch()
+    var lastPrunedMonthStart: Int64?
     let databaseURL: URL
 
     public init(dataDirectory: URL) {

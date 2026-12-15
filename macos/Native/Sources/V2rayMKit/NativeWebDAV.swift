@@ -104,26 +104,17 @@ struct NativeWebDAV {
     }
 
     func download(to archive: URL) async throws {
-        let session = session()
-        defer { session.invalidateAndCancel() }
-        let (bytes, response) = try await session.bytes(for: request("GET", url: directory.appendingPathComponent("backup.zip")))
-        try check(response)
-        guard response.expectedContentLength <= NativeBackupArchive.limit else { throw ClientFailure("backup_archive_too_large") }
-        guard FileManager.default.createFile(atPath: archive.path, contents: nil, attributes: [.posixPermissions: 0o600]) else {
-            throw ClientFailure("backup_create_failed")
-        }
-        let output = try FileHandle(forWritingTo: archive)
-        defer { try? output.close() }
-        var block = Data(), count = 0
-        for try await byte in bytes {
-            count += 1
-            guard count <= NativeBackupArchive.limit else { throw ClientFailure("backup_archive_too_large") }
-            block.append(byte)
-            if block.count >= 65536 {
-                try output.write(contentsOf: block)
-                block.removeAll(keepingCapacity: true)
-            }
-        }
-        try output.write(contentsOf: block)
+        let config = URLSessionConfiguration.ephemeral
+        config.urlCache = nil
+        config.httpCookieStorage = nil
+        config.urlCredentialStorage = nil
+        let transfer = ChunkedHTTPDownload(destination: .file(archive), policy: .init(
+            maximumBytes: Int64(NativeBackupArchive.limit),
+            allowRedirects: false,
+            httpError: { ClientFailure("webdav_transfer_failed") },
+            tooLargeError: { ClientFailure("backup_archive_too_large") },
+            ioError: { ClientFailure("backup_create_failed") }
+        ))
+        _ = try await transfer.run(request: request("GET", url: directory.appendingPathComponent("backup.zip")), configuration: config)
     }
 }

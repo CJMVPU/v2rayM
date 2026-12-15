@@ -103,7 +103,7 @@ func (p *diagnostic) udpProbe(target string) (probeResult, error) {
 			break
 		}
 		if valid(reply[:n]) {
-			delay := int(time.Since(t).Milliseconds())
+			delay := max(1, int(time.Since(t).Milliseconds()))
 			if result.Delay < 0 || delay < result.Delay {
 				result.Delay = delay
 			}

@@ -12,11 +12,16 @@ extension NativeConfigurationStore {
                 return nil
             }
         }
-        let wanted = Set(requested.filter { !$0.isEmpty })
+        let wanted = Array(Set(requested.filter { !$0.isEmpty }))
         guard !wanted.isEmpty else { throw ClientFailure("profile_selection_required") }
-        let found = try db.query("SELECT IndexId FROM ProfileItem").compactMap { row -> String? in
-            guard case .text(let id) = row["IndexId"], wanted.contains(id) else { return nil }
-            return id
+        var found = [String]()
+        for start in stride(from: 0, to: wanted.count, by: 500) {
+            let chunk = Array(wanted[start..<min(start + 500, wanted.count)])
+            let placeholders = Array(repeating: "?", count: chunk.count).joined(separator: ",")
+            let rows = try db.query("SELECT IndexId FROM ProfileItem WHERE IndexId IN (\(placeholders))", chunk.map(RuntimeDatabase.Value.text))
+            for row in rows {
+                if case .text(let id) = row["IndexId"] { found.append(id) }
+            }
         }
         guard !found.isEmpty else { throw ClientFailure("profile_not_found") }
         return found
@@ -35,9 +40,7 @@ extension NativeConfigurationStore {
             // Commit the new selection alongside deletion, then mirror it into the legacy JSON.
             // If the app exits between the two writes, the next startup completes the same edit.
             _ = try db.query("CREATE TABLE IF NOT EXISTS NativePendingSelection (Key TEXT PRIMARY KEY, Value TEXT NOT NULL)")
-            for id in ids {
-                try Self.deleteProfileRows(id, in: db)
-            }
+            try Self.deleteProfileRows(ids, in: db)
             if let subscription {
                 _ = try db.query("DELETE FROM SubItem WHERE Id=?", [.text(subscription)])
                 if settings["SubIndexId"].text == subscription {
@@ -73,8 +76,18 @@ extension NativeConfigurationStore {
     }
 
     static func deleteProfileRows(_ id: String, in db: RuntimeDatabase) throws {
-        for table in ["ProfileExItem", "ServerStatItem", "ProfileGroupItem", "ProfileItem"] {
-            _ = try db.query("DELETE FROM " + table + " WHERE IndexId=?", [.text(id)])
+        try deleteProfileRows([id], in: db)
+    }
+
+    static func deleteProfileRows(_ ids: [String], in db: RuntimeDatabase) throws {
+        guard !ids.isEmpty else { return }
+        for start in stride(from: 0, to: ids.count, by: 500) {
+            let chunk = Array(ids[start..<min(start + 500, ids.count)])
+            let placeholders = Array(repeating: "?", count: chunk.count).joined(separator: ",")
+            let values = chunk.map(RuntimeDatabase.Value.text)
+            for table in ["ProfileExItem", "ServerStatItem", "ProfileGroupItem", "ProfileItem"] {
+                _ = try db.query("DELETE FROM " + table + " WHERE IndexId IN (\(placeholders))", values)
+            }
         }
     }
 

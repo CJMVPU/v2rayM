@@ -20,6 +20,7 @@ extension ProxyPreferencesStore {
 public final class MacProxyPreferences: ProxyPreferencesStore {
     private var authorization: AuthorizationRef?
     private let preferences: SCPreferences
+    private var locked = false
     public init() throws {
         var reference: AuthorizationRef?
         guard AuthorizationCreate(nil, nil, [], &reference) == errAuthorizationSuccess, let reference else {
@@ -32,8 +33,12 @@ public final class MacProxyPreferences: ProxyPreferencesStore {
         }
         preferences = prefs
         guard SCPreferencesLock(prefs, true) else { throw ClientFailure("proxy_authorization") }
+        locked = true
     }
-    deinit { SCPreferencesUnlock(preferences); if let authorization { AuthorizationFree(authorization, []) } }
+    deinit {
+        if locked { SCPreferencesUnlock(preferences) }
+        if let authorization { AuthorizationFree(authorization, []) }
+    }
     public func services() throws -> [ProxyService] {
         try services(includeDisabled: false)
     }
@@ -169,7 +174,7 @@ public actor SystemProxyController {
         let known = Set(records.map(\.id))
         let added = services.filter { !known.contains($0.id) }
         if !added.isEmpty { try enroll(added, endpoints: endpoints, preserving: records, store: store) }
-        serviceRevision = revision
+        serviceRevision = added.isEmpty ? revision : readRevision()
     }
 
     private func loadJournal() throws -> [ProxyRecord] {

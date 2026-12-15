@@ -9,7 +9,7 @@ import V2rayMDomain
     func stopOwnedBackend() async throws
 }
 
-public enum NativeShutdownResult: Equatable { case stopped, tunnelStopUnconfirmed }
+public enum NativeShutdownResult: Equatable, Sendable { case stopped, tunnelStopUnconfirmed }
 
 @MainActor public struct NativeShutdownService {
     public init() {}

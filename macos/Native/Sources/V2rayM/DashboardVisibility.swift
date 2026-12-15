@@ -45,6 +45,7 @@ struct DashboardVisibilityObserver: NSViewRepresentable {
         private var distributed: [NSObjectProtocol] = []
         private var lastValue: DashboardVisibilityState?
         private var minimizeRequestedAt: TimeInterval?
+        private var frozenNotified = false
         private var resigning = false
         private var hiding = false
         private let querySession: () -> (locked: Bool, onConsole: Bool)?
@@ -164,6 +165,7 @@ struct DashboardVisibilityObserver: NSViewRepresentable {
             guard value != lastValue else { return }
             lastValue = value
             if !value.permitsRendering {
+                frozenNotified = true
                 NotificationCenter.default.post(name: .dashboardWillFreeze, object: window)
             }
             // Early AppKit notifications must stop publication in this same turn.
@@ -175,13 +177,14 @@ struct DashboardVisibilityObserver: NSViewRepresentable {
             }
         }
         func thaw() {
-            guard state.permitsRendering, let window else { return }
+            guard frozenNotified, state.permitsRendering, let window else { return }
+            frozenNotified = false
             NotificationCenter.default.post(name: .dashboardDidThaw, object: window)
         }
         func stop() {
             observations.forEach { $0.0.removeObserver($0.1) }; observations.removeAll()
             distributed.forEach { DistributedNotificationCenter.default().removeObserver($0) }; distributed.removeAll()
-            lastValue = nil; resigning = false; hiding = false
+            lastValue = nil; frozenNotified = false; resigning = false; hiding = false
             minimizeRequestedAt = nil
             state.minimizing = false; state.preparingToMinimize = false
         }

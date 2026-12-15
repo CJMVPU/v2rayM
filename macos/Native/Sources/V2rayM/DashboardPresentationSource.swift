@@ -41,6 +41,8 @@ struct DashboardSnapshot: Equatable, Sendable {
     private var enabled = false
     private var subscriptions: [AnyCancellable] = []
     private var timer: Timer?
+    private var timerRepeating = false
+    private var scheduledStalenessRefresh: Date?
     private var queued = false
     private var frozenAt: Date?
     private var catchUp: TrafficTrendCatchUp?
@@ -49,7 +51,7 @@ struct DashboardSnapshot: Equatable, Sendable {
     func setEnabled(_ enabled: Bool) {
         guard enabled != self.enabled else { return }
         self.enabled = enabled
-        subscriptions.removeAll(); timer?.invalidate(); timer = nil
+        subscriptions.removeAll(); stopTimer()
         guard enabled else { frozenAt = Date(); return }
         let resumedAt = Date()
         if let frozenAt {
@@ -67,8 +69,39 @@ struct DashboardSnapshot: Equatable, Sendable {
         for publisher in [model.objectWillChange, model.telemetry.objectWillChange, model.dashboard.objectWillChange] {
             subscriptions.append(publisher.sink { [weak self] in self?.scheduleRefresh() })
         }
-        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.refresh() }
+    }
+    private func stopTimer() {
+        timer?.invalidate(); timer = nil
+        timerRepeating = false
+        scheduledStalenessRefresh = nil
+    }
+    private func scheduleTimer(for latest: DashboardSnapshot) {
+        guard enabled else { stopTimer(); return }
+        if latest.status?.coreRunning == true {
+            guard !timerRepeating else { return }
+            stopTimer()
+            timerRepeating = true
+            let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.refresh() }
+            }
+            self.timer = timer; RunLoop.main.add(timer, forMode: .common)
+            return
+        }
+        // When idle, only wake once if a fresh status could turn stale after 8 seconds.
+        guard model.ready, let lastRefresh = model.lastStatusRefresh, latest.state != .stale, latest.state != .offline else {
+            stopTimer()
+            return
+        }
+        if !timerRepeating && scheduledStalenessRefresh == lastRefresh && timer != nil { return }
+        stopTimer()
+        let remaining = 8.05 - latest.now.timeIntervalSince(lastRefresh)
+        guard remaining > 0 else { return }
+        scheduledStalenessRefresh = lastRefresh
+        let timer = Timer(timeInterval: remaining, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.stopTimer()
+                self?.refresh()
+            }
         }
         self.timer = timer; RunLoop.main.add(timer, forMode: .common)
     }
@@ -89,6 +122,7 @@ struct DashboardSnapshot: Equatable, Sendable {
         }
         latest.trendCatchUp = catchUp
         snapshot = latest
+        scheduleTimer(for: latest)
     }
     isolated deinit { timer?.invalidate() }
 }

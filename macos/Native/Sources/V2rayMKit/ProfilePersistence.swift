@@ -61,21 +61,21 @@ extension NativeConfigurationStore {
             for column in basic ? allColumns : ["Remarks", "City"] {
                 let key = column.prefix(1).lowercased() + column.dropFirst()
                 guard original[key] != validated[key] else { continue }
-                func stored(_ value: SettingsValue) throws -> RuntimeDatabase.Value {
+                func stored(_ value: SettingsValue, enforcePortRange: Bool) throws -> RuntimeDatabase.Value {
                     switch value {
                     case .null: return .null
                     case .string(let text): return .text(text)
                     case .number(let n) where column == "Port":
-                        guard let number = Int64(exactly: n), (1...65535).contains(number) else {
+                        guard let number = Int64(exactly: n), !enforcePortRange || (1...65535).contains(number) else {
                             throw ClientFailure("profile_validation_failed")
                         }
                         return .integer(number)
                     default: throw ClientFailure("profile_validation_failed")
                     }
                 }
-                guard try stored(original[key]) == row[column] else { throw ClientFailure("profile_edit_conflict") }
+                guard try stored(original[key], enforcePortRange: false) == row[column] else { throw ClientFailure("profile_edit_conflict") }
                 assignments.append(column + " = ?")
-                let value = try stored(validated[key])
+                let value = try stored(validated[key], enforcePortRange: true)
                 row[column] = value
                 bindings.append(value)
             }

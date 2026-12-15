@@ -52,17 +52,11 @@ private struct DashboardSessionBody: View {
                 }
             }
             .onAppear {
-                let duration = visibility.catchUpDuration
-                let reduceMotion = reduced, overridden = visibilityOverride != nil
-                visibility.phaseChanged = { [weak source = self.source] phase in
-                    guard !overridden else { return }
-                    // Prepare the latest snapshot/replay after the window stage resumes.
-                    withAnimation(phase == .catchingUp && !reduceMotion ? .easeInOut(duration: duration) : nil) {
-                        source?.setEnabled(phase.acceptsData)
-                    }
-                }
+                bindPhaseObserver()
                 source.setEnabled(phase.acceptsData)
             }
+            .onChange(of: reduced) { _, _ in bindPhaseObserver() }
+            .onChange(of: visibilityOverride) { _, _ in bindPhaseObserver() }
             .onChange(of: phase, initial: true) { _, phase in
                 withAnimation(phase == .catchingUp && !reduced ? .easeInOut(duration: visibility.catchUpDuration) : nil) {
                     source.setEnabled(phase.acceptsData)
@@ -73,6 +67,17 @@ private struct DashboardSessionBody: View {
                 source.setEnabled(false)
                 if ownsVisibility { visibility.stop() }
             }
+    }
+    private func bindPhaseObserver() {
+        let duration = visibility.catchUpDuration
+        let reduceMotion = reduced, overridden = visibilityOverride != nil
+        visibility.phaseChanged = { [weak source = self.source] phase in
+            guard !overridden else { return }
+            // Prepare the latest snapshot/replay after the window stage resumes.
+            withAnimation(phase == .catchingUp && !reduceMotion ? .easeInOut(duration: duration) : nil) {
+                source?.setEnabled(phase.acceptsData)
+            }
+        }
     }
 }
 
@@ -183,17 +188,17 @@ private struct DashboardContent: View, Equatable {
                 }
             }
             rule
-            Text("节点累计").font(AppFont.size(13))
+            Text("本月节点累计").font(AppFont.size(13))
             HStack(spacing: 10) {
-                trafficMetric("代理累计上传", icon: .upload, value: DashboardStatus.amountParts(data.status?.statisticsEnabled == true ? node?.totalUp : nil),
+                trafficMetric("代理本月上传", icon: .upload, value: DashboardStatus.amountParts(data.status?.statisticsEnabled == true ? node?.totalUp : nil),
                               color: DashboardTheme.proxyUpload)
                 Rectangle().fill(DashboardTheme.line).frame(width: 0.5, height: 22)
-                trafficMetric("代理累计下载", icon: .download, value: DashboardStatus.amountParts(data.status?.statisticsEnabled == true ? node?.totalDown : nil),
+                trafficMetric("代理本月下载", icon: .download, value: DashboardStatus.amountParts(data.status?.statisticsEnabled == true ? node?.totalDown : nil),
                               color: DashboardTheme.proxyDownload)
             }
         }.padding(12).dashboardPanel()
             .help(DashboardStatus.trafficDescription(state: state, enabled: data.status?.trafficEnabled, hasSample: rates != nil)
-                + "；第一行青／紫为代理上传／下载，第二行绿／橙为直连上传／下载。直连仅包含经过 Xray 的流量；节点累计仅统计当前节点的代理流量。")
+                + "；第一行青／紫为代理上传／下载，第二行绿／橙为直连上传／下载。直连仅包含经过 Xray 的流量；节点累计仅统计当前节点当月的代理流量，每月自动清零。")
     }
     private func trafficMetric(_ title: String, icon: ControlAsset, value: DashboardMetricValue, color: Color) -> some View {
         DashboardTrafficMetric(title: title, icon: icon, value: value, color: color)

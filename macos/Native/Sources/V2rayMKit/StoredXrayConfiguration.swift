@@ -72,12 +72,17 @@ extension NativeConfigurationStore {
         return row
     }
 
-    private static func hostsFile() throws -> [String: String] {
-        var hosts = [String: String]()
-        for line in try String(contentsOfFile: "/etc/hosts", encoding: .utf8).components(separatedBy: .newlines) {
+    private static func hostsFile() throws -> [String: [String]] {
+        let data = try Data(contentsOf: URL(fileURLWithPath: "/etc/hosts"))
+        var hosts = [String: [String]]()
+        for line in String(decoding: data, as: UTF8.self).components(separatedBy: .newlines) {
             let parts = line.prefix { $0 != "#" }.split(whereSeparator: \.isWhitespace)
             guard let ip = parts.first else { continue }
-            for host in parts.dropFirst() where hosts[String(host)] == nil { hosts[String(host)] = String(ip) }
+            let address = String(ip)
+            for host in parts.dropFirst() {
+                let name = String(host)
+                if !(hosts[name]?.contains(address) ?? false) { hosts[name, default: []].append(address) }
+            }
         }
         return hosts
     }

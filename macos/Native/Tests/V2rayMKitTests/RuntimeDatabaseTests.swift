@@ -58,6 +58,19 @@ final class RuntimeDatabaseTests: XCTestCase {
             try await store.updateProfile(id: id, original: profile, edited: edited)
             XCTFail("Stale editor should report a conflict")
         } catch let error as ClientFailure { XCTAssertEqual(error.code, "profile_edit_conflict") }
+    }
 
+    func testUpdatingLegacyZeroPortProfileToValidPortSucceeds() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("v2raym-port0-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = NativeConfigurationStore(dataDirectory: dir)
+        try await store.initializeRuntimeStore()
+        let db = try RuntimeDatabase(url: dir.appendingPathComponent("guiConfigs/guiNDB.db"), writable: true)
+        _ = try db.query("INSERT INTO ProfileItem(IndexId,ConfigType,CoreType,Remarks,Address,Port) VALUES ('legacy-p0',4,2,'Legacy','127.0.0.1',0)")
+        let original = try await store.profileDocument(id: "legacy-p0")
+        var edited = original
+        edited["port"] = .number(1080)
+        let saved = try await store.updateProfile(id: "legacy-p0", original: original, edited: edited)
+        XCTAssertEqual(saved["port"], .number(1080))
     }
 }

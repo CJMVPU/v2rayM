@@ -30,7 +30,11 @@ extension NativeRuntimeHost {
                             disconnected = true
                             try await launchSelected(id: running.id)
                         }
-                    } catch { throw ClientFailure("settings_core_apply_failed", (error as? ClientFailure)?.code) }
+                    } catch is CancellationError {
+                        throw CancellationError()
+                    } catch {
+                        throw ClientFailure("settings_core_apply_failed", "无法应用新设置：" + error.localizedDescription)
+                    }
                 }
                 let committed = try await store.readSettings()
                 if let sampler = trafficSampler {
@@ -42,13 +46,13 @@ extension NativeRuntimeHost {
                 return result
             } catch {
                 let cause = error
-                try await store.recoverEdit()
-                if let running, disconnected {
-                    try await Task {
+                try await Task {
+                    try await self.store.recoverEdit()
+                    if let running, disconnected {
                         try await self.disconnect()
                         try await self.launchSelected(id: running.id)
-                    }.value
-                }
+                    }
+                }.value
                 throw cause
             }
         }
@@ -65,7 +69,7 @@ extension NativeRuntimeHost {
     }
 
     public func saveSettings(_ section: NativeSettingsSection, _ input: SettingsValue) async throws {
-        try await applyRuntimeEdit(affectsCore: section != .speedTest && section != .webDAV) {
+        try await applyRuntimeEdit(affectsCore: section != .webDAV) {
             let original = try await store.readSettings()
             let updated = try await NativeSettings.applying(input, section: section.rawValue, to: original, options: store.builtin("settings-options"))
             if updated != original { try await store.writeSettings(updated) }

@@ -206,7 +206,7 @@ private struct ProfilesPageView: View {
     @State private var importing = false
     @State private var editingProfile: Profile?
     @State private var deletingProfile: Profile?
-    private var controlsDisabled: Bool { !model.ready || model.busy || model.moduleUpdateActive }
+    private var controlsDisabled: Bool { !model.canMutate }
 
     var body: some View {
         Group {

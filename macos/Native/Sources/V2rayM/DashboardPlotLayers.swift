@@ -8,7 +8,7 @@ struct DashboardTrendPlot: NSViewRepresentable {
     let configuration: TrendFrameConfiguration
     func makeNSView(context: Context) -> TrendLayerView { TrendLayerView() }
     func updateNSView(_ view: TrendLayerView, context: Context) { view.setScene(scene); view.configure(configuration) }
-    static func dismantleNSView(_ view: TrendLayerView, coordinator: ()) { view.freeze() }
+    static func dismantleNSView(_ view: TrendLayerView, coordinator: ()) { view.stop() }
 }
 
 @MainActor final class TrendLayerView: DashboardLayerView {
@@ -236,7 +236,14 @@ struct DashboardTrendPlot: NSViewRepresentable {
         clock.thaw()
         if let configuration { present(configuration, at: Date()) }
     }
-    isolated deinit { if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) } }
+    func stop() {
+        freeze()
+        realityAnchor.detach()
+    }
+    isolated deinit {
+        if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
+        realityAnchor.detach()
+    }
     override func layout() {
         super.layout()
         withoutActions {

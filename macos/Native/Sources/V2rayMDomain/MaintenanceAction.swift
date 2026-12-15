@@ -57,7 +57,7 @@ package struct MaintenanceSchedule: Sendable {
     }
 
     package func delay(at now: Date) -> TimeInterval {
-        let next = jobs.values.map { $0.retry ?? $0.due }.min() ?? now + 60
+        let next = jobs.values.map { max($0.due, $0.retry ?? .distantPast) }.min() ?? now + 60
         return min(60, max(1, next.timeIntervalSince(now)))
     }
 }

@@ -16,7 +16,7 @@ public final class NativeCore: ManagedCore {
     private let lock = NSLock()
     private let stdout = Pipe()
     private let stderr = Pipe()
-    private let stdin = FileHandle(forReadingAtPath: "/dev/null")!
+    private let stdin: FileHandle
     private var child: pid_t = 0
     private var running = true
     private var status: Int32 = 0
@@ -33,6 +33,10 @@ public final class NativeCore: ManagedCore {
     }
 
     public init(_ launch: PreparedLaunch, log: @escaping @Sendable (String) -> Void) throws {
+        guard let nullIn = FileHandle(forReadingAtPath: "/dev/null") else {
+            throw HelperFailure("spawn_stdin_failed_\(errno)")
+        }
+        stdin = nullIn
         var actions: posix_spawn_file_actions_t?
         var attributes: posix_spawnattr_t?
         func checked(_ result: Int32, _ step: String) throws {

@@ -6,7 +6,7 @@ struct XrayClientConfiguration {
     let route: SettingsValue
     let customDNS: SettingsValue
     let template: SettingsValue
-    let systemHosts: [String: String]
+    let systemHosts: [String: [String]]
     var nodes: [SettingsValue]
 
     var subscriptions: [String: SettingsValue] = [:]
@@ -98,7 +98,7 @@ struct XrayClientConfiguration {
             let proxyStrategy = simple["Strategy4Proxy"].text, dial = simple["Strategy4ProxyDial"].text
             if !rawDNS && !proxyStrategy.isEmpty && proxyStrategy != "AsIs" { proxies[index]["targetStrategy"] = .string(proxyStrategy) }
             if !rawDNS && !dial.isEmpty && dial != "AsIs" { applyStrategy(dial, to: &proxies[index]) }
-            let host = usedNodes[index]["address"].text.lowercased()
+            let host = usedNodes[index]["address"].text.trimmingCharacters(in: CharacterSet(charactersIn: "[]")).lowercased()
             var address = in_addr(), address6 = in6_addr()
             let local = host == "localhost" || (inet_pton(AF_INET, host, &address) == 1 && UInt32(bigEndian: address.s_addr) >> 24 == 127)
                 || (inet_pton(AF_INET6, host, &address6) == 1 && withUnsafeBytes(of: &address6) { Array($0) == Array(repeating: UInt8(0), count: 15) + [1] })
@@ -111,10 +111,7 @@ struct XrayClientConfiguration {
                 continue
             } else if physical {
                 if !bind.isEmpty {
-                    proxies[index]["streamSettings"]["sockopt"]["interface"] = .string(bind)
-                    if case .object = proxies[index]["streamSettings"]["xhttpSettings"]["extra"]["downloadSettings"] {
-                        proxies[index]["streamSettings"]["xhttpSettings"]["extra"]["downloadSettings"]["sockopt"]["interface"] = .string(bind)
-                    }
+                    XrayFileProfile.setSocketOption("interface", bind, on: &proxies[index])
                 }
                 if !basic["SendThrough"].text.isEmpty { proxies[index]["sendThrough"] = basic["SendThrough"] }
             }
@@ -178,10 +175,7 @@ struct XrayClientConfiguration {
             if builtin && template["AddProxyOnly"].flag { continue }
             let detour = template["ProxyDetour"].text
             if !builtin && !detour.isEmpty && outbound["streamSettings"]["sockopt"]["dialerProxy"].text.isEmpty && outbound["proxySettings"]["tag"].text.isEmpty {
-                outbound["streamSettings"]["sockopt"]["dialerProxy"] = .string(detour)
-                if case .object = outbound["streamSettings"]["xhttpSettings"]["extra"]["downloadSettings"] {
-                    outbound["streamSettings"]["xhttpSettings"]["extra"]["downloadSettings"]["sockopt"]["dialerProxy"] = .string(detour)
-                }
+                XrayFileProfile.setSocketOption("dialerProxy", detour, on: &outbound)
             }
             combined.append(outbound)
         }

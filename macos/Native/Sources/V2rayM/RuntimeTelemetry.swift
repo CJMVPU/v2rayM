@@ -33,7 +33,7 @@ import V2rayMKit
     }
     private(set) var position: NativeLogDocument.HistoryPosition?
 
-    func restartHistory() { source = nil; epoch = UUID(); position = nil }
+    func restartHistory() { source = nil; epoch = UUID(); entries = []; position = nil }
     func publish(_ history: RollingLogBuffer) {
         source = nil
         entries = history.entries

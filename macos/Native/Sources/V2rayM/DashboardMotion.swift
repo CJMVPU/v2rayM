@@ -76,6 +76,19 @@ struct RealityPanelModifier: ViewModifier {
     }
 }
 
+private struct DashboardCardBack: View {
+    let titleSize: CGFloat
+    var body: some View {
+        ZStack {
+            Color.clear
+            VStack(spacing: 8) {
+                Text("v2rayM").font(AppFont.size(titleSize))
+                Text("Xray").font(AppFont.caption).foregroundStyle(DashboardTheme.muted)
+            }
+        }
+    }
+}
+
 struct DashboardActivationFlip: ViewModifier {
     let active: Bool
     var kind: DashboardSolidKind = .card
@@ -86,13 +99,7 @@ struct DashboardActivationFlip: ViewModifier {
     @State private var worker: Task<Void, Never>?
     func body(content: Content) -> some View {
         DashboardSolidSurface(angle: angle, tilt: tilt, kind: kind, animates: flipsEnabled && !reduceMotion, front: content,
-            back: ZStack {
-                Color.clear
-                VStack(spacing: 8) {
-                    Text("v2rayM").font(AppFont.size(kind == .disc ? 23 : 18))
-                    Text("Xray").font(AppFont.caption).foregroundStyle(DashboardTheme.muted)
-                }
-            })
+            back: DashboardCardBack(titleSize: kind == .disc ? 23 : 18))
             .onChange(of: active) { old, new in
                 cancel()
                 guard !reduceMotion && flipsEnabled else { return }
@@ -249,13 +256,7 @@ struct DashboardDataCard<Value: Equatable, Content: View>: View {
     var body: some View {
         DashboardSolidSurface(angle: reduced ? 0 : presentation.angle, kind: .card, animates: flipsEnabled && !reduced,
             front: content(presentation.displayed, presentation.presentedActive),
-            back: ZStack {
-                Color.clear
-                VStack(spacing: 8) {
-                    Text("v2rayM").font(AppFont.size(18))
-                    Text("Xray").font(AppFont.caption).foregroundStyle(DashboardTheme.muted)
-                }
-            })
+            back: DashboardCardBack(titleSize: 18))
             .onChange(of: DashboardCardInput(value: value, idle: idle, active: active, ready: ready, reduced: reduced || !flipsEnabled), initial: true) { _, input in
                 presentation.update(value: input.value, idle: input.idle, active: input.active,
                                     ready: input.ready, reduced: input.reduced)

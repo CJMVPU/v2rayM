@@ -1,12 +1,13 @@
 // Operator acceptance runs in the signed application so XPC authenticates the real caller.
 import AppKit
+import Darwin
 import Foundation
 import V2rayMKit
 
 enum TunAcceptance {
     private static func reply<T: Encodable>(_ value: T) throws {
         let json = try JSONEncoder().encode(value)
-        FileHandle.standardOutput.write(Data("V2M-CHECK ".utf8) + json + Data([10]))
+        try FileHandle.standardOutput.write(contentsOf: Data("V2M-CHECK ".utf8) + json + Data([10]))
     }
 
     @MainActor private static func confirmNetworkTest() -> Bool {
@@ -20,6 +21,7 @@ enum TunAcceptance {
     }
 
     static func run() async -> Int32 {
+        signal(SIGPIPE, SIG_IGN)
         // Create our own empty directory. The operator's driver can populate it only after this handshake.
         let data = FileManager.default.temporaryDirectory.appendingPathComponent("v2raym-acceptance-" + UUID().uuidString)
         do {
@@ -63,7 +65,7 @@ enum TunAcceptance {
                     } catch { try reply(["error": error.localizedDescription]) }
                 }
             } catch {
-                try await host.stop()
+                try? await host.stop()
                 throw error
             }
             try await host.stop()

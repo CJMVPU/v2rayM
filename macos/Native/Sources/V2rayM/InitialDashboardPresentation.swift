@@ -7,6 +7,9 @@ import AppKit
     private var alpha: CGFloat = 1
     private var generation = 0
     private var capturing = false
+    private var targetGauge = CGRect.zero
+    private var targetSize = CGSize.zero
+    private var targetSnapshot: Snapshot?
     private var deadline: DispatchWorkItem?
     private var completion: ((NSImage?) -> Void)?
 
@@ -26,16 +29,21 @@ import AppKit
     typealias Snapshot = (@escaping (NSImage?) -> Void) -> Void
 
     func render(gauge: CGRect, stageSize: CGSize, snapshot: @escaping Snapshot) {
-        guard !capturing, completion != nil else { return }
+        guard completion != nil, stageSize.width > 0, stageSize.height > 0 else { return }
+        targetGauge = gauge
+        targetSize = stageSize
+        targetSnapshot = snapshot
+        guard !capturing else { return }
         capturing = true
         let generation = generation
         DispatchQueue.main.async { [weak self] in
-            self?.capture(generation: generation, gauge: gauge, size: stageSize, snapshot: snapshot)
+            self?.capture(generation: generation)
         }
     }
 
-    private func capture(generation: Int, gauge: CGRect, size: CGSize, snapshot: @escaping Snapshot) {
-        guard self.generation == generation, completion != nil else { return }
+    private func capture(generation: Int) {
+        guard self.generation == generation, completion != nil, let snapshot = targetSnapshot else { return }
+        let gauge = targetGauge, size = targetSize
         snapshot { [weak self] image in
             guard let self, self.generation == generation, self.completion != nil else { return }
             if let image, Self.containsGauge(image, frame: gauge, stageSize: size) {
@@ -44,7 +52,7 @@ import AppKit
                 // Geometry registration can lead the drawable by a frame.
                 // Inactive windows may not deliver SceneEvents.Update.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1 / 30) { [weak self] in
-                    self?.capture(generation: generation, gauge: gauge, size: size, snapshot: snapshot)
+                    self?.capture(generation: generation)
                 }
             }
         }

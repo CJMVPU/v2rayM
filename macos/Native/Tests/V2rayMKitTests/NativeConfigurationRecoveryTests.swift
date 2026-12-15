@@ -33,15 +33,20 @@ final class NativeConfigurationRecoveryTests: XCTestCase {
         _ = try db.query("INSERT INTO ProfileItem(IndexId) VALUES ('first'),('next')")
         _ = try db.query("CREATE TABLE NativePendingSelection(Key TEXT PRIMARY KEY, Value TEXT NOT NULL)")
         _ = try db.query("INSERT INTO NativePendingSelection VALUES ('IndexId','next')")
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
         let now = Date()
-        try await store.addTraffic(nodeID: "next", up: 14, down: 23, date: now.addingTimeInterval(-172800))
+        let monthStart = try XCTUnwrap(calendar.date(from: calendar.dateComponents([.year, .month], from: now)))
+        let priorMonth = try XCTUnwrap(calendar.date(byAdding: .day, value: -1, to: monthStart))
+        try await store.addTraffic(nodeID: "first", up: 99, down: 88, date: priorMonth)
+        try await store.addTraffic(nodeID: "next", up: 14, down: 23, date: now)
         try await store.addTraffic(nodeID: "next", up: 5, down: 7, date: now)
         try await store.addTraffic(nodeID: "deleted", up: 1, down: 1, date: now)
         try await store.initializeRuntimeStore()
         let after = try await store.readSettings()
         XCTAssertEqual(after["IndexId"], .string("next"))
         XCTAssertTrue(try db.query("SELECT * FROM NativePendingSelection").isEmpty)
-        XCTAssertEqual(try db.query("SELECT TotalUp, TotalDown, TodayUp, TodayDown FROM ServerStatItem"),
-                       [["TotalUp": .integer(19), "TotalDown": .integer(30), "TodayUp": .integer(5), "TodayDown": .integer(7)]])
+        XCTAssertEqual(try db.query("SELECT IndexId, TotalUp, TotalDown, TodayUp, TodayDown FROM ServerStatItem"),
+                       [["IndexId": .text("next"), "TotalUp": .integer(19), "TotalDown": .integer(30), "TodayUp": .integer(19), "TodayDown": .integer(30)]])
     }
 }

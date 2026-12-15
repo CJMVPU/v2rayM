@@ -4,6 +4,7 @@ import V2rayMDomain
 @MainActor public protocol NativeRecoveryRuntime: AnyObject {
     var recovery: NetworkRecovery { get set }
     var observation: RecoveryObservation { get }
+    var now: Date { get }
     func refresh(generation: Int, includeOperations: Bool) async throws
     func reconcileMode() async throws
     func checkBeforeConnecting() async throws
@@ -11,9 +12,9 @@ import V2rayMDomain
     func synchronizeProxyPort() async throws
 }
 
-public enum RecoveryDeferral: Error { case busy, superseded, cancelled }
+public enum RecoveryDeferral: Error, Sendable { case busy, superseded, cancelled }
 
-public enum RecoveryAttemptResult: Equatable { case waiting, completed, proxyRecoveryRequired, coreStartFailed }
+public enum RecoveryAttemptResult: Equatable, Sendable { case waiting, completed, proxyRecoveryRequired, coreStartFailed }
 
 /// The host serializes this use case with user mutations and owns task lifetime.
 /// Every external suspension is followed by cancellation/generation validation.
@@ -56,7 +57,7 @@ public enum RecoveryAttemptResult: Equatable { case waiting, completed, proxyRec
             } catch let reason as RecoveryDeferral {
                 guard try current() else { return .waiting }
                 switch reason {
-                case .busy: runtime.recovery.retry(now: now)
+                case .busy: runtime.recovery.retry(now: runtime.now)
                 case .superseded, .cancelled: runtime.recovery.complete(generation: generation)
                 }
                 return .waiting

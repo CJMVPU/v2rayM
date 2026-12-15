@@ -1,6 +1,4 @@
-import SwiftUI
-import AppKit
-import ServiceManagement
+import Foundation
 import V2rayMKit
 
 extension AppModel {
@@ -122,25 +120,26 @@ extension AppModel {
     }
     private func scheduleObservations(api: any NativeAPI, force: Bool) {
         let revision = mutationGeneration, generation = networkRecovery.generation
-        func schedule(_ topic: String, interval: Double, work: @escaping @MainActor () async throws -> Void) {
-            observations.schedule(topic, interval: interval, force: force) { [weak self] in
-                do { try await work() }
+        func schedule(_ topic: String, interval: Double, work: @escaping @MainActor () async throws -> Bool) {
+            observations.scheduleCommitted(topic, interval: interval, force: force) { [weak self] in
+                do { return try await work() }
                 catch {
                     guard let self, !Task.isCancelled,
-                          self.connection.isCurrent(revision: revision, recoveryGeneration: generation) else { return }
+                          self.connection.isCurrent(revision: revision, recoveryGeneration: generation) else { return false }
                     self.observationErrors[topic] = error.localizedDescription
+                    return false
                 }
             }
         }
         func current() -> Bool { !Task.isCancelled && connection.isCurrent(revision: revision, recoveryGeneration: generation) }
         schedule("logs", interval: 2) { [self] in
             let tail: LogTail = try await api.logTail(after: logCursor, limit: 10000)
-            guard current() else { return }
+            guard current() else { return false }
             let session = DashboardMonitor.Session(status)
             let entries = session.currentEntries(tail.items)
             let recent = entries.isEmpty ? [] : await connectionParser.recent(entries, since: session.start)
             // A superseded poll must leave its cursor available to the next one.
-            guard current(), DashboardMonitor.Session(status) == session else { return }
+            guard current(), DashboardMonitor.Session(status) == session else { return false }
             let cleared = logGeneration.map { $0 != tail.generation } ?? false
             if cleared { logBuffer = RollingLogBuffer(); logState.restartHistory() }
             if let host = api as? NativeRuntimeHost {
@@ -154,46 +153,53 @@ extension AppModel {
             if !recent.isEmpty, let state = status {
                 dashboard.update(state: state, recent: recent)
             }
+            return true
         }
         schedule("profiles", interval: 30) { [self] in
             let metadata = try await api.profileMetadata()
-            guard current() else { return }
+            guard current() else { return false }
             let value = profileRefresh.reconcile(metadata, selectedID: status?.currentProfileId)
             if profiles != value { profiles = value }; clearObservationError("profiles")
+            return true
         }
         schedule("profile-observations", interval: 5) { [self] in
             let values = try await api.profileObservations()
-            guard current() else { return }
+            guard current() else { return false }
             clearObservationError("profile-observations")
             if let updated = profileRefresh.update(values, selectedID: status?.currentProfileId, in: profiles) {
                 profiles = updated
             }
+            return true
         }
         schedule("routes", interval: 30) { [self] in
             let value = try await api.routingProfiles()
-            guard current() else { return }
+            guard current() else { return false }
             if routes != value { routes = value }; clearObservationError("routes")
+            return true
         }
         schedule("tun", interval: 2) { [self] in
             let value = try await api.tunStatus(.normal)
-            guard current() else { return }
+            guard current() else { return false }
             if tun != value { tun = value }; clearObservationError("tun")
+            return true
         }
         guard !moduleUpdateActive else { return }
         schedule("operations", interval: 2) { [self] in
             let value = try await api.activeOperations()
-            guard current(), !moduleUpdateActive else { return }
+            guard current(), !moduleUpdateActive else { return false }
             if operations != value { operations = value }; clearObservationError("operations")
             if value.contains("geo-update") {
                 moduleUpdateError = nil
                 moduleProgress = nil
                 moduleUpdateActive = true
             }
+            return true
         }
         schedule("updates", interval: 15) { [self] in
             let value = try await api.geoUpdateProgress()
-            guard current(), !moduleUpdateActive else { return }
+            guard current(), !moduleUpdateActive else { return false }
             if moduleProgress != value { moduleProgress = value }; clearObservationError("updates")
+            return true
         }
     }
 }

@@ -140,7 +140,7 @@ enum NativeSettings {
         case "simpleDNS":
             if input["fakeIP"].flag { _ = try XrayDNS.fakePool(input["fakeIPRange"].text) }
         case "speedTest":
-            guard number("speedTestTimeout") > 0, number("mixedConcurrencyCount") > 0 else { throw ClientFailure("speedtest_settings_invalid") }
+            guard (1...300).contains(number("speedTestTimeout")), (1...100).contains(number("mixedConcurrencyCount")) else { throw ClientFailure("speedtest_settings_invalid") }
             for key in ["speedTestUrl","speedPingTestUrl"] { _ = try SubscriptionDownload.address(input[key].text) }
         case "routing":
             guard listed("domainStrategy","routingBasicDomainStrategies") else { throw ClientFailure("routing_strategy_invalid") }

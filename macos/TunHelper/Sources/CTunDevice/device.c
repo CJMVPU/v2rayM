@@ -72,6 +72,9 @@ static int configure(const char *name, int mtu, uint32_t gateway, uint32_t mask,
 
 int v2m_open_tunnel(char name[IFNAMSIZ], int mtu, const char *gateway, int prefix,
                     const char *local6, int prefix6) {
+    if (!name || !gateway) {
+        errno = EINVAL; return -1;
+    }
     struct in6_addr ipv6;
     if (local6 && (prefix6 < 1 || prefix6 > 127 || inet_pton(AF_INET6, local6, &ipv6) != 1)) {
         errno = EINVAL; return -1;
@@ -111,24 +114,32 @@ static void append_address(struct route_packet *p, const struct sockaddr *addres
     p->header.rtm_msglen += (address->sa_len + 3) & ~3;
 }
 
-int v2m_open_route_writer(int fd, uint16_t *index_out) {
-    char name[IFNAMSIZ] = {0};
-    int error = interface_name(fd, name);
-    if (error) { errno = error; return -1; }
-    unsigned int index = if_nametoindex(name);
-    if (!index || index > UINT16_MAX) { errno = ENXIO; return -1; }
+int v2m_open_route_socket(void) {
     int sock = socket(PF_ROUTE, SOCK_RAW, 0);
     if (sock < 0) return -1;
     int disable = 0;
     if (fcntl(sock, F_SETFD, FD_CLOEXEC) < 0 ||
         setsockopt(sock, SOL_SOCKET, SO_USELOOPBACK, &disable, sizeof(disable)) < 0) {
-        error = errno; close(sock); errno = error; return -1;
+        int error = errno; close(sock); errno = error; return -1;
     }
+    return sock;
+}
+
+int v2m_open_route_writer(int fd, uint16_t *index_out) {
+    if (!index_out) { errno = EINVAL; return -1; }
+    char name[IFNAMSIZ] = {0};
+    int error = interface_name(fd, name);
+    if (error) { errno = error; return -1; }
+    unsigned int index = if_nametoindex(name);
+    if (!index || index > UINT16_MAX) { errno = ENXIO; return -1; }
+    int sock = v2m_open_route_socket();
+    if (sock < 0) return -1;
     *index_out = (uint16_t)index;
     return sock;
 }
 
 int v2m_change_route(int sock, uint16_t index, bool add, const char *destination, int prefix, const char *gateway) {
+    if (!destination || !gateway) return EINVAL;
     struct route_packet packet = {0};
     packet.header.rtm_msglen = sizeof(packet.header);
     packet.header.rtm_version = RTM_VERSION;

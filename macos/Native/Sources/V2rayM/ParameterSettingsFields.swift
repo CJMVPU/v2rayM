@@ -67,9 +67,9 @@ struct ParameterSettingsFields: SettingsFields {
                 SettingsFormSection(title: "应用与测速", subtitle: "流量统计、数据更新与测速偏好。") {
                     let app = value($settings, "application")
                     let speed = value($settings, "speedTest")
-                    toggle("保存节点累计流量", app, "enableStatistics")
+                    toggle("保存节点本月累计流量", app, "enableStatistics")
                     toggle("采集实时流量", app, "displayRealTimeSpeed")
-                    Text("任一开启即采集流量；累计统计与实时显示用途不同。").font(AppFont.caption).foregroundStyle(DashboardTheme.muted)
+                    Text("任一开启即采集流量；累计统计仅统计当月并按月清零。").font(AppFont.caption).foregroundStyle(DashboardTheme.muted)
                     number("规则数据更新间隔（小时）", app, "geoAutoUpdateInterval", range: 0...720)
                     choice("根证书来源", app, "rootCertProvider", settings["options"]["rootCertProviders"].items.map(\.text))
                     field("规则数据来源", app, "geoSourceUrl")

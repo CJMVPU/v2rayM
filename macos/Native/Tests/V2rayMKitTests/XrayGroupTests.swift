@@ -220,4 +220,21 @@ final class XrayGroupTests: XCTestCase {
         XCTAssertEqual(outbound["streamSettings"]["xhttpSettings"]["extra"]["downloadSettings"]["sockopt"]["interface"].text, "en0")
         XCTAssertEqual(outbound["targetStrategy"].text, "UseIPv4")
     }
+
+    func testChainBranchMultiplicationRespectsMaximumHopsCap() throws {
+        let leafA: SettingsValue = .object(["indexId": .string("a"), "configType": .string("socks"), "remarks": .string("A"), "address": .string("127.0.0.1"), "port": .number(1080)])
+        let leafB: SettingsValue = .object(["indexId": .string("b"), "configType": .string("socks"), "remarks": .string("B"), "address": .string("127.0.0.1"), "port": .number(1081)])
+        let group: SettingsValue = .object(["indexId": .string("g"), "configType": .string("policyGroup"), "remarks": .string("G"),
+                                            "protoExtra": .string(#"{"ChildItems":"a,b"}"#)])
+        // 11 cascaded 2-branch policy groups inside a proxyChain would create 2^11 = 2048 branches (> 1024).
+        let chain: SettingsValue = .object(["indexId": .string("c"), "configType": .string("proxyChain"), "remarks": .string("C"),
+                                            "protoExtra": .string(#"{"ChildItems":"g,g,g,g,g,g,g,g,g,g,g"}"#)])
+        let graph = XrayProfileGraph(nodes: [leafA, leafB, group, chain])
+        do {
+            _ = try graph.expand(chain, tag: "proxy")
+            XCTFail("Expected profile_group_too_large")
+        } catch let error as ClientFailure {
+            XCTAssertEqual(error.code, "profile_group_too_large")
+        }
+    }
 }

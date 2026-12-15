@@ -26,7 +26,7 @@ extension RealityWindowScene {
         for id in clips {
             guard let observation = scrolling[id] else { continue }
             observation.anchors.remove(anchor)
-            if observation.anchors.count == 0 { scrolling.removeValue(forKey: id) }
+            if observation.anchors.allObjects.isEmpty { scrolling.removeValue(forKey: id) }
         }
     }
 

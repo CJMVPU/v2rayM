@@ -61,20 +61,31 @@ final class Release100Tests: XCTestCase {
         XCTAssertTrue(try db.query("SELECT * FROM ServerStatItem").isEmpty)
     }
 
-    func testOlderBatchPreservesLatestDayAndLifetimeCounters() async throws {
+    func testOlderBatchPreservesLatestDayAndMonthlyCountersAndResetsAcrossMonths() async throws {
         let (store, db) = try await fixture()
-        let now = Date()
-        let prior = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: -1, to: now))
-        for (day, amount) in [(now, 75), (prior, 25), (now, 5)] {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        let nov30 = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 11, day: 30, hour: 12)))
+        let dec14 = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 14, hour: 12)))
+        let dec15 = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 15, hour: 12)))
+
+        // Previous month traffic is reset when the new month records its first sample.
+        let priorCommitted = try await store.enqueueTraffic(nodeID: "p", up: 900, down: 1800, date: nov30)
+        XCTAssertTrue(priorCommitted)
+        for (day, amount) in [(dec15, 75), (dec14, 25), (dec15, 5)] {
             let ok = try await store.enqueueTraffic(nodeID: "p", up: Int64(amount), down: Int64(amount * 2), date: day)
             XCTAssertTrue(ok)
         }
+        // A late out-of-order batch from the previous month must not pollute December's total.
+        let latePriorCommitted = try await store.enqueueTraffic(nodeID: "p", up: 400, down: 800, date: nov30)
+        XCTAssertTrue(latePriorCommitted)
+
         let row = try XCTUnwrap(db.query("SELECT * FROM ServerStatItem").first)
         XCTAssertEqual(row["TotalUp"], .integer(105))
         XCTAssertEqual(row["TotalDown"], .integer(210))
         XCTAssertEqual(row["TodayUp"], .integer(80))
         XCTAssertEqual(row["TodayDown"], .integer(160))
-        XCTAssertEqual(row["DateNow"], .integer(try NativeConfigurationStore.statisticsDayTicks(now)))
+        XCTAssertEqual(row["DateNow"], .integer(try NativeConfigurationStore.statisticsDayTicks(dec15)))
     }
 
     func testToggleAndStopRetryExactlyOnceAcrossCrash() async throws {

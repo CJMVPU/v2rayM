@@ -154,11 +154,14 @@ import RealityKit
         rings.removeValue(forKey: id)
         ringDisplayedFractions.removeValue(forKey: id)
         slides.removeValue(forKey: id)
-        controlHovers.removeValue(forKey: id)
+        if let hover = controlHovers.removeValue(forKey: id) {
+            controlHoverMarkVisible.removeValue(forKey: hover.markID)
+        }
         controlHoverLevels.removeValue(forKey: id)
         controlHoverMarkVisible.removeValue(forKey: id)
         retireClockIfIdle()
         if let parent = items[id]?.style.parentID { unlink(id, from: parent) }
+        childIDs.removeValue(forKey: id)
         items.removeValue(forKey: id)?.entity.removeFromParent(); anchors.removeValue(forKey: id); faces.removeValue(forKey: id)
     }
     private func unlink(_ child: UUID, from parent: UUID) {

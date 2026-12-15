@@ -18,6 +18,7 @@ extension NativeRuntimeHost {
                 case .subscriptions:
                     let now = Date()
                     subscriptionRetry = subscriptionRetry.filter { $0.value > now }
+                    var subscriptionFailed = false
                     for item in try await store.subscriptions() {
                         guard !Task.isCancelled, !closing else { return 60 }
                         guard item.enabled, !item.url.isEmpty, item.autoUpdateInterval > 0, subscriptionRetry[item.id] == nil,
@@ -25,7 +26,9 @@ extension NativeRuntimeHost {
                               tasks.subscriptionUpdate == nil else { continue }
                         try await updateSubscriptions(id: item.id, useProxy: true)
                         await tasks.subscriptionUpdate?.value
+                        if subscriptionRetry[item.id] != nil { subscriptionFailed = true }
                     }
+                    if subscriptionFailed { throw ClientFailure("subscription_update_failed") }
                 case .saveState:
                     try await mutate("checkpoint") { try await store.checkpoint() }
                 case .cleanFiles:
@@ -36,6 +39,10 @@ extension NativeRuntimeHost {
                     guard operation == nil, !closing else { throw ClientFailure("operation_in_progress") }
                     try NativeMaintenance.clean(in: dataDirectory, now: Date())
                 case .geo:
+                    guard NativeGeoUpdatePreferences.settings(settings)["geoFilesSelected"].flag else {
+                        schedule.finish(action, .success, at: Date())
+                        continue
+                    }
                     if settings["CheckUpdateItem"]["UpdateViaProxy"].flag,
                        (try? ruleEndpoints(true)) == nil {
                         schedule.finish(action, .failed, at: Date())

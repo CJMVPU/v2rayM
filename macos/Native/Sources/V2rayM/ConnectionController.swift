@@ -1,6 +1,4 @@
-import SwiftUI
-import AppKit
-import ServiceManagement
+import Foundation
 import V2rayMKit
 
 extension AppModel {
@@ -10,10 +8,7 @@ extension AppModel {
         func observe() async -> Bool { await owner.observeAfterCommand() }
         func synchronizeProxyPort() async throws { try await owner.synchronizeProxyPort() }
         func reconcileFailure(_ error: Error) async {
-            if let failure = error as? ProxyModeFailure {
-                owner.systemProxyEnabled = failure.systemProxyEnabled
-                owner.proxyNeedsRecovery = await owner.proxy.needsRecovery
-            }
+            await owner.reconcileModeFailure(error)
         }
         func disposition(_ error: Error, finishingDisconnect: Bool) -> CommandFailureDisposition {
             CommandFailurePolicy.resolve(finishingDisconnect: finishingDisconnect, desiredMode: owner.desiredMode,
@@ -54,7 +49,7 @@ extension AppModel {
             if mode == .off { pendingDisconnect = false }
             do {
                 systemProxyEnabled = try await ProxyModeSwitch.apply(mode, systemProxyEnabled: systemProxyEnabled,
-                    hasSelectedProfile: status?.currentProfileId?.isEmpty == false || !profiles.isEmpty,
+                    hasSelectedProfile: hasSelectedProfile,
                     backend: api, preferences: proxy, checkOtherTunnel: checkTunnel)
             } catch {
                 if mode != .off { connection.restoreIntent(previous) }

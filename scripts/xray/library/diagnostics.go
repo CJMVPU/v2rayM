@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	xnet "github.com/xtls/xray-core/common/net"
+	"github.com/xtls/xray-core/common/platform"
 	"github.com/xtls/xray-core/common/session"
 	"github.com/xtls/xray-core/core"
 	"github.com/xtls/xray-core/features/outbound"
@@ -62,11 +64,16 @@ func (p *diagnostic) close() {
 
 func closeIdleCoreLocked() error {
 	if diagnosticOnly && len(probes) == 0 {
-		if err := engine.instance.Close(); err != nil {
-			return err
+		var closeErr error
+		if engine.instance != nil {
+			closeErr = engine.instance.Close()
 		}
 		engine.instance = nil
+		engine.routedProxyTags = nil
 		diagnosticOnly = false
+		platform.SetEmbeddedFlags(nil)
+		closeErr = errors.Join(closeErr, platform.ReloadEnvSettings())
+		return closeErr
 	}
 	return nil
 }
@@ -153,13 +160,19 @@ func V2rayMCoreOpenProbe(id, configuration, assets *C.char) *C.char {
 
 //export V2rayMCoreCloseProbe
 func V2rayMCoreCloseProbe(identifier *C.char) *C.char {
+	id := C.GoString(identifier)
+	engine.Lock()
+	p := probes[id]
+	if p != nil {
+		delete(probes, id)
+		p.cancel()
+	}
+	engine.Unlock()
+	if p != nil {
+		p.close()
+	}
 	engine.Lock()
 	defer engine.Unlock()
-	id := C.GoString(identifier)
-	if p := probes[id]; p != nil {
-		p.close()
-		delete(probes, id)
-	}
 	if err := closeIdleCoreLocked(); err != nil {
 		return C.CString(err.Error())
 	}
@@ -257,23 +270,32 @@ func (p *diagnostic) httpProbe(request probeRequest, fixedTag string) (probeResu
 			if r.StatusCode < 200 || r.StatusCode >= 300 {
 				return result, fmt.Errorf("download HTTP %d", r.StatusCode)
 			}
-			var count int64
-			window := started
+			var count, totalBytes int64
+			bodyStart := time.Now()
+			window := bodyStart
 			buf := make([]byte, 64*1024)
 			for {
 				n, readErr := r.Body.Read(buf)
 				count += int64(n)
+				totalBytes += int64(n)
 				elapsed := time.Since(window)
-				if elapsed >= time.Second || readErr != nil {
-					if elapsed > 0 {
-						result.Speed = max(result.Speed, float64(count)/elapsed.Seconds()/1e6)
-					}
+				if elapsed >= time.Second {
+					result.Speed = max(result.Speed, float64(count)/elapsed.Seconds()/1e6)
 					count = 0
 					window = time.Now()
 				}
 				if readErr != nil {
 					if p.ctx.Err() != nil {
 						return result, p.ctx.Err()
+					}
+					if count > 0 {
+						if result.Speed == 0 {
+							if totalElapsed := time.Since(bodyStart); totalElapsed > 0 {
+								result.Speed = float64(totalBytes) / totalElapsed.Seconds() / 1e6
+							}
+						} else if elapsed >= 250*time.Millisecond {
+							result.Speed = max(result.Speed, float64(count)/elapsed.Seconds()/1e6)
+						}
 					}
 					if readErr == io.EOF || (ctx.Err() == context.DeadlineExceeded && result.Speed > 0) {
 						return result, nil

@@ -132,8 +132,9 @@ final class RuntimeQueryTests: XCTestCase {
         let api = try await host.startClient()
         let store = NativeConfigurationStore(dataDirectory: directory)
         let db = try RuntimeDatabase(url: directory.appendingPathComponent("guiConfigs/guiNDB.db"), writable: true)
+        let today = try NativeConfigurationStore.statisticsDayTicks(Date())
         _ = try db.query("INSERT INTO ProfileExItem(IndexId,Delay) VALUES ('fixture',26)")
-        _ = try db.query("INSERT INTO ServerStatItem(IndexId,TotalUp,TotalDown) VALUES ('fixture',15,50)")
+        _ = try db.query("INSERT INTO ServerStatItem(IndexId,TotalUp,TotalDown,DateNow) VALUES ('fixture',15,50,?)", [.integer(today)])
         var settings = try await store.readSettings()
         for enabled in [true, false] {
             settings["GuiItem"]["EnableStatistics"] = .bool(enabled)
@@ -146,7 +147,7 @@ final class RuntimeQueryTests: XCTestCase {
         try await host.stop()
     }
 
-    func testTodayCountersAndSortingExpireForIdleNodesButRetainLifetimeTotals() async throws {
+    func testTodayCountersAndMonthlyTotalsExpireForIdleNodesAndResetAcrossMonths() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let store = NativeConfigurationStore(dataDirectory: root)
@@ -155,22 +156,45 @@ final class RuntimeQueryTests: XCTestCase {
         settings["GuiItem"]["EnableStatistics"] = .bool(true)
         try await store.writeSettings(settings)
         let db = try RuntimeDatabase(url: root.appendingPathComponent("guiConfigs/guiNDB.db"), writable: true)
-        _ = try db.query("INSERT INTO ProfileItem(IndexId, Subid) VALUES ('yesterday','g'),('today','g'),('undated','g')")
+        _ = try db.query("INSERT INTO ProfileItem(IndexId, Subid) VALUES ('priorMonth','g'),('sameMonth','g'),('today','g'),('undated','g')")
         _ = try db.query("INSERT INTO ServerStatItem(IndexId,TotalDown,TodayDown) VALUES ('undated',100,100)")
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
         let now = Date()
-        try await store.addTraffic(nodeID: "yesterday", up: 55, down: 99, date: now.addingTimeInterval(-86400 * 2))
+        let monthStart = try XCTUnwrap(calendar.date(from: calendar.dateComponents([.year, .month], from: now)))
+        let priorMonth = try XCTUnwrap(calendar.date(byAdding: .day, value: -1, to: monthStart))
+        let isFirstOfMonth = calendar.component(.day, from: now) == 1
+        let sameMonthEarlier = isFirstOfMonth ? now : try XCTUnwrap(calendar.date(byAdding: .day, value: -1, to: now))
+        try await store.addTraffic(nodeID: "priorMonth", up: 55, down: 99, date: priorMonth)
+        try await store.addTraffic(nodeID: "sameMonth", up: 12, down: 40, date: sameMonthEarlier)
         try await store.addTraffic(nodeID: "today", up: 1, down: 2, date: now)
         for key in ["todayup", "todaydown"] {
             try await store.sortProfiles(group: "g", column: key, ascending: false)
             let rows = try await store.profileCatalog(group: "g", includeStatistics: true)
-            XCTAssertEqual(rows.map(\.id), ["today", "yesterday", "undated"])
-            XCTAssertEqual(rows.map(\.todayDown), [2, 0, 0])
-            XCTAssertEqual(rows.map(\.todayUp), [1, 0, 0])
-            XCTAssertEqual(rows.map(\.totalDown), [2, 99, 100])
+            let byID = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0) })
+            XCTAssertEqual(byID["priorMonth"]?.totalDown, 0)
+            XCTAssertEqual(byID["priorMonth"]?.todayDown, 0)
+            XCTAssertEqual(byID["undated"]?.totalDown, 0)
+            XCTAssertEqual(byID["undated"]?.todayDown, 0)
+            XCTAssertEqual(byID["sameMonth"]?.totalDown, 40)
+            XCTAssertEqual(byID["sameMonth"]?.todayDown, isFirstOfMonth ? 40 : 0)
+            XCTAssertEqual(byID["today"]?.totalDown, 2)
+            XCTAssertEqual(byID["today"]?.todayDown, 2)
         }
-        try await store.sortProfiles(group: "", column: "totaldown", ascending: false)
-        let byTotal = try await store.profileCatalog(includeStatistics: true)
-        XCTAssertEqual(byTotal.map(\.id), ["undated", "yesterday", "today"])
+        try await store.sortProfiles(group: "g", column: "totaldown", ascending: false)
+        let byTotal = try await store.profileCatalog(group: "g", includeStatistics: true)
+        XCTAssertEqual(Array(byTotal.prefix(2).map(\.id)), ["sameMonth", "today"])
+        XCTAssertEqual(byTotal.map(\.totalDown), [40, 2, 0, 0])
+
+        // Observations also scope totals to the requested calendar month and invalidate cache across month boundaries.
+        let thisMonthObs = Dictionary(uniqueKeysWithValues: try await store.profileObservations(at: now).map { ($0.indexId, $0) })
+        XCTAssertEqual(thisMonthObs["sameMonth"]?.totalDown, 40)
+        XCTAssertEqual(thisMonthObs["priorMonth"]?.totalDown, 0)
+        XCTAssertEqual(thisMonthObs["undated"]?.totalDown, 0)
+        let nextMonth = try XCTUnwrap(calendar.date(byAdding: .month, value: 1, to: monthStart))
+        let nextMonthObs = Dictionary(uniqueKeysWithValues: try await store.profileObservations(at: nextMonth).map { ($0.indexId, $0) })
+        XCTAssertEqual(nextMonthObs["sameMonth"]?.totalDown, 0)
+        XCTAssertEqual(nextMonthObs["today"]?.totalDown, 0)
     }
 
     func testLegacyNodeCityMigrationPreservesOpaqueFieldsAndDetectsConflicts() async throws {

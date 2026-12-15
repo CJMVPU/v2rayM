@@ -65,7 +65,11 @@ enum NativeBackupArchive {
                 let n = buffer.withUnsafeMutableBytes { archive_read_data(reader, $0.baseAddress, $0.count) }
                 guard n >= 0, Int64(n) <= size - written else { throw invalid }
                 if n == 0 { break }
-                if let output { try output.write(contentsOf: Data(buffer.prefix(n))) }
+                if let output {
+                    try buffer.withUnsafeBytes { raw in
+                        try output.write(contentsOf: UnsafeRawBufferPointer(rebasing: raw[..<n]))
+                    }
+                }
                 written += Int64(n)
             }
             guard written == size else { throw invalid }

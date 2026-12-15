@@ -81,7 +81,10 @@ extension NativeConfigurationStore {
             }
             let group = settings["SubIndexId"].text
             if !group.isEmpty, try db.query("SELECT Id FROM SubItem WHERE Id=?", [.text(group)]).isEmpty { settings["SubIndexId"] = .string("") }
+            let currentMonth = try Self.statisticsMonthBounds(Date())
+            _ = try db.query("DELETE FROM ServerStatItem WHERE COALESCE(DateNow,0) < ?", [.integer(currentMonth.start)])
         }
+        lastPrunedMonthStart = try Self.statisticsMonthBounds(Date()).start
         try FileProfileImport.prune(databaseURL.deletingLastPathComponent(), db: db)
         if !exists || settings != original { try writeSettings(settings) }
     }

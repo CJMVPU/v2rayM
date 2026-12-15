@@ -19,9 +19,17 @@ import RealityKit
     func configure(scene: RealityWindowScene?, style: RealitySurfaceStyle) {
         let attached = owner !== scene
         if attached { detach(); owner = scene; scene?.register(self) }
-        let changed = self.style != style || attached
+        let previous = self.style
+        let changed = previous != style || attached
         self.style = style
-        if changed { synchronize(); scene?.requestLayoutSync(recheckScrollAncestors: attached) }
+        guard changed else { return }
+        synchronize()
+        let geometryChanged = attached
+            || previous.attachment != style.attachment
+            || previous.visible != style.visible
+            || previous.depth != style.depth
+            || !style.shape.sharesGeometry(with: previous.shape)
+        if geometryChanged { scene?.requestLayoutSync(recheckScrollAncestors: attached) }
     }
     override func layout() { super.layout(); synchronize() }
     override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); synchronize() }
@@ -90,4 +98,5 @@ import RealityKit
         if let owner, owner.isRegistered(self) { owner.remove(surfaceID) }
         owner = nil
     }
+    isolated deinit { detach() }
 }

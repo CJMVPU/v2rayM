@@ -101,8 +101,13 @@ func copyAcceptanceConfig(source, dest string) obj {
 	settings := decode(readFile(filepath.Join(original, "guiNConfig.json")))
 	id, _ := settings["IndexId"].(string)
 	require(id != "", "源配置未选中节点")
-	settings["TunModeItem"].(obj)["EnableTun"] = false
-	in := settings["Inbound"].([]any)[0].(obj)
+	tunItem, ok := settings["TunModeItem"].(obj)
+	require(ok, "源配置缺少 TunModeItem")
+	tunItem["EnableTun"] = false
+	inbounds, ok := settings["Inbound"].([]any)
+	require(ok && len(inbounds) > 0, "源配置缺少 Inbound")
+	in, ok := inbounds[0].(obj)
+	require(ok, "源配置 Inbound 格式无效")
 	in["LocalPort"] = freePort()
 	in["SecondLocalPortEnabled"] = false
 	in["AllowLANConn"] = false
@@ -303,10 +308,18 @@ func acceptance(args []string) {
 			report[cycle] = entry
 			requests := []obj{}
 			for _, u := range []string{"https://www.google.com/generate_204", "https://www.cloudflare.com/cdn-cgi/trace"} {
-				code := strings.TrimSpace(call("/usr/bin/curl", "-q", "-sS", "--noproxy", "*", "--max-time", "10", "-o", "/dev/null", "-w", "%{http_code}", u))
-				requests = append(requests, obj{"url": u, "http": code, "code": 0})
+				var code string
+				curlErr := handled(func() {
+					code = strings.TrimSpace(call("/usr/bin/curl", "-q", "-sS", "--noproxy", "*", "--max-time", "10", "-o", "/dev/null", "-w", "%{http_code}", u))
+				})
+				req := obj{"url": u, "http": code, "code": 0}
+				if curlErr != nil {
+					req["code"] = 1
+					req["error"] = curlErr.Error()
+				}
+				requests = append(requests, req)
 				entry["requests"] = requests
-				require(code == "200" || code == "204", "TUN HTTPS 验证失败")
+				require(curlErr == nil && (code == "200" || code == "204"), "TUN HTTPS 验证失败")
 			}
 			writeJSON(filepath.Join(dir, "core-logs.json"), ask("logs"))
 			ask("stop")
@@ -321,13 +334,17 @@ func acceptance(args []string) {
 		watchdog.Stop()
 	}
 	if h != nil {
+		var cleanupErrors []string
 		if err := handled(func() { h.closeWithin(25 * time.Second) }); err != nil {
-			report["cleanupError"] = err.Error()
+			cleanupErrors = append(cleanupErrors, err.Error())
 		}
 		if directory != "" {
 			if e := os.RemoveAll(directory); e != nil {
-				report["cleanupError"] = e.Error()
+				cleanupErrors = append(cleanupErrors, e.Error())
 			}
+		}
+		if len(cleanupErrors) > 0 {
+			report["cleanupError"] = strings.Join(cleanupErrors, "; ")
 		}
 	}
 	if report["tunAttempted"] == true {

@@ -21,7 +21,7 @@ extension NativeConfigurationStore {
             LEFT JOIN ProfileExItem x ON x.IndexId = p.IndexId \(join) \(filter)
             ORDER BY COALESCE(x.Sort, 0), p.rowid
             """
-        var parameters: [RuntimeDatabase.Value] = statistics ? [.integer(try Self.statisticsDayTicks(Date()))] : []
+        var parameters: [RuntimeDatabase.Value] = statistics ? try Self.datedTrafficParameters(at: Date()) : []
         if !group.isEmpty { parameters.append(.text(group)) }
         let rows = try db.query(sql, parameters).map { row in
             let value = Self.nodeDocument(from: row)
@@ -62,17 +62,22 @@ extension NativeConfigurationStore {
         }
     }
 
-    func profileObservations() throws -> [ProfileObservation] {
-        catalogCache.validate(catalogStamp())
+    func profileObservations(at now: Date = Date()) throws -> [ProfileObservation] {
+        let month = try Self.statisticsMonthBounds(now)
+        catalogCache.validate(catalogStamp(), monthStart: month.start)
         if let rows = catalogCache.observations { return rows }
         let enabled = try statusSettings()["GuiItem"]["EnableStatistics"].flag
         let db = try RuntimeDatabase(url: databaseURL)
         let query = enabled ? """
             WITH ids AS (SELECT IndexId FROM ProfileExItem UNION SELECT IndexId FROM ServerStatItem)
-            SELECT ids.IndexId, x.Delay, s.TotalUp, s.TotalDown FROM ids
+            SELECT ids.IndexId, x.Delay,
+                   CASE WHEN s.DateNow>=?1 AND s.DateNow<?2 THEN s.TotalUp ELSE 0 END AS TotalUp,
+                   CASE WHEN s.DateNow>=?1 AND s.DateNow<?2 THEN s.TotalDown ELSE 0 END AS TotalDown
+            FROM ids
             LEFT JOIN ProfileExItem x ON x.IndexId=ids.IndexId LEFT JOIN ServerStatItem s ON s.IndexId=ids.IndexId
             """ : "SELECT IndexId, Delay, 0 AS TotalUp, 0 AS TotalDown FROM ProfileExItem"
-        let rows = try db.query(query).map { row in
+        let parameters: [RuntimeDatabase.Value] = enabled ? [.integer(month.start), .integer(month.end)] : []
+        let rows = try db.query(query, parameters).map { row in
             let value = Self.nodeDocument(from: row)
             return ProfileObservation(indexId: value["indexId"].text, delay: Int(value["delay"].text) ?? 0,
                                       totalUp: Double(value["totalUp"].text) ?? 0, totalDown: Double(value["totalDown"].text) ?? 0)

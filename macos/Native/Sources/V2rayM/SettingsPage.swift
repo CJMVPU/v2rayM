@@ -9,7 +9,7 @@ struct SettingsPage: View {
     var parentExitRequest = 0
     var navigate: () -> Void = {}
     @State private var pane: SettingsPane?
-    private var disabled: Bool { !model.ready || model.busy || model.moduleUpdateActive }
+    private var disabled: Bool { !model.canMutate }
     var body: some View {
         if let pane {
             SettingsEditor(pane: pane, navigationRequest: navigationRequest, parentExitRequest: parentExitRequest,

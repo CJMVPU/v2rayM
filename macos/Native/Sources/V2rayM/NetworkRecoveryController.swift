@@ -1,6 +1,4 @@
-import SwiftUI
-import AppKit
-import ServiceManagement
+import Foundation
 import V2rayMKit
 
 extension AppModel {
@@ -61,6 +59,7 @@ extension AppModel {
             set { owner.connection.recovery = newValue }
         }
         var observation: RecoveryObservation { owner.recoveryObservation }
+        var now: Date { owner.clock.now() }
         func refresh(generation: Int, includeOperations: Bool) async throws {
             try await owner.refresh()
             let operations: [String]? = includeOperations ? try await api.activeOperations() : nil
@@ -73,13 +72,10 @@ extension AppModel {
         func reconcileMode() async throws {
             do {
                 owner.systemProxyEnabled = try await ProxyModeSwitch.apply(owner.desiredMode, systemProxyEnabled: owner.systemProxyEnabled,
-                    hasSelectedProfile: owner.status?.currentProfileId?.isEmpty == false || !owner.profiles.isEmpty,
+                    hasSelectedProfile: owner.hasSelectedProfile,
                     backend: api, preferences: owner.proxy, checkOtherTunnel: owner.checkTunnel)
             } catch {
-                if let failure = error as? ProxyModeFailure {
-                    owner.systemProxyEnabled = failure.systemProxyEnabled
-                    owner.proxyNeedsRecovery = await owner.proxy.needsRecovery
-                }
+                await owner.reconcileModeFailure(error)
                 throw error
             }
         }

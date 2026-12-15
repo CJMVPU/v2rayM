@@ -158,8 +158,13 @@ public actor NativeRuntimeHost: NativeBackend, NativeAPI, TransportMaintenance {
         }
     }
 
+    deinit {
+        if lockFile >= 0 { close(lockFile) }
+    }
+
     public func stop() async throws {
         guard lockFile != -1 else { return }
+        guard !closing else { throw ClientFailure("operation_in_progress") }
         closing = true
         defer { closing = false }
         await tasks.cancelAndDrain()

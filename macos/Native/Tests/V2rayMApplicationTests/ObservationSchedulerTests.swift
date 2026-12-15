@@ -94,4 +94,19 @@ private final class TestClock: NativeClock, @unchecked Sendable {
         timed.schedule("routes", interval: 30, force: false) { runs += 1 }
         await timed.waitUntilIdle(); XCTAssertEqual(runs, 3)
     }
+
+    func testUncommittedAttemptDoesNotThrottleNextPoll() async {
+        let clock = TestClock()
+        let scheduler = ObservationScheduler(clock: clock)
+        var runs = 0
+        scheduler.scheduleCommitted("profiles", interval: 30, force: false) { runs += 1; return false }
+        await scheduler.waitUntilIdle()
+        XCTAssertEqual(runs, 1)
+        scheduler.scheduleCommitted("profiles", interval: 30, force: false) { runs += 1; return true }
+        await scheduler.waitUntilIdle()
+        XCTAssertEqual(runs, 2)
+        scheduler.scheduleCommitted("profiles", interval: 30, force: false) { runs += 1; return true }
+        await scheduler.waitUntilIdle()
+        XCTAssertEqual(runs, 2)
+    }
 }

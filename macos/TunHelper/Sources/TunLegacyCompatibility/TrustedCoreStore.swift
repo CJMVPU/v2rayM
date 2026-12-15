@@ -201,11 +201,26 @@ public final class TrustedCoreStore: Sendable {
         // Only this Process owns the child. Force its exit if a broken tool ignores SIGTERM,
         // so a stalled version probe cannot leave the privileged update queue blocked.
         let deadline = ProcessInfo.processInfo.systemUptime + 25
+        final class ChildGate: @unchecked Sendable {
+            private let lock = NSLock()
+            private var exited = false
+            private let process: Process
+            init(_ process: Process) { self.process = process }
+            func forceKill() {
+                lock.lock(); defer { lock.unlock() }
+                if !exited && process.isRunning { kill(process.processIdentifier, SIGKILL) }
+            }
+            func waitUntilExit() {
+                process.waitUntilExit()
+                lock.lock(); exited = true; lock.unlock()
+            }
+        }
+        let childGate = ChildGate(process)
         let timeout = DispatchSource.makeTimerSource(queue: DispatchQueue.global())
         timeout.schedule(deadline: .now(), repeating: 0.1)
         timeout.setEventHandler {
             if ProcessInfo.processInfo.systemUptime >= deadline || (try? context.check()) == nil {
-                if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+                childGate.forceKill()
             }
         }
         timeout.resume()
@@ -215,12 +230,13 @@ public final class TrustedCoreStore: Sendable {
             let chunk = try pipe.fileHandleForReading.read(upToCount: 65536) ?? Data()
             if chunk.isEmpty { break }
             guard data.count + chunk.count <= limit else {
-                if process.isRunning { kill(process.processIdentifier, SIGKILL) }
-                process.waitUntilExit(); throw HelperFailure("official_executable_too_large")
+                childGate.forceKill()
+                childGate.waitUntilExit()
+                throw HelperFailure("official_executable_too_large")
             }
             data.append(chunk)
         }
-        process.waitUntilExit()
+        childGate.waitUntilExit()
         try context.check()
         guard process.terminationStatus == 0 else { throw HelperFailure("official_package_tool_failed") }
         return data

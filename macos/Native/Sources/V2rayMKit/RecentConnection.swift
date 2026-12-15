@@ -30,18 +30,18 @@ public struct RecentConnection: Identifiable, Equatable, Sendable {
     public static func parse(_ entry: LogEntry) -> Self? {
         // Xray access events only: never treat errors or arbitrary log domains as connections.
         guard let range = entry.message.range(of: " accepted ") else { return nil }
-        let tail = String(entry.message[range.upperBound...])
-        guard let target = tail.split(separator: " ").first,
-              target.hasPrefix("tcp:") || target.hasPrefix("udp:"),
-              let targetEnd = tail.firstIndex(of: " "),
+        let tail = entry.message[range.upperBound...]
+        guard let targetEnd = tail.firstIndex(of: " ") else { return nil }
+        let target = tail[..<targetEnd]
+        guard target.hasPrefix("tcp:") || target.hasPrefix("udp:"),
               let bracket = tail[targetEnd...].firstIndex(of: "["),
               let end = tail[bracket...].firstIndex(of: "]") else { return nil }
         let routeText = tail[tail.index(after: bracket)..<end]
         guard let route = routeText.split(whereSeparator: { $0 == ">" || $0 == " " }).last else { return nil }
-        let value = String(target.dropFirst(4))
+        let value = target.dropFirst(4)
         guard let colon = value.lastIndex(of: ":"), let port = Int(value[value.index(after: colon)...]),
               (1...65535).contains(port), port != 53 else { return nil }
-        let host = String(value[..<colon]).trimmingCharacters(in: CharacterSet(charactersIn: "[]")).lowercased()
+        let host = value[..<colon].trimmingCharacters(in: CharacterSet(charactersIn: "[]")).lowercased()
         guard !host.isEmpty, host.count <= 253, route != "dns" else { return nil }
         return Self(host: host, port: port, route: String(route), timestamp: DashboardStatus.date(entry.timestamp) ?? .distantPast)
     }

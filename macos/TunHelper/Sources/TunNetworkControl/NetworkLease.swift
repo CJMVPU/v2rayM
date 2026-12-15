@@ -12,8 +12,11 @@ public final class NetworkLease {
     private let dns: any ManagedTunNetwork
     typealias ChangeRoute = (Bool, TunnelNetworkPlan.Prefix) -> Int32
     private let openRoutes: () throws -> ChangeRoute
+    private let openFallbackIPv4Routes: () throws -> ChangeRoute
     private var installed = [TunnelNetworkPlan.Prefix]()
+    private var dnsInstalled = false
     public private(set) var active = false
+    public var hasInstalledState: Bool { active || !installed.isEmpty || dnsInstalled }
 
     public convenience init(_ plan: TunnelNetworkPlan) throws {
         let (gateway, desired, localIPv6) = try plan.interfaceConfiguration()
@@ -31,17 +34,29 @@ public final class NetworkLease {
             return { add, route in
                 v2m_change_route(socket.fileDescriptor, index, add, route.address, Int32(route.bits), gateway.address)
             }
+        }, openFallbackIPv4Routes: {
+            let writer = v2m_open_route_socket()
+            guard writer >= 0 else { throw HelperFailure("tun_route_open_failed_\(errno)") }
+            let socket = FileHandle(fileDescriptor: writer, closeOnDealloc: true)
+            return { add, route in
+                guard !route.address.contains(":") else { return ESRCH }
+                return v2m_change_route(socket.fileDescriptor, 0, add, route.address, Int32(route.bits), gateway.address)
+            }
         })
     }
 
     init(handle: FileHandle, name: String, gateway: TunnelNetworkPlan.Prefix, desired: [TunnelNetworkPlan.Prefix],
-         dns: any ManagedTunNetwork, openRoutes: @escaping () throws -> ChangeRoute) {
+         dns: any ManagedTunNetwork, openRoutes: @escaping () throws -> ChangeRoute,
+         openFallbackIPv4Routes: (() throws -> ChangeRoute)? = nil) {
         self.handle = handle
         self.name = name
         self.gateway = gateway
         self.desired = desired
         self.dns = dns
         self.openRoutes = openRoutes
+        self.openFallbackIPv4Routes = openFallbackIPv4Routes ?? {
+            { _, route in route.address.contains(":") ? ESRCH : ENXIO }
+        }
     }
 
     public func activate(cancelled: () -> Bool) throws {
@@ -56,21 +71,35 @@ public final class NetworkLease {
             }
         }
         guard !cancelled() else { throw HelperFailure("session_disconnected") }
-        try dns.install(TunDNSSettings(interface: name, resolver: gateway.address))
+        try dns.install(TunDNSSettings(interface: name, resolver: gateway.address), cancelled: cancelled)
+        dnsInstalled = true
         guard !cancelled() else { throw HelperFailure("session_disconnected") }
         active = true
     }
 
     public func restore() throws {
-        if !installed.isEmpty, let changeRoute = try? openRoutes() {
-            var remaining = [TunnelNetworkPlan.Prefix]()
-            for route in installed.reversed() {
-                let error = changeRoute(false, route)
-                if error != 0 && error != ESRCH { remaining.append(route) }
+        if !installed.isEmpty {
+            let changeRoute: ChangeRoute?
+            do {
+                changeRoute = try openRoutes()
+            } catch let error as HelperFailure where error.description == "tun_route_open_failed_\(ENXIO)" {
+                // Interface already destroyed: kernel reaped interface-scoped IPv6 routes;
+                // delete any remaining IPv4 gateway routes over a plain PF_ROUTE socket.
+                changeRoute = try? openFallbackIPv4Routes()
+            } catch {
+                changeRoute = nil
             }
-            installed = remaining.reversed()
+            if let changeRoute {
+                var remaining = [TunnelNetworkPlan.Prefix]()
+                for route in installed.reversed() {
+                    let error = changeRoute(false, route)
+                    if error != 0 && error != ESRCH { remaining.append(route) }
+                }
+                installed = remaining.reversed()
+            }
         }
         try dns.restore()
+        dnsInstalled = false
         guard installed.isEmpty else { throw HelperFailure("tun_route_cleanup_unconfirmed") }
         active = false
     }

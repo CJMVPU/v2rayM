@@ -24,7 +24,6 @@ struct ProfileEditor: View {
     private static let securityPresets = ["", "tls", "reality"]
 
     var body: some View {
-        let parsedTransport = try? SettingsValue.parse(value["transportExtra"].text)
         InlineEditorScaffold(
             backTitle: "节点", backHelp: "返回节点列表",
             title: "配置节点", subtitle: profile.remarks,
@@ -56,6 +55,7 @@ struct ProfileEditor: View {
                                 SecureField("密码 / UUID", text: binding("password"))
                             }
                         } else if section == "传输与 TLS" {
+                            let parsedTransport = try? SettingsValue.parse(value["transportExtra"].text)
                             presetField("传输方式", "network", presets: Self.networkPresets) { $0 }
                             extraField("Host", key: "Host", cached: parsedTransport)
                             extraField("路径", key: "Path", cached: parsedTransport)
@@ -103,7 +103,7 @@ struct ProfileEditor: View {
             }
             Button("保存节点") { Task { await save() } }
                 .keyboardShortcut("s", modifiers: .command)
-                .disabled(!loaded || saving || !model.ready || model.busy || model.moduleUpdateActive || !dirty)
+                .disabled(!loaded || saving || !model.canMutate || !dirty)
         }
         .task { await load() }
         .onChange(of: navigationRequest) { request(.page) }

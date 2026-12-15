@@ -18,47 +18,50 @@ import Network
         }
     }
 
-    private var monitors: [NWPathMonitor] = []
+    private var monitor: NWPathMonitor?
     private var observers: [NSObjectProtocol] = []
-    private var paths: [Int: String] = [:]
     private var signature: String?
     func observe(sleep: @escaping @MainActor @Sendable (Bool) -> Void,
          change: @escaping @MainActor @Sendable (Bool) -> Void, resume: @escaping @MainActor @Sendable () -> Void) {
+        stop()
         let center = NSWorkspace.shared.notificationCenter
         for (name, asleep) in [(NSWorkspace.willSleepNotification, true), (NSWorkspace.didWakeNotification, false)] {
             observers.append(center.addObserver(forName: name, object: nil, queue: .main) { _ in
-                Task { @MainActor in sleep(asleep) }
+                MainActor.assumeIsolated { sleep(asleep) }
             })
         }
         for name in [NSWorkspace.screensDidWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
             observers.append(center.addObserver(forName: name, object: nil, queue: .main) { _ in
-                Task { @MainActor in resume() }
+                MainActor.assumeIsolated { resume() }
             })
         }
-        for (index, type) in [NWInterface.InterfaceType.wifi, .wiredEthernet].enumerated() {
-            let monitor = NWPathMonitor(requiredInterfaceType: type)
-            monitor.pathUpdateHandler = { [weak self] path in
-                let value = path.status == .satisfied
-                    ? path.availableInterfaces.map(\.name).sorted().joined(separator: ",") + "|" + path.gateways.map { String(describing: $0) }.sorted().joined(separator: ",")
-                    : ""
-                Task { @MainActor [weak self] in
-                    guard let self else { return }
-                    self.paths[index] = value
-                    guard self.paths.count == 2 else { return }
-                    let signature = (0..<2).map { self.paths[$0] ?? "" }.joined(separator: ";")
-                    guard signature != self.signature else { return }
-                    self.signature = signature
-                    change(self.paths.values.contains { !$0.isEmpty })
-                }
+        let pathMonitor = NWPathMonitor()
+        pathMonitor.pathUpdateHandler = { [weak self] path in
+            let physical = path.availableInterfaces
+                .filter { !$0.name.hasPrefix("utun") && $0.type != .loopback }
+                .map(\.name)
+                .sorted()
+            let available = path.status == .satisfied && !physical.isEmpty
+            let value = available
+                ? physical.joined(separator: ",") + "|" + path.gateways.map { String(describing: $0) }.sorted().joined(separator: ",")
+                : ""
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                guard value != self.signature else { return }
+                self.signature = value
+                change(available)
             }
-            monitor.start(queue: DispatchQueue(label: "v2rayM.physical-path.\(index)"))
-            monitors.append(monitor)
         }
+        pathMonitor.start(queue: DispatchQueue(label: "v2rayM.physical-path"))
+        monitor = pathMonitor
     }
-    isolated deinit {
-        monitors.forEach { $0.cancel() }
+    private func stop() {
+        monitor?.cancel(); monitor = nil
+        signature = nil
         for observer in observers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
+        observers.removeAll()
     }
+    isolated deinit { stop() }
 }
 
 /// Continuous time includes system sleep. Suspending time excludes it. A busy

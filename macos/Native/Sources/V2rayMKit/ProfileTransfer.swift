@@ -81,7 +81,10 @@ enum ProfileTransfer {
     }
 
     private static func childIDs(_ extra: SettingsValue) -> [String] {
-        extra["ChildItems"].text.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        extra["ChildItems"].text
+            .split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
     }
 
     private static let textColumns = Set("Remarks Address Password Username Network HeaderType RequestHost Path StreamSecurity AllowInsecure Sni Alpn Fingerprint PublicKey ShortId SpiderX Mldsa65Verify Extra Cert CertSha EchConfigList VerifyPeerCertByName Finalmask ProtoExtra TransportExtra Ports Flow Id Security".split(separator: " ").map(String.init))

@@ -67,8 +67,13 @@ extension NativeRuntimeHost {
             if connect { try await launchSelected() }
         } catch {
             let first = error
-            try await store.writeSettings(original)
-            if connect, let previous { try await launchSelected(id: previous.id) }
+            try await Task {
+                try await store.writeSettings(original)
+                if connect, let previous {
+                    try await disconnect()
+                    try await launchSelected(id: previous.id)
+                }
+            }.value
             throw first
         }
     }
@@ -131,8 +136,12 @@ extension NativeRuntimeHost {
         let id = id ?? settings["IndexId"].text
         guard !id.isEmpty else { throw ClientFailure("profile_not_selected") }
         let tun = settings["TunModeItem"]["EnableTun"].flag
-        if let previous = serving, previous.id == id && previous.tun == tun {
-            if try await state().coreRunning && failure == nil { return }
+        if let previous = serving {
+            let alive = await embedded?.running == true && runtimeFailure == nil
+            if previous.id == id && previous.tun == tun && alive { return }
+            if !alive {
+                try await disconnect()
+            }
         }
         guard serving == nil else { throw ClientFailure("operation_in_progress") }
         guard let node = inputs.nodesByID[id] else { throw ClientFailure("profile_not_found") }

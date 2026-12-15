@@ -89,17 +89,23 @@ final class XrayProfileGraph {
         }
         for child in extra["ChildItems"].text.split(separator: ",") {
             let key = child.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !key.isEmpty else { continue }
             guard let found = targets.byID[key] else {
                 throw ClientFailure("profile_chain_member_missing", key)
             }
             members.append(found)
         }
         guard !members.isEmpty else { throw ClientFailure("profile_group_empty") }
+        let maximumHops = 1024
         if kind == "policyGroup" {
-            return try members.enumerated().flatMap { index, child in
+            var expanded = [Hop]()
+            for (index, child) in members.enumerated() {
                 let prefix = members.count == 1 ? tag : tag + "-\(index + 1)-" + child["remarks"].text
-                return try expand(child, tag: prefix, ancestors: next, memberOrder: memberOrder + [index])
+                let branch = try expand(child, tag: prefix, ancestors: next, memberOrder: memberOrder + [index])
+                guard expanded.count + branch.count <= maximumHops else { throw ClientFailure("profile_group_too_large") }
+                expanded.append(contentsOf: branch)
             }
+            return expanded
         }
         var exits: [Hop] = []
         for (index, child) in members.reversed().enumerated() {
@@ -107,6 +113,10 @@ final class XrayProfileGraph {
             let hops = try expand(child, tag: prefix, ancestors: next, memberOrder: memberOrder + [members.count - 1 - index])
             let starts = hops.filter { $0.tag.hasPrefix(prefix) }
             if starts.count > 1 && !exits.isEmpty {
+                let (multiplied, overflow) = exits.count.multipliedReportingOverflow(by: starts.count)
+                guard !overflow, multiplied + hops.count <= maximumHops else {
+                    throw ClientFailure("profile_group_too_large")
+                }
                 let original = exits
                 exits = starts.enumerated().flatMap { branch, start in
                     let suffix = "-clone-\(branch + 1)"
@@ -117,6 +127,7 @@ final class XrayProfileGraph {
             } else if let start = starts.first {
                 for i in exits.indices where exits[i].via == nil { exits[i].via = start.tag }
             }
+            guard exits.count + hops.count <= maximumHops else { throw ClientFailure("profile_group_too_large") }
             exits.append(contentsOf: hops)
         }
         return exits

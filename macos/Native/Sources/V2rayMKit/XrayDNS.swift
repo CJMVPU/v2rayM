@@ -5,7 +5,7 @@ struct XrayDNS {
     let simple: SettingsValue
     let custom: SettingsValue
     let protectedDomains: [String]
-    let systemHosts: [String: String]
+    let systemHosts: [String: [String]]
     let useTunnel: Bool
 
     static func fakePool(_ input: String) throws -> SettingsValue {
@@ -114,7 +114,7 @@ struct XrayDNS {
         if simple["BlockAAAAQuery"].flag { dns["queryStrategy"] = .string("UseIPv4") }
         var hosts = simple["AddCommonHosts"].flag ? Self.commonHosts : [:]
         if simple["UseSystemHosts"].flag {
-            for (name, ip) in systemHosts where hosts[name] == nil { hosts[name] = [ip] }
+            for (name, ips) in systemHosts where hosts[name] == nil { hosts[name] = ips }
         }
         var overrides: [String: [String]] = [:]
         for line in simple["Hosts"].text.components(separatedBy: .newlines) {
@@ -172,14 +172,14 @@ struct XrayDNS {
         }
         if case .object(var hosts) = dns["hosts"] {
             if custom["UseSystemHosts"].flag {
-                for (name, ip) in systemHosts where hosts[name] == nil { hosts[name] = .string(ip) }
+                for (name, ips) in systemHosts where hosts[name] == nil { hosts[name] = strings(ips) }
             }
             dns["hosts"] = .object(hosts.mapValues { if case .string = $0 { return .array([$0]) }; return $0 })
         }
         if !protectedDomains.isEmpty, case .array(let servers) = dns["servers"] {
-            let address = custom["DomainDNSAddress"].text
-            dns["servers"] = .array(servers + [Self.server(address: address.isEmpty ? "119.29.29.29" : address,
-                                                            domains: protectedDomains)])
+            let addresses = split(custom["DomainDNSAddress"].text)
+            let endpoints = addresses.isEmpty ? ["119.29.29.29"] : unique(addresses)
+            dns["servers"] = .array(servers + endpoints.map { Self.server(address: $0, domains: protectedDomains) })
         }
         if config["routing"]["domainStrategy"].text == "IPIfNonMatch" {
             dns["tag"] = .string("dns-module")
@@ -200,7 +200,7 @@ struct XrayDNS {
     // Xray accepts UDP addresses with a separate port. TCP, DoH and QUIC
     // keep the port in their URL, including when used as a fallback server.
     private static func resolver(_ address: String) -> SettingsValue {
-        guard let url = parts(address), url.scheme?.lowercased().hasPrefix("udp") == true, let host = url.host else { return .string(address) }
+        guard let url = parts(address), url.scheme?.lowercased() == "udp", let host = url.host else { return .string(address) }
         let ip = SettingsValue.string(host.trimmingCharacters(in: CharacterSet(charactersIn: "[]")))
         guard let port = url.port else { return ip }
         return .object(["address": ip, "port": .number(Double(port))])

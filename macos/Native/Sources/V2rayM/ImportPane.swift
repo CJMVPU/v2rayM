@@ -37,7 +37,7 @@ struct ImportPane: View {
         } footerActions: {
             Button("取消") { requestClose(.parent) }.keyboardShortcut(.cancelAction).disabled(draft.saving)
             Button("导入") { Task { if await draft.submit(save) { close() } } }.keyboardShortcut(.defaultAction)
-                .disabled(!hasInput || draft.saving || !model.ready || model.busy || model.moduleUpdateActive)
+                .disabled(!hasInput || draft.saving || !model.canMutate)
         }
         .onChange(of: navigationRequest) { requestClose(.page) }
         .onChange(of: parentExitRequest) { requestClose(.parent) }

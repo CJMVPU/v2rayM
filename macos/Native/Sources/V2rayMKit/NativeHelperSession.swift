@@ -49,16 +49,20 @@ final class NativeHelperChannel: @unchecked Sendable {
 
     func open(_ plan: TunnelNetworkPlan) async throws -> (String, FileHandle) {
         let data = try JSONEncoder().encode(plan)
+        let reply = Reply<(Data, FileHandle?)>()
         let result: (Data, FileHandle?) = try await withTaskCancellationHandler {
             if Task.isCancelled { throw RejectedOpen(reason: CancellationError()) }
             return try await withCheckedThrowingContinuation { continuation in
-                let reply = Reply<(Data, FileHandle?)>()
                 reply.arm(continuation, seconds: 10)
+                if Task.isCancelled { reply.finish(.failure(RejectedOpen(reason: CancellationError()))); return }
                 let proxy = connection.remoteObjectProxyWithErrorHandler { _ in reply.finish(.failure(ClientFailure("helper_unavailable"))) }
                 guard let remote = proxy as? TunHelperProtocol else { reply.finish(.failure(ClientFailure("helper_unavailable"))); return }
                 remote.openTunnel(data) { response, file in reply.finish(.success((response, file))) }
             }
-        } onCancel: { self.invalidate() }
+        } onCancel: {
+            reply.finish(.failure(CancellationError()))
+            self.invalidate()
+        }
         let status = try JSONDecoder().decode(HelperResponse.self, from: result.0)
         guard status.protocolVersion == HelperContract.version else { throw ClientFailure("helper_protocol_mismatch") }
         // Older descriptor-capable helpers return tunnel_busy before registering a token.
@@ -175,17 +179,24 @@ actor NativeHelperSession {
         }
         lastProbe = nil
         let deadline = ContinuousClock.now + .seconds(12)
+        var probe: NativeHelperChannel?
+        defer { probe?.invalidate() }
         while ContinuousClock.now < deadline {
             var request = HelperRequest(action: "cleanup-status")
             request.sessionToken = token
-            if let probe = try? makeChannel(nil),
-               let result = try? await probe.call(request, timeout: 3) {
-                if result.code == "session_cleanup_confirmed" {
-                    guard result.success, result.state == "stopped", !result.forced else { break }
-                    pendingToken = nil
-                    return
+            if probe == nil { probe = try? makeChannel(nil) }
+            if let currentProbe = probe {
+                if let result = try? await currentProbe.call(request, timeout: 3) {
+                    if result.code == "session_cleanup_confirmed" {
+                        guard result.success, result.state == "stopped", !result.forced else { break }
+                        if pendingToken == token { pendingToken = nil }
+                        return
+                    }
+                    if result.code == "session_cleanup_unconfirmed" { break }
+                } else {
+                    currentProbe.invalidate()
+                    probe = nil
                 }
-                if result.code == "session_cleanup_unconfirmed" { break }
             }
             try await Task.sleep(for: .milliseconds(150))
         }

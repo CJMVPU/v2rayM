@@ -11,9 +11,9 @@ package enum ServingProfileReplacement {
             try await commit()
         } catch {
             // The old session must be restored even when cancellation interrupted the edit.
-            try await Task {
-                try await disconnect()
-                try await restorePrevious()
+            await Task {
+                try? await disconnect()
+                try? await restorePrevious()
             }.value
             throw error
         }

@@ -32,7 +32,7 @@ struct AdvancedSettingsPanel: View {
                     }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
                         .realityCard(radius: 7, depth: 4, level: 16, edge: DashboardTheme.cardEdge)
                 }.buttonStyle(HoverButtonStyle(plain: true))
-                    .disabled(!model.ready || model.busy || model.moduleUpdateActive)
+                    .disabled(!model.canMutate)
             }
         }
     }
@@ -92,6 +92,7 @@ struct SettingsEditor: View {
 
     func run(success: String = "已保存并应用", afterSuccess: @escaping () -> Bool = { false },
              _ work: @escaping () async throws -> Void) {
+        guard !working else { return }
         working = true; result = ""; failed = false
         Task {
             defer { working = false }
@@ -176,7 +177,7 @@ private struct ParameterSettingsEditor: View {
         } footer: {
             Button("保存参数", action: save)
                 .keyboardShortcut("s", modifiers: .command)
-                .disabled(!session.loaded || session.working || !session.dirty || !model.ready)
+                .disabled(!session.loaded || session.working || !session.dirty || !model.canMutate)
         }
     }
 
@@ -245,7 +246,7 @@ private struct RoutingSettingsEditor: View {
         } footer: {
             Button("保存方案与规则", action: save)
                 .keyboardShortcut("s", modifiers: .command)
-                .disabled(!session.loaded || session.working || !session.dirty || !model.ready)
+                .disabled(!session.loaded || session.working || !session.dirty || !model.canMutate)
         }
         .alert("删除这个路由方案？", isPresented: $deleteConfirmation) {
             Button("取消", role: .cancel) {}
@@ -326,7 +327,7 @@ private struct DNSSettingsEditor: View {
         } footer: {
             Button("保存当前修改", action: saveModified)
                 .keyboardShortcut("s", modifiers: .command)
-                .disabled(!session.loaded || session.working || !hasUnsavedDNS || !model.ready)
+                .disabled(!session.loaded || session.working || !hasUnsavedDNS || !model.canMutate)
         }
     }
 
@@ -392,7 +393,7 @@ private struct BackupSettingsEditor: View {
         } footer: {
             Button("保存 WebDAV 设置", action: save)
                 .keyboardShortcut("s", modifiers: .command)
-                .disabled(!session.loaded || session.working || !session.dirty || !model.ready)
+                .disabled(!session.loaded || session.working || !session.dirty || !model.canMutate)
         }
     }
 

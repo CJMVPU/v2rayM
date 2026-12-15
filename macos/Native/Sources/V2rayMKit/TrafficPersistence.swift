@@ -71,10 +71,12 @@ extension NativeConfigurationStore {
 
     private func commitTraffic(_ batches: [TrafficBatch], receipt: Bool) throws {
         guard let last = batches.last else { return }
+        let currentMonth = try Self.statisticsMonthBounds(Date())
         let stamp = catalogStamp()
-        catalogCache.validate(stamp)
+        catalogCache.validate(stamp, monthStart: currentMonth.start)
         let track = catalogCache.observations != nil && (try? statusSettings()["GuiItem"]["EnableStatistics"].flag) == true
         var updated = [(String, Int64, Int64)]()
+        var prunedCurrentMonth = false
         do {
             let db = try RuntimeDatabase(url: databaseURL, writable: true, busyMilliseconds: 100)
             try db.transaction { db in
@@ -89,36 +91,69 @@ extension NativeConfigurationStore {
                     }
                     _ = try db.query("INSERT OR REPLACE INTO NativeTrafficReceipt VALUES (1, ?)", [.text(last.id.uuidString)])
                 }
-                for entry in outstanding.flatMap(\.entries).sorted(by: { $0.day < $1.day }) {
+                let entries = outstanding.flatMap(\.entries).sorted(by: { $0.day < $1.day })
+                if lastPrunedMonthStart != currentMonth.start,
+                   entries.contains(where: { $0.day >= currentMonth.start }) {
+                    _ = try db.query("DELETE FROM ServerStatItem WHERE COALESCE(DateNow,0) < ?", [.integer(currentMonth.start)])
+                    prunedCurrentMonth = true
+                }
+                for entry in entries {
                     let row = try Self.increment(entry, db: db)
-                    if track, case .integer(let up) = row?["TotalUp"], case .integer(let down) = row?["TotalDown"] {
+                    if track,
+                       case .integer(let up) = row?["TotalUp"],
+                       case .integer(let down) = row?["TotalDown"],
+                       case .integer(let day) = row?["DateNow"],
+                       day >= currentMonth.start && day < currentMonth.end {
                         updated.append((entry.node, up, down))
                     }
                 }
             }
         }
+        if prunedCurrentMonth { lastPrunedMonthStart = currentMonth.start }
         // A statistics-only commit need not rebuild thousands of unchanged nodes.
         if let stamp, let after = catalogStamp(), stamp.settings == after.settings,
            stamp.database.inode == after.database.inode {
-            for (id, up, down) in updated { catalogCache.record(id: id, up: up, down: down) }
+            if prunedCurrentMonth {
+                catalogCache.observations = nil
+                catalogCache.observationIndex.removeAll()
+            } else {
+                for (id, up, down) in updated { catalogCache.record(id: id, up: up, down: down) }
+            }
             catalogCache.stamp = after
+            catalogCache.monthStart = currentMonth.start
         }
     }
 
     private static func increment(_ entry: TrafficBatch.Entry, db: RuntimeDatabase) throws -> RuntimeDatabase.Row? {
         let up = entry.up, down = entry.down
+        let month = try Self.statisticsMonthBounds(forDayTicks: entry.day)
         return try db.query("""
             INSERT INTO ServerStatItem (IndexId, TotalUp, TotalDown, TodayUp, TodayDown, DateNow)
             SELECT IndexId, ?, ?, ?, ?, ? FROM ProfileItem WHERE IndexId=?
             ON CONFLICT(IndexId) DO UPDATE SET
-                TotalUp=COALESCE(TotalUp,0)+excluded.TotalUp, TotalDown=COALESCE(TotalDown,0)+excluded.TotalDown,
-                TodayUp=CASE WHEN DateNow>excluded.DateNow THEN TodayUp
-                    WHEN DateNow=excluded.DateNow THEN COALESCE(TodayUp,0)+excluded.TodayUp ELSE excluded.TodayUp END,
-                TodayDown=CASE WHEN DateNow>excluded.DateNow THEN TodayDown
-                    WHEN DateNow=excluded.DateNow THEN COALESCE(TodayDown,0)+excluded.TodayDown ELSE excluded.TodayDown END,
+                TotalUp=CASE
+                    WHEN COALESCE(DateNow,0) >= ? THEN TotalUp
+                    WHEN COALESCE(DateNow,0) >= ? THEN COALESCE(TotalUp,0)+excluded.TotalUp
+                    ELSE excluded.TotalUp END,
+                TotalDown=CASE
+                    WHEN COALESCE(DateNow,0) >= ? THEN TotalDown
+                    WHEN COALESCE(DateNow,0) >= ? THEN COALESCE(TotalDown,0)+excluded.TotalDown
+                    ELSE excluded.TotalDown END,
+                TodayUp=CASE
+                    WHEN COALESCE(DateNow,0) > excluded.DateNow THEN TodayUp
+                    WHEN COALESCE(DateNow,0) = excluded.DateNow THEN COALESCE(TodayUp,0)+excluded.TodayUp
+                    ELSE excluded.TodayUp END,
+                TodayDown=CASE
+                    WHEN COALESCE(DateNow,0) > excluded.DateNow THEN TodayDown
+                    WHEN COALESCE(DateNow,0) = excluded.DateNow THEN COALESCE(TodayDown,0)+excluded.TodayDown
+                    ELSE excluded.TodayDown END,
                 DateNow=MAX(COALESCE(DateNow,0),excluded.DateNow)
-            RETURNING TotalUp, TotalDown
-            """, [.integer(up), .integer(down), .integer(up), .integer(down), .integer(entry.day), .text(entry.node)]).first
+            RETURNING TotalUp, TotalDown, DateNow
+            """, [
+                .integer(up), .integer(down), .integer(up), .integer(down), .integer(entry.day), .text(entry.node),
+                .integer(month.end), .integer(month.start),
+                .integer(month.end), .integer(month.start)
+            ]).first
     }
 
     func clearTraffic() throws {

@@ -5,6 +5,7 @@ import V2rayMDomain
 
 @MainActor private final class RecoveryRuntime: NativeRecoveryRuntime {
     var recovery = NetworkRecovery()
+    var now = Date(timeIntervalSince1970: 10)
     var observation = RecoveryObservation(awake: true, networkAvailable: true, desiredMode: .system,
         systemProxyEnabled: true, tunEnabled: false, tunRunning: false, coreRunning: true,
         runtimeState: "running", coreStartedAt: "old", updating: false, proxyNeedsRecovery: false)

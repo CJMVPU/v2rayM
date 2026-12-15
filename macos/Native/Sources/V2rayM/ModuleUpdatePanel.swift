@@ -35,7 +35,7 @@ private struct ModuleUpdateContent: View {
                 }.font(AppFont.caption).padding(10).realityCard(radius: 6, depth: 3, level: 16)
                 ModuleUpdateRow(progress: observation.progress,
                     queued: model.moduleUpdateActive,
-                    disabled: !model.ready || model.busy || model.moduleUpdateActive,
+                    disabled: !model.canMutate,
                     update: { model.updateGeoFiles() }, direct: { model.updateGeoFiles(useProxy: false) })
             }
         }

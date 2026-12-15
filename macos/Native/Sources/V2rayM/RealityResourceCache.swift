@@ -12,9 +12,15 @@ import RealityKit
     init(limit: Int) { self.limit = limit }
 
     func value(for key: Key, make: () throws -> Value) rethrows -> Value {
-        if let cached = values[key] { return cached }
+        if let cached = values[key] {
+            if let index = order.firstIndex(of: key), index != order.count - 1 {
+                order.remove(at: index)
+                order.append(key)
+            }
+            return cached
+        }
         let result = try make()
-        if order.count == limit { values.removeValue(forKey: order.removeFirst()) }
+        if order.count == limit, !order.isEmpty { values.removeValue(forKey: order.removeFirst()) }
         order.append(key)
         values[key] = result
         return result

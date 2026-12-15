@@ -130,13 +130,28 @@ actor NativeTrafficSampler {
 }
 
 extension NativeConfigurationStore {
-    /// A node can stay idle for days. Scope its daily counters at read time without resetting its totals.
+    private static let ticksAtUnixEpoch: Int64 = 621355968000000000
+    private static let ticksPerSecond: Int64 = 10_000_000
+
+    /// Scope daily counters to today and cumulative totals to the current calendar month at read time.
     static let datedTrafficRelation = """
-        (SELECT IndexId, TotalUp, TotalDown,
+        (SELECT IndexId,
+                CASE WHEN DateNow>=?2 AND DateNow<?3 THEN TotalUp ELSE 0 END AS TotalUp,
+                CASE WHEN DateNow>=?2 AND DateNow<?3 THEN TotalDown ELSE 0 END AS TotalDown,
                 CASE WHEN DateNow=?1 THEN TodayUp ELSE 0 END AS TodayUp,
                 CASE WHEN DateNow=?1 THEN TodayDown ELSE 0 END AS TodayDown
          FROM ServerStatItem)
         """
+
+    static func datedTrafficParameters(at date: Date = Date()) throws -> [RuntimeDatabase.Value] {
+        let day = try statisticsDayTicks(date)
+        let month = try statisticsMonthBounds(date)
+        return [.integer(day), .integer(month.start), .integer(month.end)]
+    }
+
+    private static func ticks(forUTCMidnight date: Date) -> Int64 {
+        Int64(date.timeIntervalSince1970) * ticksPerSecond + ticksAtUnixEpoch
+    }
 
     static func statisticsDayTicks(_ date: Date) throws -> Int64 {
         // DateTime.Now.Date.Ticks in legacy ServerStatItem is a local Gregorian calendar date.
@@ -145,6 +160,32 @@ extension NativeConfigurationStore {
         let localDay = calendar.dateComponents([.year, .month, .day], from: date)
         calendar.timeZone = .gmt
         guard let midnight = calendar.date(from: localDay) else { throw ClientFailure("statistics_date_invalid") }
-        return Int64(midnight.timeIntervalSince1970) * 10_000_000 + 621355968000000000
+        return ticks(forUTCMidnight: midnight)
+    }
+
+    static func statisticsMonthBounds(_ date: Date) throws -> (start: Int64, end: Int64) {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        var localMonth = calendar.dateComponents([.year, .month], from: date)
+        localMonth.day = 1
+        calendar.timeZone = .gmt
+        guard let start = calendar.date(from: localMonth),
+              let end = calendar.date(byAdding: .month, value: 1, to: start) else {
+            throw ClientFailure("statistics_date_invalid")
+        }
+        return (ticks(forUTCMidnight: start), ticks(forUTCMidnight: end))
+    }
+
+    static func statisticsMonthBounds(forDayTicks dayTicks: Int64) throws -> (start: Int64, end: Int64) {
+        let seconds = Double(dayTicks - ticksAtUnixEpoch) / Double(ticksPerSecond)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        var components = calendar.dateComponents([.year, .month], from: Date(timeIntervalSince1970: seconds))
+        components.day = 1
+        guard let start = calendar.date(from: components),
+              let end = calendar.date(byAdding: .month, value: 1, to: start) else {
+            throw ClientFailure("statistics_date_invalid")
+        }
+        return (ticks(forUTCMidnight: start), ticks(forUTCMidnight: end))
     }
 }

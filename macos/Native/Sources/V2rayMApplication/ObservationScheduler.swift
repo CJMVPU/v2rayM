@@ -3,7 +3,7 @@ import Foundation
 /// Owns every observation until it returns, including canceled requests. A forced
 /// refresh replaces the queued work, never overlaps a slow request for that topic.
 @MainActor public final class ObservationScheduler {
-    private typealias Work = @MainActor () async -> Void
+    private typealias Work = @MainActor () async -> Bool
     private var running: [String: Task<Void, Never>] = [:]
     private var pending: [String: Work] = [:]
     private var completed: [String: Date] = [:]
@@ -13,6 +13,14 @@ import Foundation
 
     public func schedule(_ topic: String, interval: TimeInterval, force: Bool,
                          work: @escaping @MainActor () async -> Void) {
+        scheduleCommitted(topic, interval: interval, force: force) {
+            await work()
+            return true
+        }
+    }
+
+    public func scheduleCommitted(_ topic: String, interval: TimeInterval, force: Bool,
+                                  work: @escaping @MainActor () async -> Bool) {
         if let current = running[topic] {
             if force {
                 pending[topic] = work
@@ -29,10 +37,10 @@ import Foundation
 
     private func start(_ topic: String, work: @escaping Work) {
         running[topic] = Task { [weak self] in
-            if !Task.isCancelled { await work() }
+            let committed = Task.isCancelled ? false : await work()
             guard let self else { return }
             self.running[topic] = nil
-            if !Task.isCancelled { self.completed[topic] = self.clock.now() }
+            if committed && !Task.isCancelled { self.completed[topic] = self.clock.now() }
             if let next = self.pending.removeValue(forKey: topic) {
                 // A fresh task is required: the superseded task remains canceled.
                 self.start(topic, work: next)

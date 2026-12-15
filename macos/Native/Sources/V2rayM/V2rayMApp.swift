@@ -70,7 +70,7 @@ struct V2rayMApp: App {
             CommandGroup(replacing: .newItem) {}
             CommandGroup(after: .newItem) {
                 Button("刷新") { model.run { _ in } }.keyboardShortcut("r")
-                    .disabled(!model.ready || model.busy)
+                    .disabled(!model.canMutate)
             }
         }
     }

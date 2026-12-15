@@ -69,11 +69,18 @@ type servingCheck struct {
 // Protected by engine.Mutex. Never wait on the UI for a network response.
 var activeCheck *servingCheck
 
-func stopServingCheck() {
-	if p := activeCheck; p != nil {
+func detachServingCheckLocked() *servingCheck {
+	p := activeCheck
+	if p != nil {
 		p.cancel()
-		<-p.result
 		activeCheck = nil
+	}
+	return p
+}
+
+func stopServingCheck() {
+	if p := detachServingCheckLocked(); p != nil {
+		<-p.result
 	}
 }
 
@@ -115,13 +122,18 @@ type dohSampler interface {
 //
 //export V2rayMCoreHealth
 func V2rayMCoreHealth(flags C.int, endpoint *C.char) *C.char {
+	if flags&4 != 0 {
+		engine.Lock()
+		prev := detachServingCheckLocked()
+		engine.Unlock()
+		if prev != nil {
+			<-prev.result
+		}
+	}
 	engine.Lock()
 	defer engine.Unlock()
 	if engine.instance == nil || diagnosticOnly {
 		return nil
-	}
-	if flags&4 != 0 {
-		stopServingCheck()
 	}
 	s := healthSample{}
 	for _, instance := range []*core.Instance{engine.instance, engine.custom} {

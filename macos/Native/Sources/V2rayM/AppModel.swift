@@ -139,13 +139,20 @@ import V2rayMKit
 
     func waitForObservations() async { await observations.waitUntilIdle() }
     func waitForOperation() async { await operation?.value }
+    var canMutate: Bool { ready && !busy && !moduleUpdateActive && !shuttingDown && !pendingDisconnect }
+    var hasSelectedProfile: Bool { status?.currentProfileId?.isEmpty == false || !profiles.isEmpty }
+    func reconcileModeFailure(_ error: Error) async {
+        if let failure = error as? ProxyModeFailure {
+            systemProxyEnabled = failure.systemProxyEnabled
+            proxyNeedsRecovery = await proxy.needsRecovery
+        }
+    }
     func canToggle(_ mode: ProxyMode) -> Bool {
         ready && !moduleUpdateActive && !shuttingDown && !pendingDisconnect &&
             (!busy || (recoveringInFlight && networkRecovery.active && desiredMode == mode))
     }
     func run(_ action: @escaping (any NativeAPI) async throws -> Void, success: String? = nil, finishingDisconnect: Bool = false) {
-        guard ready, !busy, !moduleUpdateActive, !shuttingDown,
-              !pendingDisconnect || finishingDisconnect, let api else { return }
+        guard (canMutate || (finishingDisconnect && ready && !busy && !moduleUpdateActive && !shuttingDown)), let api else { return }
         connection.invalidateObservations()
         busy = true; error = nil; message = nil
         operation = Task {
@@ -208,7 +215,7 @@ import V2rayMKit
     }
     func openTunApproval() { SMAppService.openSystemSettingsLoginItems() }
     func recoverProxy() {
-        guard !busy, !shuttingDown else { return }
+        guard !busy, !moduleUpdateActive, !shuttingDown else { return }
         connection.invalidateObservations()
         busy = true; error = nil
         operation = Task {
@@ -230,13 +237,28 @@ import V2rayMKit
             if removal.stoppedServing {
                 let wasTun = desiredMode == .tun || tun?.enabled == true
                 connection.request(.off)
-                if systemProxyEnabled { try await restoreProxy() }
-                if wasTun { try await api.setTunEnabled(false) }
+                var cleanupError: Error?
+                if systemProxyEnabled {
+                    do { try await restoreProxy() }
+                    catch { cleanupError = error }
+                }
+                if wasTun {
+                    do { try await api.setTunEnabled(false) }
+                    catch { if cleanupError == nil { cleanupError = error } }
+                }
+                if let cleanupError {
+                    if NetworkRecovery.isTransient(cleanupError) {
+                        pendingDisconnect = true
+                        disconnectRetryAt = clock.now().addingTimeInterval(2)
+                        observationErrors["disconnect"] = cleanupError.localizedDescription
+                    }
+                    throw cleanupError
+                }
             }
         }
     }
     func updateGeoFiles(useProxy: Bool? = nil) {
-        guard ready, !busy, !moduleUpdateActive, !shuttingDown, !pendingDisconnect, let api else { return }
+        guard canMutate, let api else { return }
         connection.invalidateObservations()
         error = nil; message = nil
         moduleUpdateError = nil; moduleProgress = nil

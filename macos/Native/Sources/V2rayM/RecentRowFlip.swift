@@ -58,8 +58,8 @@ fileprivate struct RowBitmapKey: Equatable {
         return Double(randomState % 1_000_000) / 1_000_000
     }
     func enqueue(_ row: CachedRecentRowView) {
-        guard row.canFlip, active[row.slot] == nil else { return }
-        if pending[row.slot] == nil {
+        guard row.canFlip, active[row.slot]?.value == nil else { return }
+        if pending[row.slot]?.value == nil {
             row.readyAt = max(row.readyAt, CACurrentMediaTime() + (0.12 + random() * 0.48) * timingScale)
             pending[row.slot] = WeakRow(row)
         }
@@ -185,7 +185,7 @@ struct CachedRecentRow: NSViewRepresentable {
         guard !frozen else { return }
         if displayed == nil { showLatest(animated: false); return }
         if reduced { stopAnimation(); showLatest(animated: false); return }
-        guard motion else { freeze(); return }
+        guard motion else { stopAnimation(); needsRecovery = true; return }
         if needsRecovery {
             needsRecovery = false; showLatest(animated: true)
         } else if !turning && !recovering {

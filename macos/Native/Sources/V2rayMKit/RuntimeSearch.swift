@@ -26,4 +26,29 @@ enum RuntimeSearch {
         }
         return matches
     }
+
+    static func strictFilter<T>(_ snapshot: [T], pattern: String, budget: Duration = .seconds(2),
+                                invalidError: ClientFailure,
+                                field: (T) -> String?) throws -> [T] {
+        guard pattern.utf16.count <= 4096,
+              let expression = try? NSRegularExpression(pattern: pattern) else { throw invalidError }
+        let deadline = ContinuousClock.now + budget
+        var matches = [T]()
+        for row in snapshot {
+            try Task.checkCancellation()
+            guard ContinuousClock.now < deadline else { throw invalidError }
+            guard let text = field(row), !text.isEmpty else { continue }
+            var found = false
+            var expired = false
+            expression.enumerateMatches(in: text, options: .reportProgress, range: NSRange(text.startIndex..., in: text)) {
+                match, flags, stop in
+                expired = ContinuousClock.now >= deadline || flags.contains(.internalError)
+                found = match != nil
+                if found || expired { stop.pointee = true }
+            }
+            if expired { throw invalidError }
+            if found { matches.append(row) }
+        }
+        return matches
+    }
 }

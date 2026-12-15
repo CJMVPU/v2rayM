@@ -35,6 +35,11 @@ extension NativeConfigurationStore {
         guard !name.isEmpty else { throw ClientFailure("subscription_name_required") }
         if !url.isEmpty { _ = try SubscriptionDownload.address(url) }
         _ = try SubscriptionDownload.headers(input["requestHeaders"].text)
+        if case .string(let pattern) = input["filter"], !pattern.isEmpty {
+            guard pattern.utf16.count <= 4096, (try? NSRegularExpression(pattern: pattern)) != nil else {
+                throw ClientFailure("subscription_invalid_filter")
+            }
+        }
         let db = try RuntimeDatabase(url: databaseURL, writable: true)
         let key = id ?? UUID().uuidString
         return try db.transaction { db in
@@ -106,13 +111,19 @@ extension SubscriptionDownload {
                   var parts = URLComponents(string: converter.replacingOccurrences(of: "{0}", with: encoded)) else {
                 throw ClientFailure("subscription_converter_unavailable")
             }
-            var query = parts.queryItems ?? []
-            if !query.contains(where: { $0.name == "target" }) { query.append(URLQueryItem(name: "target", value: target)) }
-            parts.queryItems = query
+            var query = parts.percentEncodedQueryItems ?? []
+            if !query.contains(where: { $0.name == "target" }) {
+                let encodedTarget = target.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? target
+                query.append(URLQueryItem(name: "target", value: encodedTarget))
+            }
+            parts.percentEncodedQueryItems = query
             guard let converted = parts.string else { throw ClientFailure("subscription_invalid_url") }
             addresses = [converted]
         } else {
-            addresses += (subscription.moreUrl ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            addresses += (subscription.moreUrl ?? "")
+                .split(separator: ",")
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
         }
         var rows = [RuntimeDatabase.Row]()
         for address in addresses {
@@ -131,10 +142,9 @@ extension SubscriptionDownload {
             rows += batch
         }
         if let pattern = subscription.filter, !pattern.isEmpty {
-            let regex = try NSRegularExpression(pattern: pattern)
-            rows = rows.filter { row in
-                guard case .text(let name) = row["Remarks"] else { return false }
-                return regex.firstMatch(in: name, range: NSRange(name.startIndex..., in: name)) != nil
+            rows = try RuntimeSearch.strictFilter(rows, pattern: pattern, invalidError: ClientFailure("subscription_invalid_filter")) { row in
+                guard case .text(let name) = row["Remarks"] else { return nil }
+                return name
             }
         }
         guard !rows.isEmpty else { throw ClientFailure("profile_import_empty") }
@@ -146,20 +156,14 @@ extension SubscriptionDownload {
         configuration.httpCookieStorage = nil
         configuration.urlCache = nil
         configuration.connectionProxyDictionary = SystemProxyController.connectionProxyDictionary(proxyEndpoints)
-        let session = URLSession(configuration: configuration)
-        defer { session.invalidateAndCancel() }
-        let (stream, response) = try await session.bytes(for: request)
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            throw ClientFailure("subscription_download_failed")
-        }
-        guard response.expectedContentLength <= Int64(maximumBytes) else { throw SubscriptionLimit.bytes }
-        var bytes = Data()
-        for try await byte in stream {
-            guard bytes.count < maximumBytes else { throw SubscriptionLimit.bytes }
-            if bytes.count.isMultiple(of: 16384) { try Task.checkCancellation() }
-            bytes.append(byte)
-        }
-        try Task.checkCancellation()
+        let transfer = ChunkedHTTPDownload(destination: .memory, policy: .init(
+            maximumBytes: Int64(maximumBytes),
+            allowRedirects: true,
+            httpError: { ClientFailure("subscription_download_failed") },
+            tooLargeError: { SubscriptionLimit.bytes },
+            ioError: { ClientFailure("subscription_download_failed") }
+        ))
+        let bytes = try await transfer.run(request: request, configuration: configuration)
         guard let text = String(data: bytes, encoding: .utf8) else { throw ClientFailure("subscription_download_failed") }
         return text
     }
@@ -264,7 +268,7 @@ extension NativeConfigurationStore {
                     try Self.insertProfile(change.fields, into: db)
                 }
             }
-            for id in plan.removed { try Self.deleteProfileRows(id, in: db) }
+            try Self.deleteProfileRows(plan.removed, in: db)
             _ = try db.query("UPDATE SubItem SET UpdateTime=? WHERE Id=?", [.integer(Int64(Date().timeIntervalSince1970)), .text(plan.subscription.id)])
             try Task.checkCancellation()
         }

@@ -192,7 +192,7 @@ final class XrayDNSTests: XCTestCase {
             func applyCustom() throws {
                 config = .object([:])
                 try XrayDNS(simple: .null, custom: custom, protectedDomains: ["full:peer.invalid"],
-                            systemHosts: ["fixture.invalid":"192.0.2.11"], useTunnel: tunnel)
+                            systemHosts: ["fixture.invalid": ["192.0.2.11"]], useTunnel: tunnel)
                     .apply(to: &config, routingProfile: .null)
             }
             try applyCustom()
@@ -203,5 +203,30 @@ final class XrayDNSTests: XCTestCase {
             try applyCustom()
             XCTAssertEqual(config["dns"]["hosts"]["fixture.invalid"], .array([.string("192.0.2.12")]))
         }
+    }
+
+    func testUDPLocalSchemePreservedAndCustomDomainDNSSplitsList() throws {
+        var config: SettingsValue = .object([:])
+        let simple: SettingsValue = .object(["RemoteDNS": .string("udp+local://1.1.1.1, udp://8.8.8.8:5353")])
+        try XrayDNS(simple: simple, custom: .null, protectedDomains: [], systemHosts: [:], useTunnel: false)
+            .apply(to: &config, routingProfile: .null)
+        XCTAssertEqual(config["dns"]["servers"].items, [
+            .string("udp+local://1.1.1.1"),
+            .object(["address": .string("8.8.8.8"), "port": .number(5353)])
+        ])
+
+        var customConfig: SettingsValue = .object([:])
+        let custom: SettingsValue = .object([
+            "Enabled": .bool(true),
+            "NormalDNS": .string("1.1.1.1"),
+            "DomainDNSAddress": .string("udp+local://223.5.5.5, 119.29.29.29:5353")
+        ])
+        try XrayDNS(simple: .null, custom: custom, protectedDomains: ["full:peer.invalid"], systemHosts: [:], useTunnel: false)
+            .apply(to: &customConfig, routingProfile: .null)
+        let servers = customConfig["dns"]["servers"].items
+        XCTAssertEqual(servers.count, 3)
+        XCTAssertEqual(servers[1]["address"], .string("udp+local://223.5.5.5"))
+        XCTAssertEqual(servers[2]["address"], .string("119.29.29.29"))
+        XCTAssertEqual(servers[2]["port"], .number(5353))
     }
 }

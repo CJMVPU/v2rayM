@@ -23,18 +23,18 @@ struct WindowTracker: NSViewRepresentable {
         }
         private func lockWindowSize() {
             guard let window else { return }
-            window.appearance = NSAppearance(named: .darkAqua)
-            window.isOpaque = false
-            window.backgroundColor = .clear
-            window.titlebarAppearsTransparent = true
+            if window.appearance?.name != .darkAqua { window.appearance = NSAppearance(named: .darkAqua) }
+            if window.isOpaque { window.isOpaque = false }
+            if window.backgroundColor != .clear { window.backgroundColor = .clear }
+            if !window.titlebarAppearsTransparent { window.titlebarAppearsTransparent = true }
             let size = NSSize(width: 860, height: 600)
             if window.styleMask.contains(.resizable) { window.styleMask.remove(.resizable) }
             for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
-                window.standardWindowButton(kind)?.isHidden = true
+                if let button = window.standardWindowButton(kind), !button.isHidden { button.isHidden = true }
             }
-            window.standardWindowButton(.zoomButton)?.isEnabled = false
-            window.collectionBehavior.remove(.fullScreenPrimary)
-            window.collectionBehavior.insert(.fullScreenNone)
+            if let zoom = window.standardWindowButton(.zoomButton), zoom.isEnabled { zoom.isEnabled = false }
+            if window.collectionBehavior.contains(.fullScreenPrimary) { window.collectionBehavior.remove(.fullScreenPrimary) }
+            if !window.collectionBehavior.contains(.fullScreenNone) { window.collectionBehavior.insert(.fullScreenNone) }
             if window.minSize != size { window.minSize = size }
             if window.maxSize != size { window.maxSize = size }
             if window.frame.size != size {

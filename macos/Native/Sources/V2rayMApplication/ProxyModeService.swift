@@ -62,7 +62,10 @@ public enum ProxyModeService {
             case .tun:
                 try await preferences.restoreProxy(); proxyEnabled = false
                 try await backend.setTunEnabled(true)
-                if original.runtimeState != "running" { try await backend.startCore() }
+                if original.runtimeState != "running" || (original.enabled && !original.isRunning) {
+                    if original.runtimeState == "running" { try await backend.stopCore() }
+                    try await backend.startCore()
+                }
                 guard try await backend.tunState().isRunning else { throw ModeSwitchRejection.coreStartFailed }
             }
             return proxyEnabled

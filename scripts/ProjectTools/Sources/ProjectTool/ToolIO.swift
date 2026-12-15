@@ -42,10 +42,11 @@ func output(_ args: [String], at directory: URL? = nil, input: Data? = nil) thro
     process.currentDirectoryURL = directory
     let stdout = Pipe()
     process.standardOutput = stdout
-    let stdin = Pipe()
-    if input != nil { process.standardInput = stdin }
+    defer { try? stdout.fileHandleForReading.close() }
+    let stdin = input == nil ? nil : Pipe()
+    if let stdin { process.standardInput = stdin }
     try process.run()
-    if let input {
+    if let input, let stdin {
         DispatchQueue.global().async {
             try? stdin.fileHandleForWriting.write(contentsOf: input)
             try? stdin.fileHandleForWriting.close()

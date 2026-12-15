@@ -27,8 +27,11 @@ final class SessionEndpoint: NSObject, TunHelperProtocol {
                     throw HelperFailure("tunnel_request_invalid")
                 }
                 let plan = try JSONDecoder().decode(TunnelNetworkPlan.self, from: parameters)
+                _ = try plan.interfaceConfiguration()
                 guard self.limiter.acquire(self.slot) else { throw HelperFailure("tunnel_busy") }
+                let lease: NetworkLease
                 do {
+                    lease = try NetworkLease(plan)
                     guard try self.recovery.begin(plan.token.uuidString, owner: self.owner) else {
                         throw HelperFailure("session_token_invalid")
                     }
@@ -38,7 +41,6 @@ final class SessionEndpoint: NSObject, TunHelperProtocol {
                 }
                 accepted = true
                 self.sessionToken = plan.token.uuidString
-                let lease = try NetworkLease(plan)
                 self.lease = lease
                 var response = HelperResponse(state: "prepared")
                 response.leaseAccepted = true
@@ -60,7 +62,8 @@ final class SessionEndpoint: NSObject, TunHelperProtocol {
                 let request = try DecodedHelperRequest(data: data).request
                 switch request.action {
                 case "status":
-                    var status = HelperResponse(state: self.lease?.active == true ? "running" : "idle")
+                    let state = self.lease?.active == true ? "running" : (self.lease?.hasInstalledState == true ? "faulted" : "idle")
+                    var status = HelperResponse(state: state)
                     status.supportsTunnelDescriptor = true
                     status.supportsTunnelIPv6Address = true
                     response = status
@@ -135,7 +138,10 @@ final class ListenerDelegate: NSObject, NSXPCListenerDelegate {
             guard let self else { return }
             self.disconnect(id: id, endpoint: endpoint)
         }
-        connection.interruptionHandler = { [weak self] in self?.disconnect(id: id, endpoint: endpoint) }
+        connection.interruptionHandler = { [weak self, weak connection] in
+            connection?.invalidate()
+            self?.disconnect(id: id, endpoint: endpoint)
+        }
         connection.resume()
         return true
     }

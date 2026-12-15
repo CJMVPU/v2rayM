@@ -192,10 +192,13 @@ import Foundation
         var removed = previous.count
         if let position, let old = previousPosition, position.epoch == old.epoch,
            position.headOffset >= old.headOffset {
-            // The bounded FIFO only appends or evicts a prefix. This also
-            // covers several deliveries while the reader was on another page.
-            removed = min(previous.count, position.headOffset - old.headOffset)
-            if removed == 0 && entries.count == previous.count { return }
+            // The bounded FIFO only appends or evicts a prefix. Guard against
+            // callers passing a shorter snapshot than the claimed shared prefix.
+            let candidate = min(previous.count, position.headOffset - old.headOffset)
+            if entries.count >= previous.count - candidate {
+                removed = candidate
+                if removed == 0 && entries.count == previous.count { return }
+            }
         } else {
             if previous == entries { previousPosition = position; return }
             if let first = entries.first, let index = previous.firstIndex(of: first) {

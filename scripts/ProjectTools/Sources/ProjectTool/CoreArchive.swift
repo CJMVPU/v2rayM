@@ -39,7 +39,9 @@ func unpackArchive(_ file: URL, to destination: URL, sourceTar: Bool, prefix: St
             guard n >= 0, received + Int64(n) <= length else { throw ToolFailure("Corrupt archive entry") }
             if n == 0 { break }
             received += Int64(n)
-            try sink.write(contentsOf: Data(buffer.prefix(n)))
+            try buffer.withUnsafeBytes { bytes in
+                try sink.write(contentsOf: UnsafeRawBufferPointer(rebasing: bytes[..<n]))
+            }
         }
         guard received == length else { throw ToolFailure("Truncated archive entry") }
     }

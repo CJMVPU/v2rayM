@@ -169,7 +169,10 @@ struct RealityWindow<Content: View>: View {
                     scene.stage?.allowBackgroundScroll(!state.appActive && !state.requiresImmediatePause && !state.occluded)
                     if !state.permitsRendering { scene.stage?.suspend() }
                     visibility.update(state)
-                    if state.permitsRendering && visibility.phase.rendersMotion { scene.stage?.resume() }
+                    if state.permitsRendering && visibility.phase.rendersMotion,
+                       scene.stage?.suspended == true || scene.stage?.awaitingFirstFrameFreeze == true {
+                        scene.stage?.resume()
+                    }
                 }
             }
             .onAppear {

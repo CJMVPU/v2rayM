@@ -56,8 +56,9 @@ enum FileProfileImport {
 
     static func standalone(_ value: SettingsValue) throws -> RuntimeDatabase.Row? {
         let kind = value["protocol"].text
-        guard protocols.contains(kind.lowercased()) else { throw ClientFailure("outbound_unsupported") }
-        guard isOutbound(value), !["freedom","blackhole","dns","loopback"].contains(kind) else { return nil }
+        let lower = kind.lowercased()
+        guard protocols.contains(lower) else { throw ClientFailure("outbound_unsupported") }
+        guard isOutbound(value), !["freedom","blackhole","dns","loopback","direct","block"].contains(lower) else { return nil }
         return try record(value, full: false, name: kind + "_" + value["tag"].text)
     }
 

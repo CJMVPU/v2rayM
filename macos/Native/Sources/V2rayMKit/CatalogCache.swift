@@ -10,17 +10,28 @@ struct CatalogCache {
     }
 
     var stamp: Stamp?
+    var monthStart: Int64?
     var metadata: [Profile]?
     var observations: [ProfileObservation]?
     var routes: [RoutingProfile]?
     var observationIndex = [String: Int]()
     var expires = ContinuousClock.now
 
-    mutating func validate(_ current: Stamp?) {
-        guard current == nil || stamp != current || ContinuousClock.now >= expires else { return }
-        self = CatalogCache()
-        stamp = current
-        expires = .now + .seconds(90)
+    mutating func validate(_ current: Stamp?, monthStart: Int64? = nil) {
+        if current == nil || stamp != current || ContinuousClock.now >= expires {
+            self = CatalogCache()
+            stamp = current
+            self.monthStart = monthStart
+            expires = .now + .seconds(90)
+            return
+        }
+        if let monthStart {
+            if let cachedMonth = self.monthStart, cachedMonth != monthStart {
+                observations = nil
+                observationIndex.removeAll()
+            }
+            self.monthStart = monthStart
+        }
     }
 
     mutating func record(id: String, up: Int64, down: Int64) {

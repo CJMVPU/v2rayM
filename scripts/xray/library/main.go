@@ -13,7 +13,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -144,6 +143,9 @@ func V2rayMCoreTraffic(output *C.longlong, capacity C.int) C.int {
 //
 //export V2rayMCoreDrainLogFrames
 func V2rayMCoreDrainLogFrames(length *C.int) *C.char {
+	if length == nil {
+		return nil
+	}
 	console.Lock()
 	defer console.Unlock()
 	*length = 0
@@ -157,6 +159,9 @@ func V2rayMCoreDrainLogFrames(length *C.int) *C.char {
 		size += 4 + len(notice)
 	}
 	raw := C.malloc(C.size_t(size))
+	if raw == nil {
+		return nil
+	}
 	buf := unsafe.Slice((*byte)(raw), size)
 	appendLine := func(line string) {
 		binary.BigEndian.PutUint32(buf, uint32(len(line)))
@@ -284,20 +289,17 @@ func startSession(configuration, custom, assets *C.char, tunnelFD C.int, showLog
 	return nil
 }
 
+func copyFlags(source map[string]string) map[string]string {
+	out := make(map[string]string, len(source)+2)
+	for k, v := range source {
+		out[k] = v
+	}
+	return out
+}
+
 // The legacy custom listener and generated frontend can use different DNS,
 // routing, observatories and log files. Build both before exposing either one.
 func start(document, assets string, tunnelFD int, custom string, showLogs bool) error {
-	if err := os.Setenv(platform.AssetLocation, assets); err != nil {
-		return err
-	}
-	fdValue := ""
-	if tunnelFD >= 0 {
-		fdValue = strconv.Itoa(tunnelFD)
-	}
-	if err := os.Setenv(platform.TunFdKey, fdValue); err != nil {
-		return err
-	}
-	defer os.Setenv(platform.TunFdKey, "")
 	front, err := inspectConfiguration(document)
 	if err != nil {
 		return err
@@ -312,7 +314,14 @@ func start(document, assets string, tunnelFD int, custom string, showLogs bool) 
 			return err
 		}
 	}
-	platform.SetEmbeddedFlags(front.flags)
+	startupFlags := copyFlags(front.flags)
+	startupFlags[platform.AssetLocation] = assets
+	if tunnelFD >= 0 {
+		startupFlags[platform.TunFdKey] = strconv.Itoa(tunnelFD)
+	} else {
+		startupFlags[platform.TunFdKey] = ""
+	}
+	platform.SetEmbeddedFlags(startupFlags)
 	started := false
 	defer func() {
 		if !started {
@@ -344,6 +353,11 @@ func start(document, assets string, tunnelFD int, custom string, showLogs bool) 
 		}
 		return errors.Join(err, closeErr)
 	}
+	// Publish a fresh immutable map without the one-shot tunnel fd key.
+	runtimeFlags := copyFlags(front.flags)
+	runtimeFlags[platform.AssetLocation] = assets
+	runtimeFlags[platform.TunFdKey] = ""
+	platform.SetEmbeddedFlags(runtimeFlags)
 	started = true
 	engine.instance, engine.custom = primary, inner
 	engine.routedProxyTags = front.routedProxyTags
@@ -357,26 +371,23 @@ func V2rayMCoreStop() *C.char {
 	stopServingCheck()
 	totals = healthTotals{}
 	finishProbesLocked()
+	var stopErr error
 	if diagnosticOnly {
-		if err := closeIdleCoreLocked(); err != nil {
-			return C.CString(err.Error())
+		stopErr = errors.Join(stopErr, closeIdleCoreLocked())
+	}
+	if engine.instance != nil {
+		stopErr = errors.Join(stopErr, engine.instance.Close())
+		if engine.custom != nil {
+			stopErr = errors.Join(stopErr, engine.custom.Close())
 		}
+		engine.instance, engine.custom = nil, nil
+		engine.routedProxyTags = nil
+		diagnosticOnly = false
+		platform.SetEmbeddedFlags(nil)
+		stopErr = errors.Join(stopErr, platform.ReloadEnvSettings())
 	}
-	if engine.instance == nil {
-		return nil
-	}
-	err := engine.instance.Close()
-	if engine.custom != nil {
-		err = errors.Join(err, engine.custom.Close())
-	}
-	if err != nil {
-		return C.CString(err.Error())
-	}
-	engine.instance, engine.custom = nil, nil
-	engine.routedProxyTags = nil
-	platform.SetEmbeddedFlags(nil)
-	if err := platform.ReloadEnvSettings(); err != nil {
-		return C.CString(err.Error())
+	if stopErr != nil {
+		return C.CString(stopErr.Error())
 	}
 	return nil
 }

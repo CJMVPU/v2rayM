@@ -1,6 +1,4 @@
-import SwiftUI
-import AppKit
-import ServiceManagement
+import Foundation
 import V2rayMKit
 
 extension AppModel {
@@ -21,7 +19,10 @@ extension AppModel {
             if owner.proxyNeedsRecovery { owner.message = "检测到上次的代理设置，请点击“恢复系统代理”后继续。" }
         }
         func startBackend() async throws {
-            owner.api = try await owner.backend.startClient(); owner.logCursor = 0
+            owner.api = try await owner.backend.startClient()
+            owner.logCursor = 0
+            owner.logGeneration = nil
+            owner.logBuffer = RollingLogBuffer()
             owner.logState.restartHistory()
             owner.profileRefresh = ProfileRefresh()
         }
@@ -41,7 +42,7 @@ extension AppModel {
     }
 
     func shutdown() async -> Bool {
-        defer { shuttingDown = false }
+        guard !shuttingDown else { return false }
         do {
             guard try await NativeShutdownService().shutdown(ShutdownAdapter(self)) == .stopped else {
                 throw ClientFailure("tun_stop_unconfirmed")
@@ -49,7 +50,12 @@ extension AppModel {
             ready = false; api = nil
             connection.request(.off)
             return true
-        } catch { self.error = error.localizedDescription; if ready { startPolling() }; return false }
+        } catch {
+            shuttingDown = false
+            self.error = error.localizedDescription
+            if ready { startPolling() }
+            return false
+        }
     }
     @MainActor private final class ShutdownAdapter: NativeShutdownRuntime {
         let owner: AppModel

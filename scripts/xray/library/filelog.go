@@ -58,6 +58,9 @@ func (s *logStore) prune(now time.Time, reserve int64) error {
 		}
 		info, err := e.Info()
 		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
 			return err
 		}
 		if !info.Mode().IsRegular() {
@@ -81,6 +84,9 @@ func (s *logStore) prune(now time.Time, reserve int64) error {
 			break
 		}
 		if err := os.Remove(filepath.Join(s.root, f.Name())); err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
 			return err
 		}
 		total -= f.Size()
@@ -225,6 +231,11 @@ func (s *logStore) acquire(kind string) *rollingFile {
 	return w
 }
 
+type discardWriter struct{}
+
+func (discardWriter) Write(string) error { return nil }
+func (discardWriter) Close() error       { return nil }
+
 func (s *logStore) handler(_ applog.LogType, options applog.HandlerCreatorOptions) (corelog.Handler, error) {
 	s.Lock()
 	defer s.Unlock()
@@ -250,7 +261,7 @@ func (s *logStore) handler(_ applog.LogType, options applog.HandlerCreatorOption
 		s.Lock()
 		defer s.Unlock()
 		if s.root != dir {
-			return nil
+			return discardWriter{}
 		}
 		return s.acquire(kind)
 	}), nil

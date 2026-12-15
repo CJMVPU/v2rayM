@@ -305,4 +305,18 @@ final class DashboardRenderingEfficiencyTests: XCTestCase {
         XCTAssertGreaterThan(source.snapshot.now, frozenDate)
         source.setEnabled(false)
     }
+
+    @MainActor func testWindowResourceCacheEvictsLeastRecentlyUsedEntry() {
+        let cache = WindowResourceCache<String, Int>(limit: 2)
+        var builds = 0
+        _ = cache.value(for: "a") { builds += 1; return 1 }
+        _ = cache.value(for: "b") { builds += 1; return 2 }
+        // Promote "a" so "b" becomes the least recently used entry.
+        XCTAssertEqual(cache.value(for: "a") { builds += 1; return 99 }, 1)
+        _ = cache.value(for: "c") { builds += 1; return 3 }
+        XCTAssertEqual(builds, 3)
+        XCTAssertNotNil(cache.values["a"])
+        XCTAssertNil(cache.values["b"])
+        XCTAssertNotNil(cache.values["c"])
+    }
 }

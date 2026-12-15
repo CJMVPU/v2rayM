@@ -45,7 +45,7 @@ extension NativeRuntimeHost {
         let snapshot = action == .tcping ? nil : try await store.configurationSnapshot()
         let settings: SettingsValue
         if let snapshot { settings = snapshot.configuration.settings } else { settings = try await store.readSettings() }
-        let concurrency = action == .speedtest ? 1 : action == .mixedtest ? max(1, Int(settings["SpeedTestItem"]["MixedConcurrencyCount"].text) ?? 10) : 10
+        let concurrency = action == .speedtest ? 1 : action == .mixedtest ? min(100, max(1, Int(settings["SpeedTestItem"]["MixedConcurrencyCount"].text) ?? 10)) : 10
         guard initialized, !closing, operation == nil, tasks.speedTest == nil else { throw ClientFailure("speedtest_busy") }
         tasks.speedTest = Task {
             defer { tasks.speedTest = nil }

@@ -10,7 +10,9 @@ import V2rayMKit
     private var subscriptions: [AnyCancellable] = []
     private var refreshQueued = false
     private var stalenessTask: Task<Void, Never>?
+    private var scheduledStalenessRefresh: Date?
     private var lastMode: MenuBarMode?
+    private var lastLabel: String?
 
     init(model: @escaping () -> AppModel?, show: @escaping () -> Void) {
         self.model = model; self.show = show
@@ -56,13 +58,25 @@ import V2rayMKit
     }
 
     private func scheduleStalenessCheck(for current: AppModel, state: DashboardStatus, now: Date) {
+        guard current.ready, let lastRefresh = current.lastStatusRefresh, state != .stale, state != .offline else {
+            stalenessTask?.cancel()
+            stalenessTask = nil
+            scheduledStalenessRefresh = nil
+            return
+        }
+        if scheduledStalenessRefresh == lastRefresh && stalenessTask != nil { return }
         stalenessTask?.cancel()
         stalenessTask = nil
-        guard current.ready, let lastRefresh = current.lastStatusRefresh, state != .stale, state != .offline else { return }
         let remaining = 8.05 - now.timeIntervalSince(lastRefresh)
-        guard remaining > 0 else { return }
+        guard remaining > 0 else {
+            scheduledStalenessRefresh = nil
+            return
+        }
+        scheduledStalenessRefresh = lastRefresh
         stalenessTask = Task { @MainActor [weak self] in
             do { try await Task.sleep(for: .seconds(remaining)) } catch { return }
+            self?.stalenessTask = nil
+            self?.scheduledStalenessRefresh = nil
             self?.refreshAppearance()
         }
     }
@@ -78,8 +92,11 @@ import V2rayMKit
             lastMode = mode
         }
         let label = "v2rayM · " + (mode == .attention ? state.title : mode.label)
-        item.button?.toolTip = label
-        item.button?.setAccessibilityLabel(label)
+        if label != lastLabel {
+            item.button?.toolTip = label
+            item.button?.setAccessibilityLabel(label)
+            lastLabel = label
+        }
         scheduleStalenessCheck(for: current, state: state, now: now)
     }
     func menuNeedsUpdate(_ menu: NSMenu) {

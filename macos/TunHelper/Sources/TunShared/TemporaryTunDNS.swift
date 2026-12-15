@@ -10,7 +10,14 @@ public struct TunDNSSettings: Equatable {
 
 public protocol ManagedTunNetwork: AnyObject {
     func install(_ settings: TunDNSSettings?) throws
+    func install(_ settings: TunDNSSettings?, cancelled: () -> Bool) throws
     func restore() throws
+}
+
+public extension ManagedTunNetwork {
+    func install(_ settings: TunDNSSettings?, cancelled: () -> Bool) throws {
+        try install(settings)
+    }
 }
 
 /// Temporary dynamic-store keys are owned by this SC session. macOS removes them
@@ -20,12 +27,17 @@ public final class TemporaryTunDNS: ManagedTunNetwork {
     private var key: CFString?
     public init() {}
     public func install(_ settings: TunDNSSettings?) throws {
+        try install(settings, cancelled: { false })
+    }
+    public func install(_ settings: TunDNSSettings?, cancelled: () -> Bool) throws {
         guard let settings else { return }
         guard store == nil else { throw HelperFailure("tun_dns_already_installed") }
         let deadline = ProcessInfo.processInfo.systemUptime + 5
         while if_nametoindex(settings.interface) == 0 && ProcessInfo.processInfo.systemUptime < deadline {
+            guard !cancelled() else { throw HelperFailure("session_disconnected") }
             Thread.sleep(forTimeInterval: 0.025)
         }
+        guard !cancelled() else { throw HelperFailure("session_disconnected") }
         guard if_nametoindex(settings.interface) != 0 else { throw HelperFailure("native_tun_interface_not_ready") }
         guard let session = SCDynamicStoreCreate(nil, HelperIdentity.service as CFString, nil, nil) else {
             throw HelperFailure("tun_dns_store_unavailable")
