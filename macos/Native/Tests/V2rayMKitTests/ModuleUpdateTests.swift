@@ -112,4 +112,61 @@ final class ModuleUpdateTests: XCTestCase {
         try await host.stop()
         try await assertStopped(api)
     }
+
+    func testApplicationSettingsExposesAndPersistsUpdateViaProxy() throws {
+        var config = SettingsValue.object([
+            "GuiItem": .object(["EnableStatistics": .bool(true), "DisplayRealTimeSpeed": .bool(true),
+                                "KeepOlderDedupl": .bool(false), "AutoUpdateInterval": .number(24),
+                                "RootCertProvider": .string("")]),
+            "ConstItem": .object(["GeoSourceUrl": .string(""), "RouteRulesTemplateSourceUrl": .string(""), "SubConvertUrl": .string("")]),
+            "CheckUpdateItem": .object(["UpdateViaProxy": .bool(false)])
+        ])
+        let read = NativeSettings.section("application", from: config)
+        XCTAssertEqual(read["updateViaProxy"], .bool(false))
+        var edited = read
+        edited["updateViaProxy"] = .bool(true)
+        config = try NativeSettings.applying(edited, section: "application", to: config, options: .object(["rootCertProviders": .array([])]))
+        XCTAssertEqual(config["CheckUpdateItem"]["UpdateViaProxy"], .bool(true))
+    }
+
+    func testRuleEndpointsRouteThroughMixedListenerInTunUnlessExplicitlyDirect() throws {
+        let endpoints = ProxyEndpoints(loopbackPort: 10808)
+        let tunSession = RuntimeSession(id: "n1", name: "Node", endpoints: endpoints, pid: 1,
+                                        tun: true, started: "2026-12-15T00:00:00Z", sessionID: UUID(),
+                                        logStartCursor: 0, supportsRenewal: false, healthEndpoint: nil)
+        let proxySession = RuntimeSession(id: "n1", name: "Node", endpoints: endpoints, pid: 1,
+                                          tun: false, started: "2026-12-15T00:00:00Z", sessionID: UUID(),
+                                          logStartCursor: 0, supportsRenewal: false, healthEndpoint: nil)
+        XCTAssertEqual(try NativeRuntimeHost.resolveRuleEndpoints(required: false, allowTunnelRouting: true, serving: tunSession), endpoints)
+        XCTAssertNil(try NativeRuntimeHost.resolveRuleEndpoints(required: false, allowTunnelRouting: false, serving: tunSession))
+        XCTAssertNil(try NativeRuntimeHost.resolveRuleEndpoints(required: false, allowTunnelRouting: true, serving: proxySession))
+        XCTAssertEqual(try NativeRuntimeHost.resolveRuleEndpoints(required: true, allowTunnelRouting: true, serving: proxySession), endpoints)
+        XCTAssertThrowsError(try NativeRuntimeHost.resolveRuleEndpoints(required: true, allowTunnelRouting: true, serving: nil))
+    }
+
+    func testLegacyCheckUpdateItemMigrationRestoresUpdateViaProxyOnce() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let configs = directory.appendingPathComponent("guiConfigs", isDirectory: true)
+        try FileManager.default.createDirectory(at: configs, withIntermediateDirectories: true)
+        let legacy: SettingsValue = .object([
+            "CheckUpdateItem": .object([
+                "SelectedCoreTypes": .array([.string("Xray"), .string("GeoFiles")]),
+                "CheckPreReleaseCoreTypes": .array([.string("Xray")]),
+                "UpdateViaProxy": .bool(false)
+            ])
+        ])
+        let encoder = JSONEncoder()
+        try encoder.encode(legacy).write(to: configs.appendingPathComponent("guiNConfig.json"))
+        let store = NativeConfigurationStore(dataDirectory: directory)
+        try await store.initializeRuntimeStore()
+        var migrated = try await store.readSettings()
+        XCTAssertTrue(migrated["CheckUpdateItem"]["UpdateViaProxy"].flag)
+        XCTAssertTrue(migrated["CheckUpdateItem"]["CheckPreReleaseCoreTypes"].items.isEmpty)
+        migrated["CheckUpdateItem"]["UpdateViaProxy"] = .bool(false)
+        try await store.writeSettings(migrated)
+        try await store.initializeRuntimeStore()
+        let second = try await store.readSettings()
+        XCTAssertFalse(second["CheckUpdateItem"]["UpdateViaProxy"].flag)
+    }
 }

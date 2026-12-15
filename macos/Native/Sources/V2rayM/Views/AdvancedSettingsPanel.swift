@@ -144,7 +144,7 @@ private struct SettingsPaneFrame<Content: View, Footer: View>: View {
             } else {
                 Spacer()
                 if session.failed { Button("重新加载") { Task { await reload() } }.frame(maxWidth: .infinity) }
-                else { RealityBusyIndicator().frame(maxWidth: .infinity) }
+                else { RealityLoadingPlaceholder(title: "正在加载" + pane.rawValue + "…") }
                 Spacer()
             }
         } footerActions: {
@@ -325,7 +325,10 @@ private struct DNSSettingsEditor: View {
                           navigationRequest: navigationRequest, parentExitRequest: parentExitRequest,
                           navigate: navigate, close: close, reload: load) {
             DNSSettingsFields(simpleDNS: $draft.simpleDNS, dns: $draft.dns, dirty: $session.dirty,
-                              remotePresets: draft.remotePresets, saveSimple: saveSimple, saveCustom: saveCustom)
+                              remotePresets: draft.remotePresets,
+                              simpleDirty: draft.simpleDNS != draft.savedSimpleDNS,
+                              customDirty: draft.dns != draft.savedCustomDNS,
+                              saveSimple: saveSimple, saveCustom: saveCustom)
         } footer: {
             Button("保存当前修改", action: saveModified)
                 .buttonStyle(HoverButtonStyle(emphasis: .primary))

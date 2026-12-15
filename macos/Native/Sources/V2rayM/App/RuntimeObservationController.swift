@@ -84,22 +84,7 @@ extension AppModel {
         let revision = mutationGeneration, generation = networkRecovery.generation
         async let statusRead = api.runtimeStatus()
         if moduleUpdateActive {
-            do {
-                async let updates = api.geoUpdateProgress()
-                async let tasks = api.activeOperations()
-                let snapshot = try await (updates, tasks)
-                guard connection.isCurrent(revision: revision, recoveryGeneration: generation) else { return false }
-                moduleProgress = snapshot.0
-                if operations != snapshot.1 { operations = snapshot.1 }
-                if moduleUpdateError != nil { moduleUpdateError = nil }
-                clearObservationError("updates")
-                clearObservationError("operations")
-                finishModuleObservation()
-            } catch {
-                guard connection.isCurrent(revision: revision, recoveryGeneration: generation) else { return false }
-                moduleUpdateError = "暂时无法读取更新进度，将自动重试"
-                observationErrors["updates"] = error.localizedDescription
-            }
+            await pollModuleProgressOnce()
         }
         let state = try await statusRead
         guard connection.isCurrent(revision: revision, recoveryGeneration: generation) else { return false }
@@ -113,6 +98,42 @@ extension AppModel {
         if moduleUpdateActive && NativeModuleUpdateCompletion.finished(starting: updateStarting,
             operations: operations, geoUpdateComplete: moduleProgress?.isComplete == true) {
             moduleUpdateActive = false
+        }
+    }
+    func startModuleProgressPolling() {
+        guard moduleUpdateActive, !shuttingDown, api != nil else { stopModuleProgressPolling(); return }
+        guard moduleProgressPolling == nil else { return }
+        moduleProgressPolling = Task { [weak self, clock] in
+            while !Task.isCancelled {
+                do { try await clock.sleep(seconds: 0.15) } catch { return }
+                guard let self, self.moduleUpdateActive, !self.shuttingDown, self.ready else { return }
+                await self.pollModuleProgressOnce()
+                if !self.moduleUpdateActive || !self.ready { return }
+            }
+        }
+    }
+    func stopModuleProgressPolling() {
+        moduleProgressPolling?.cancel()
+        moduleProgressPolling = nil
+    }
+    func pollModuleProgressOnce() async {
+        guard moduleUpdateActive, !shuttingDown, let api else { return }
+        let revision = mutationGeneration, generation = networkRecovery.generation
+        do {
+            async let updates = api.geoUpdateProgress()
+            async let tasks = api.activeOperations()
+            let snapshot = try await (updates, tasks)
+            guard connection.isCurrent(revision: revision, recoveryGeneration: generation) else { return }
+            moduleProgress = snapshot.0
+            if operations != snapshot.1 { operations = snapshot.1 }
+            if moduleUpdateError != nil { moduleUpdateError = nil }
+            clearObservationError("updates")
+            clearObservationError("operations")
+            finishModuleObservation()
+        } catch {
+            guard connection.isCurrent(revision: revision, recoveryGeneration: generation) else { return }
+            moduleUpdateError = "暂时无法读取更新进度，将自动重试"
+            observationErrors["updates"] = error.localizedDescription
         }
     }
     func clearObservationError(_ topic: String) {

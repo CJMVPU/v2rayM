@@ -166,6 +166,8 @@ private final class GeoFileDownload: NSObject, URLSessionDataDelegate, @unchecke
             return
         }
         output = handle
+        lastProgress = ProcessInfo.processInfo.systemUptime
+        Task { [expected] in await publish(0, expected) }
         completionHandler(.allow)
     }
 
@@ -183,7 +185,7 @@ private final class GeoFileDownload: NSObject, URLSessionDataDelegate, @unchecke
             return
         }
         let now = ProcessInfo.processInfo.systemUptime
-        guard now - lastProgress >= 0.2 else { return }
+        guard now - lastProgress >= 0.08 else { return }
         lastProgress = now
         Task { [received, expected] in await publish(received, expected) }
     }

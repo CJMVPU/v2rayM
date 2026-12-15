@@ -40,6 +40,13 @@ extension NativeConfigurationStore {
         }
         var settings = mergeDefaults(original, defaults)
         if settings["Inbound"].items.isEmpty { settings["Inbound"] = defaults["Inbound"] }
+        // Early pre-native builds persisted non-empty CheckPreReleaseCoreTypes
+        // alongside UpdateViaProxy=false when updating while disconnected.
+        // Clear that obsolete field once and restore UpdateViaProxy=true.
+        if !settings["CheckUpdateItem"]["CheckPreReleaseCoreTypes"].items.isEmpty {
+            settings["CheckUpdateItem"]["CheckPreReleaseCoreTypes"] = .array([])
+            settings["CheckUpdateItem"]["UpdateViaProxy"] = .bool(true)
+        }
         try prepareDatabase()
         let db = try RuntimeDatabase(url: databaseURL, writable: true)
         try db.transaction { db in

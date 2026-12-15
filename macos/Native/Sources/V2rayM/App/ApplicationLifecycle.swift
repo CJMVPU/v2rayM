@@ -60,6 +60,7 @@ extension AppModel {
     @MainActor private final class ShutdownAdapter: NativeShutdownRuntime {
         let owner: AppModel
         var pendingPoll: Task<Void, Never>?
+        var pendingModulePoll: Task<Void, Never>?
         init(_ owner: AppModel) { self.owner = owner }
         func quiesce() {
             owner.connection.invalidateObservations()
@@ -68,10 +69,13 @@ extension AppModel {
             owner.observations.cancel()
             pendingPoll = owner.polling
             owner.polling?.cancel(); owner.polling = nil
+            pendingModulePoll = owner.moduleProgressPolling
+            owner.stopModuleProgressPolling()
         }
         func drainPendingWork() async {
             try? await owner.startupOperation?.value
             await pendingPoll?.value
+            await pendingModulePoll?.value
             await owner.operation?.value
             try? await owner.settingsOperation?.value
             await owner.observations.waitUntilIdle()

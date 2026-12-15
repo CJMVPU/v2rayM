@@ -199,7 +199,7 @@ private struct ServiceUnavailableView: View {
         } description: {
             Text(model.connecting ? "首次启动可能需要几秒钟。" : "连接后即可管理节点。")
         } actions: {
-            if model.connecting { RealityBusyIndicator() }
+            if model.connecting { RealityProgressTrack(fraction: nil).frame(width: 140) }
             else { Button("重新连接服务") { Task { await model.connect() } } }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -270,6 +270,7 @@ private struct ProfilesPageView: View {
             HStack {
                 Text("\(model.profiles.count) 个节点").font(AppFont.caption).foregroundStyle(DashboardTheme.muted)
                 Button("导入节点") { importing = true }.disabled(controlsDisabled)
+                InlineActivityIndicator(active: model.busy)
                 Spacer()
                 let item = model.profiles.first(where: { $0.id == selection.wrappedValue })
                 Text(item?.coreType ?? "").font(AppFont.caption).foregroundStyle(DashboardTheme.muted)
@@ -288,9 +289,9 @@ private struct ProfilesPageView: View {
                     .hidden().accessibilityHidden(true)
                     .overlay {
                         if let item {
-                            Button("设为当前节点") { model.select(item) }
-                                .buttonStyle(HoverButtonStyle(emphasis: .primary))
-                                .disabled(controlsDisabled)
+                            Button(item.isCurrent ? "当前节点" : "设为当前节点") { model.select(item) }
+                                .buttonStyle(HoverButtonStyle(emphasis: item.isCurrent ? .standard : .primary))
+                                .disabled(controlsDisabled || item.isCurrent)
                         }
                     }
             }.padding(.horizontal, 12).frame(height: TitleBarGeometry.height)
@@ -304,9 +305,10 @@ private struct LogsPageView: View {
     @EnvironmentObject var model: AppModel
     @State private var filterLevel: LogFilterLevel = .all
     @State private var query = ""
+    @State private var appliedQuery = ""
     var body: some View {
         VStack(spacing: PageLayout.gap) {
-            ObservedLogConsole(state: model.logState, level: filterLevel, query: query)
+            ObservedLogConsole(state: model.logState, level: filterLevel, query: appliedQuery)
                 .padding(3).realityField()
             if !model.ready {
                 HStack {
@@ -321,6 +323,7 @@ private struct LogsPageView: View {
             }
             LogFooterBar(footer: model.logState.document.footerState,
                          filterLevel: $filterLevel, query: $query,
+                         onReset: { filterLevel = .all; query = ""; appliedQuery = "" },
                          onJumpToBottom: { model.logState.document.scrollToTail() },
                          onCopy: {
                              let text = model.logState.document.textView.string
@@ -331,6 +334,12 @@ private struct LogsPageView: View {
                          })
         }
         .padding(PageLayout.gap)
+        .task(id: query) {
+            let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty { appliedQuery = ""; return }
+            do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
+            appliedQuery = query
+        }
     }
 }
 
@@ -340,6 +349,7 @@ private struct LogFooterBar: View {
     @ObservedObject var footer: LogFooterState
     @Binding var filterLevel: LogFilterLevel
     @Binding var query: String
+    let onReset: () -> Void
     let onJumpToBottom: () -> Void
     let onCopy: () -> Void
     var body: some View {
@@ -355,10 +365,9 @@ private struct LogFooterBar: View {
                 .textFieldStyle(RealityTextFieldStyle())
                 .frame(width: 168)
                 .accessibilityLabel("过滤日志")
-            if filtering {
-                Button("重置") { filterLevel = .all; query = "" }
-                    .font(AppFont.caption)
-            }
+            Button("重置", action: onReset)
+                .font(AppFont.caption)
+                .disabled(!filtering)
             Spacer(minLength: 0)
             Button(footer.followingTail ? "跟随最新" : "回到底部", action: onJumpToBottom)
                 .font(AppFont.caption)
@@ -385,7 +394,7 @@ private struct NoticeOverlay: View {
         .transaction { $0.animation = nil }
         .frame(maxWidth: 440)
         .padding(.horizontal, 12)
-        .padding(.bottom, 42)
+        .padding(.bottom, 52)
         .task(id: notices.message) {
             guard let message = notices.message else { return }
             do { try await Task.sleep(for: .seconds(6)) } catch { return }
@@ -401,6 +410,6 @@ private struct NoticeOverlay: View {
             Button { if error { notices.error = nil } else { notices.message = nil } } label: { RealityGlyph(asset: .close, size: 12, level: 107) }
                 .buttonStyle(HoverButtonStyle(plain: true)).help("关闭提示").accessibilityLabel("关闭提示")
         }.padding(12)
-            .realityCard(radius: 8, depth: 6, level: 100)
+            .realityCard(radius: 8, depth: 6, level: 100, edge: error ? DashboardTheme.error : DashboardTheme.accent)
     }
 }

@@ -29,12 +29,17 @@ enum RealityGeometry {
         if case .symbol = shape { throw CocoaError(.featureUnsupported) }
         var points: [SIMD3<Float>] = [], normals: [SIMD3<Float>] = [], indices: [UInt32] = []
         let cardFace: Bool
-        if case .cardPanel = shape { cardFace = true } else { cardFace = false }
+        let splitFace: Bool
+        switch shape {
+        case .cardPanel: cardFace = true; splitFace = true
+        case .well: cardFace = false; splitFace = true
+        default: cardFace = false; splitFace = false
+        }
         var materials: [UInt32] = []
         func triangle(_ a: SIMD3<Float>, _ b: SIMD3<Float>, _ c: SIMD3<Float>, normal: SIMD3<Float>, face: Bool = false) {
             let start = UInt32(points.count); points += [a,b,c]; normals += [normal,normal,normal]
             indices += [start,start+1,start+2]
-            if cardFace { materials.append(face ? 1 : 0) }
+            if splitFace { materials.append(face ? 1 : 0) }
         }
         let half = max(0.0001, depth / 2000)
         if case .ring(let fraction) = shape { return try RealityRingMesh.make(size: size, fraction: fraction) }
@@ -73,6 +78,8 @@ enum RealityGeometry {
         var descriptor = MeshDescriptor(name: "v2rayM-surface")
         if cardFace {
             descriptor.textureCoordinates = .init(points.map { [$0.x*1000/Float(size.width)+0.5, $0.y*1000/Float(size.height)+0.5] })
+        }
+        if splitFace {
             descriptor.materials = .perFace(materials)
         }
         descriptor.positions = MeshBuffers.Positions(points)

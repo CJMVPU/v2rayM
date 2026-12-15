@@ -6,6 +6,8 @@ struct DNSSettingsFields: SettingsFields {
     @Binding var dns: SettingsValue
     @Binding var dirty: Bool
     var remotePresets: [String] = []
+    var simpleDirty: Bool = true
+    var customDirty: Bool = true
     let saveSimple: () -> Void
     let saveCustom: () -> Void
     var body: some View {
@@ -38,7 +40,12 @@ struct DNSSettingsFields: SettingsFields {
                 toggle("允许使用过期缓存", $simpleDNS, "serveStale")
                 field("直连 DNS 预期 IP", $simpleDNS, "directExpectedIPs")
                 multiline("自定义域名映射（hosts 格式）", $simpleDNS, "hosts")
-                HStack { Spacer(); Button("保存常规 DNS") { saveSimple() }.buttonStyle(HoverButtonStyle(emphasis: .primary)) }
+                HStack {
+                    Spacer()
+                    Button("保存常规 DNS") { saveSimple() }
+                        .buttonStyle(HoverButtonStyle(emphasis: simpleDirty ? .primary : .standard))
+                        .disabled(!simpleDirty)
+                }
             }
             SettingsFormSection(title: "自定义 DNS", subtitle: "分别管理系统代理和原生 TUN 的解析规则。") {
                 toggle("启用自定义 DNS", $dns, "enabled")
@@ -48,7 +55,12 @@ struct DNSSettingsFields: SettingsFields {
                 multiline("系统代理 DNS（Xray DNS JSON 或 DNS 地址）", $dns, "normalDNS")
                 multiline("原生 TUN DNS（Xray DNS JSON 或 DNS 地址）", $dns, "tunDNS")
                 Text("TUN 开启时系统 DNS 临时指向虚拟网卡，由 Xray 按以上规则解析；关闭后恢复。这里无需填写虚拟网卡网关。").font(AppFont.caption).foregroundStyle(DashboardTheme.muted)
-                HStack { Spacer(); Button("保存自定义 DNS") { saveCustom() }.buttonStyle(HoverButtonStyle(emphasis: .primary)) }
+                HStack {
+                    Spacer()
+                    Button("保存自定义 DNS") { saveCustom() }
+                        .buttonStyle(HoverButtonStyle(emphasis: customDirty ? .primary : .standard))
+                        .disabled(!customDirty)
+                }
             }
         }
     }

@@ -18,6 +18,7 @@ struct ProfileEditor: View {
     @State private var result = ""
     @State private var failed = false
     @State private var section = "基本信息"
+    @State private var showPassword = false
     private var dirty: Bool { loaded && value != original }
     private var simple: Bool { !["custom", "outbound", "policygroup", "proxychain"].contains(value["configType"].text.lowercased()) }
     private static let networkPresets = ["raw", "xhttp", "ws", "grpc", "httpupgrade"]
@@ -41,71 +42,89 @@ struct ProfileEditor: View {
                 ScrollView(showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 12) {
                         if !simple {
-                            Text("此节点使用完整配置或节点组。可修改名称和城市，协议内容请通过重新导入更新。")
-                            field("节点名称", "remarks")
-                            field("城市名称", "city", placeholder: "未知")
+                            SettingsFormSection(title: "节点信息", subtitle: "此节点使用完整配置或节点组。可修改名称和城市，协议内容请通过重新导入更新。") {
+                                field("节点名称", "remarks")
+                                field("城市名称", "city", placeholder: "未知")
+                            }
                         } else if section == "基本信息" {
-                            field("节点名称", "remarks")
-                            field("城市名称", "city", placeholder: "未知")
-                            LabeledContent("协议", value: profile.protocol.uppercased())
-                            field("服务器", "address")
-                            field("端口", "port")
-                            field("用户名称", "username")
-                            HStack {
-                                Text("密码 / UUID").frame(width: 110, alignment: .leading)
-                                SecureField("密码 / UUID", text: binding("password"))
+                            SettingsFormSection(title: "基本信息", subtitle: "管理节点名称、服务器地址与鉴权凭据。") {
+                                field("节点名称", "remarks")
+                                field("城市名称", "city", placeholder: "未知")
+                                HStack {
+                                    Text("协议").frame(width: 110, alignment: .leading)
+                                    Text(profile.protocol.uppercased()).foregroundStyle(DashboardTheme.muted)
+                                    Spacer()
+                                }.frame(minHeight: 24)
+                                field("服务器", "address")
+                                field("端口", "port")
+                                field("用户名称", "username")
+                                HStack {
+                                    Text("密码 / UUID").frame(width: 110, alignment: .leading)
+                                    if showPassword {
+                                        TextField("密码 / UUID", text: binding("password"))
+                                    } else {
+                                        SecureField("密码 / UUID", text: binding("password"))
+                                    }
+                                    Button(showPassword ? "隐藏" : "显示") { showPassword.toggle() }
+                                        .font(AppFont.caption)
+                                        .frame(width: 46)
+                                }
                             }
                         } else if section == "传输与 TLS" {
                             let parsedTransport = try? SettingsValue.parse(value["transportExtra"].text)
-                            presetField("传输方式", "network", presets: Self.networkPresets) { $0 }
-                            extraField("Host", key: "Host", cached: parsedTransport)
-                            extraField("路径", key: "Path", cached: parsedTransport)
-                            if value["network"].text == "xhttp" {
-                                extraField("XHTTP 模式", key: "XhttpMode", cached: parsedTransport)
-                            }
-                            if value["network"].text == "grpc" {
-                                extraField("服务名称", key: "GrpcServiceName", cached: parsedTransport)
-                                extraField("Authority", key: "GrpcAuthority", cached: parsedTransport)
-                            }
-                            Text("传输方式例如 raw、xhttp、ws、grpc；更多参数在扩展配置中修改。")
-                                .font(AppFont.caption).foregroundStyle(DashboardTheme.muted)
-                            presetField("安全类型", "streamSecurity", presets: Self.securityPresets) { $0.isEmpty ? "无" : $0 }
-                            let security = value["streamSecurity"].text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-                            if security.isEmpty {
-                                Text("当前未启用 TLS 或 Reality；如需配置 SNI、指纹或 Reality 参数，请先选择安全类型。")
-                                    .font(AppFont.caption).foregroundStyle(DashboardTheme.muted)
-                            } else {
-                                field("SNI", "sni")
-                                if security != "reality" {
-                                    field("ALPN", "alpn")
+                            SettingsFormSection(title: "传输方式", subtitle: "传输方式例如 raw、xhttp、ws、grpc；更多参数在扩展配置中修改。") {
+                                presetField("传输方式", "network", presets: Self.networkPresets) { $0 }
+                                extraField("Host", key: "Host", cached: parsedTransport)
+                                extraField("路径", key: "Path", cached: parsedTransport)
+                                if value["network"].text == "xhttp" {
+                                    extraField("XHTTP 模式", key: "XhttpMode", cached: parsedTransport)
                                 }
-                                field("指纹", "fingerprint")
-                                if security != "tls" {
-                                    field("Reality 公钥", "publicKey")
-                                    field("Short ID", "shortId")
+                                if value["network"].text == "grpc" {
+                                    extraField("服务名称", key: "GrpcServiceName", cached: parsedTransport)
+                                    extraField("Authority", key: "GrpcAuthority", cached: parsedTransport)
                                 }
-                                if security == "tls" {
-                                    field("证书校验名称", "verifyPeerCertByName")
-                                    if value["cert"].text.isEmpty { field("证书 SHA-256", "certSha") }
-                                    else { Text("此节点使用已导入的 PEM 证书校验对端。").font(AppFont.caption).foregroundStyle(DashboardTheme.muted) }
-                                    if ["true", "1"].contains(value["allowInsecure"].text.lowercased()) {
-                                        Text("已保留旧版“允许不安全证书”标记。当前 Xray 仍会校验证书。")
-                                            .font(AppFont.caption).foregroundStyle(DashboardTheme.muted)
+                            }
+                            SettingsFormSection(title: "传输安全", subtitle: "配置 TLS 或 Reality 校验参数。") {
+                                presetField("安全类型", "streamSecurity", presets: Self.securityPresets) { $0.isEmpty ? "无" : $0 }
+                                let security = value["streamSecurity"].text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                                if security.isEmpty {
+                                    Text("当前未启用 TLS 或 Reality；如需配置 SNI、指纹或 Reality 参数，请先选择安全类型。")
+                                        .font(AppFont.caption).foregroundStyle(DashboardTheme.muted)
+                                } else {
+                                    field("SNI", "sni")
+                                    if security != "reality" {
+                                        field("ALPN", "alpn")
+                                    }
+                                    field("指纹", "fingerprint")
+                                    if security != "tls" {
+                                        field("Reality 公钥", "publicKey")
+                                        field("Short ID", "shortId")
+                                    }
+                                    if security == "tls" {
+                                        field("证书校验名称", "verifyPeerCertByName")
+                                        if value["cert"].text.isEmpty { field("证书 SHA-256", "certSha") }
+                                        else { Text("此节点使用已导入的 PEM 证书校验对端。").font(AppFont.caption).foregroundStyle(DashboardTheme.muted) }
+                                        if ["true", "1"].contains(value["allowInsecure"].text.lowercased()) {
+                                            Text("已保留旧版“允许不安全证书”标记。当前 Xray 仍会校验证书。")
+                                                .font(AppFont.caption).foregroundStyle(DashboardTheme.muted)
+                                        }
                                     }
                                 }
                             }
                         } else {
-                            Text("协议扩展（JSON）").foregroundStyle(DashboardTheme.muted)
-                            TextEditor(text: binding("protoExtra")).font(AppFont.caption).scrollIndicators(.never).scrollContentBackground(.hidden).padding(5).modifier(RealityEditorSurface()).frame(height: 115)
-                            Text("传输扩展（JSON，包括 XHTTP 模式、路径、Host 和 extra）").foregroundStyle(DashboardTheme.muted)
-                            TextEditor(text: binding("transportExtra")).font(AppFont.caption).scrollIndicators(.never).scrollContentBackground(.hidden).padding(5).modifier(RealityEditorSurface()).frame(height: 145)
+                            SettingsFormSection(title: "扩展配置", subtitle: "编辑原始协议扩展与传输扩展 JSON。") {
+                                Text("协议扩展（JSON）").font(AppFont.caption).foregroundStyle(DashboardTheme.muted)
+                                TextEditor(text: binding("protoExtra")).font(AppFont.caption).scrollIndicators(.never).scrollContentBackground(.hidden).padding(5).modifier(RealityEditorSurface()).frame(height: 115)
+                                Text("传输扩展（JSON，包括 XHTTP 模式、路径、Host 和 extra）").font(AppFont.caption).foregroundStyle(DashboardTheme.muted)
+                                TextEditor(text: binding("transportExtra")).font(AppFont.caption).scrollIndicators(.never).scrollContentBackground(.hidden).padding(5).modifier(RealityEditorSurface()).frame(height: 145)
+                            }
                         }
                     }.textFieldStyle(RealityTextFieldStyle()).padding(2).background(SettingsWheelScroll())
                 }.scrollIndicators(.never).realityClipped().disabled(saving)
             } else {
                 Spacer()
                 if failed { Button("重新加载") { Task { await load() } }.frame(maxWidth: .infinity) }
-                else { RealityBusyIndicator().frame(maxWidth: .infinity) }
+                else { RealityLoadingPlaceholder(title: "正在加载节点配置…") }
                 Spacer()
             }
         } footerActions: {
@@ -174,7 +193,7 @@ struct ProfileEditor: View {
     }
 
     @MainActor private func load() async {
-        failed = false; result = ""
+        failed = false; result = ""; showPassword = false
         do { value = try await model.profileDocument(id: profile.id); original = value; loaded = true; needsReload = false }
         catch { failed = true; result = error.localizedDescription }
     }

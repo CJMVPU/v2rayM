@@ -46,8 +46,10 @@ struct SettingsPage: View {
                                         .lineLimit(1).fixedSize()
                                         .foregroundStyle(route.isActive ? DashboardTheme.accent : DashboardTheme.text)
                                         .padding(.vertical, 3)
-                                }.disabled(disabled)
-                                    .accessibilityAddTraits(route.isActive ? [.isSelected] : [])
+                                }
+                                .buttonStyle(HoverButtonStyle(emphasis: route.isActive ? .primary : .standard))
+                                .disabled(disabled)
+                                .accessibilityAddTraits(route.isActive ? [.isSelected] : [])
                             }
                         }.background(SettingsWheelScroll())
                     }

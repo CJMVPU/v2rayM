@@ -114,6 +114,17 @@ import RealityKit
     }
     var rings: [UUID: RingMotion] = [:]
     var ringDisplayedFractions: [UUID: Double] = [:]
+    struct ProgressMotion {
+        var width: CGFloat
+        var height: CGFloat
+        var displayed: Double
+        var target: Double
+        var indeterminate: Bool
+        var phase: Double
+        var color: NSColor
+    }
+    var progressTracks: [UUID: ProgressMotion] = [:]
+    var progressDisplayed: [UUID: Double] = [:]
     var motionSubscription: (any Cancellable)?
     var size = CGSize.zero
     var layoutSyncQueued = false
@@ -153,6 +164,8 @@ import RealityKit
         turnTimes.removeValue(forKey: id)
         rings.removeValue(forKey: id)
         ringDisplayedFractions.removeValue(forKey: id)
+        progressTracks.removeValue(forKey: id)
+        progressDisplayed.removeValue(forKey: id)
         slides.removeValue(forKey: id)
         if let hover = controlHovers.removeValue(forKey: id) {
             controlHoverMarkVisible.removeValue(forKey: hover.markID)
@@ -268,6 +281,8 @@ import RealityKit
                 if pivot.parent == nil { entity.addChild(pivot) }
             } else if case .cardPanel = style.shape, let satin = DashboardBodyAsset.cardFace {
                 entity.model = ModelComponent(mesh: mesh, materials: [material(style), satin])
+            } else if case .well = style.shape {
+                entity.model = ModelComponent(mesh: mesh, materials: Self.wellMaterials(for: style))
             } else if case .shadow = style.shape {
                 var shadow = UnlitMaterial(color: .black)
                 shadow.blending = .transparent(opacity: .init(floatLiteral: 0.24))
@@ -287,6 +302,8 @@ import RealityKit
             (entity.findEntity(named: asset.rawValue) as? ModelEntity)?.model?.materials = [material(style)]
         } else if case .cardPanel = style.shape, let satin = DashboardBodyAsset.cardFace {
             entity.model?.materials = [material(style), satin]
+        } else if case .well = style.shape {
+            entity.model?.materials = Self.wellMaterials(for: style)
         } else {
             entity.model?.materials = [material(style)]
         }
@@ -429,7 +446,13 @@ import RealityKit
         syncParentLink(id: id, previousParent: previous?.style.parentID, newParent: style.parentID)
         items[id] = Item(frame: resolved.clipped, localClip: resolved.localClip, style: style, entity: entity)
         place(id)
-        if let fraction = style.progress { entity.updateProgress(width: resolved.clipped.width, fraction: fraction, offset: style.progressOffset) }
+        if style.progress != nil {
+            updateProgressTrack(id, width: resolved.clipped.width, height: resolved.clipped.height, style: style)
+        } else if previous?.style.progress != nil {
+            progressTracks.removeValue(forKey: id)
+            progressDisplayed.removeValue(forKey: id)
+            retireClockIfIdle()
+        }
         if let on = style.switchOn {
             updateSwitch(id, on: on, previous: previous?.style.switchOn, animated: style.allowsFlip)
         }
@@ -478,6 +501,28 @@ import RealityKit
             if item.entity.parent !== root { root.addChild(item.entity) }
         }
     }
+    private static func wellMaterials(for style: RealitySurfaceStyle) -> [UnlitMaterial] {
+        if style.progress != nil {
+            return [
+                flatMaterial(NSColor(srgbRed: 0.22, green: 0.24, blue: 0.27, alpha: 1)),
+                flatMaterial(style.color)
+            ]
+        }
+        let rim: NSColor
+        let floor: NSColor
+        if !style.enabled {
+            rim = NSColor(srgbRed: 0.16, green: 0.17, blue: 0.19, alpha: 1)
+            floor = NSColor(srgbRed: 0.08, green: 0.084, blue: 0.092, alpha: 1)
+        } else if style.highlighted {
+            rim = NSColor(DashboardTheme.accent)
+            floor = NSColor(srgbRed: 0.09, green: 0.10, blue: 0.115, alpha: 1)
+        } else {
+            rim = NSColor(srgbRed: 0.24, green: 0.25, blue: 0.28, alpha: 1)
+            floor = NSColor(srgbRed: 0.075, green: 0.078, blue: 0.086, alpha: 1)
+        }
+        return [flatMaterial(rim), flatMaterial(floor)]
+    }
+
     private static func flatMaterial(_ color: NSColor) -> UnlitMaterial {
         var material = UnlitMaterial(applyPostProcessToneMap: false)
         material.color = .init(tint: color)

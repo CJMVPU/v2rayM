@@ -21,10 +21,14 @@ extension RealityWindowScene {
             ringDisplayedFractions[id] = stopped
             RealityRingMesh.reveal(stopped, on: ring.mesh)
         }
+        for (id, track) in progressTracks where !track.indeterminate {
+            progressDisplayed[id] = track.displayed
+        }
         let faces = numberFaces.values.compactMap(\.value)
         numberFaces.removeAll()
         for face in faces { face.settle() }
         rings.removeAll()
+        progressTracks.removeAll()
         slides.removeAll()
         controlHovers.removeAll()
         turnTimes.removeAll()
@@ -69,7 +73,7 @@ extension RealityWindowScene {
     }
 
     func retireClockIfIdle() {
-        if turnTimes.isEmpty && slides.isEmpty && rings.isEmpty && controlHovers.isEmpty && numberFaces.isEmpty {
+        if turnTimes.isEmpty && slides.isEmpty && rings.isEmpty && progressTracks.isEmpty && controlHovers.isEmpty && numberFaces.isEmpty {
             motionSubscription?.cancel()
             motionSubscription = nil
         }
@@ -118,6 +122,31 @@ extension RealityWindowScene {
                 controlHovers.removeValue(forKey: id)
             } else {
                 controlHovers[id] = hover
+            }
+        }
+        for (id, var track) in progressTracks {
+            guard let item = items[id] else { progressTracks.removeValue(forKey: id); continue }
+            if track.indeterminate {
+                track.phase += step * 2.4
+                let (start, span) = Self.indeterminateGeometry(phase: track.phase, width: track.width)
+                item.entity.renderProgressBar(width: track.width, height: track.height,
+                                              start: start, span: span, color: track.color, active: true)
+                progressTracks[id] = track
+            } else {
+                let alpha = 1.0 - exp(-step * 11.0)
+                let next = track.displayed + (track.target - track.displayed) * alpha
+                let settled = abs(track.target - next) < 0.0005
+                let value = settled ? track.target : next
+                progressDisplayed[id] = value
+                item.entity.renderProgressBar(width: track.width, height: track.height,
+                                              start: 0, span: value, color: track.color,
+                                              active: !settled && value < 0.999)
+                if settled {
+                    progressTracks.removeValue(forKey: id)
+                } else {
+                    track.displayed = value
+                    progressTracks[id] = track
+                }
             }
         }
         for (key, weakFace) in numberFaces {
@@ -211,6 +240,54 @@ extension RealityWindowScene {
         // blend intermediates must not evict static surface materials.
         let trackMaterial = (progress <= 0 || progress >= 1) ? material(style) : Self.makeMaterial(style)
         (item.entity.findEntity(named: ControlAsset.switchTrack.rawValue) as? ModelEntity)?.model?.materials = [trackMaterial]
+    }
+
+    static func indeterminateGeometry(phase: Double, width: CGFloat) -> (start: Double, span: Double) {
+        let u = 0.5 - 0.5 * cos(phase)
+        let span = width <= 28 ? 0.42 : (0.16 + 0.14 * sin(.pi * u))
+        return ((1.0 - span) * u, span)
+    }
+
+    func updateProgressTrack(_ id: UUID, width: CGFloat, height: CGFloat, style: RealitySurfaceStyle) {
+        guard let item = items[id], let rawProgress = style.progress else { return }
+        let target = rawProgress.isFinite ? min(1, max(0, rawProgress)) : 0
+        let color = style.progressColor ?? NSColor(DashboardTheme.accent)
+        let animated = style.progressAnimated && stage != nil && stage?.suspended != true
+        if style.progressIndeterminate {
+            if !animated {
+                progressTracks.removeValue(forKey: id)
+                let span = width <= 28 ? 0.42 : 0.24
+                item.entity.renderProgressBar(width: width, height: height,
+                                              start: (1.0 - span) / 2, span: span, color: color, active: false)
+                retireClockIfIdle()
+                return
+            }
+            let phase = progressTracks[id]?.phase ?? 0
+            progressTracks[id] = ProgressMotion(width: width, height: height, displayed: 0, target: 0,
+                                                indeterminate: true, phase: phase, color: color)
+            let (start, span) = Self.indeterminateGeometry(phase: phase, width: width)
+            item.entity.renderProgressBar(width: width, height: height,
+                                          start: start, span: span, color: color, active: true)
+            startMotionClock()
+            return
+        }
+        let wasIndeterminate = progressTracks[id]?.indeterminate == true
+        let current = wasIndeterminate ? 0 : (progressTracks[id]?.displayed ?? progressDisplayed[id] ?? target)
+        if !animated || target == 0 || abs(current - target) < 0.0005 {
+            progressTracks.removeValue(forKey: id)
+            progressDisplayed[id] = target
+            item.entity.renderProgressBar(width: width, height: height,
+                                          start: 0, span: target, color: color, active: false)
+            retireClockIfIdle()
+            return
+        }
+        let phase = progressTracks[id]?.phase ?? 0
+        progressTracks[id] = ProgressMotion(width: width, height: height, displayed: current, target: target,
+                                            indeterminate: false, phase: phase, color: color)
+        progressDisplayed[id] = current
+        item.entity.renderProgressBar(width: width, height: height,
+                                      start: 0, span: current, color: color, active: true)
+        startMotionClock()
     }
 
     func turn(_ id: UUID, degrees: Float, duration: Double) {

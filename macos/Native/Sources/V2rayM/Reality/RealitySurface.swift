@@ -46,7 +46,9 @@ struct SurfaceControlState: Equatable {
     var allowsFlip = true
     var switchOn: Bool? = nil
     var progress: Double? = nil
-    var progressOffset: Double = 0
+    var progressIndeterminate = false
+    var progressColor: NSColor? = nil
+    var progressAnimated = true
 }
 
 struct SurfaceRingBehavior: Equatable {
@@ -82,7 +84,9 @@ struct RealitySurfaceStyle: Equatable {
     var allowsFlip: Bool { get { control.allowsFlip } set { control.allowsFlip = newValue } }
     var switchOn: Bool? { get { control.switchOn } set { control.switchOn = newValue } }
     var progress: Double? { get { control.progress } set { control.progress = newValue } }
-    var progressOffset: Double { get { control.progressOffset } set { control.progressOffset = newValue } }
+    var progressIndeterminate: Bool { get { control.progressIndeterminate } set { control.progressIndeterminate = newValue } }
+    var progressColor: NSColor? { get { control.progressColor } set { control.progressColor = newValue } }
+    var progressAnimated: Bool { get { control.progressAnimated } set { control.progressAnimated = newValue } }
     var animatesRing: Bool { get { ring.animates } set { ring.animates = newValue } }
     var pausesRing: Bool { get { ring.pauses } set { ring.pauses = newValue } }
 
@@ -108,7 +112,9 @@ struct RealitySurfaceStyle: Equatable {
          allowsFlip: Bool = true,
          switchOn: Bool? = nil,
          progress: Double? = nil,
-         progressOffset: Double = 0,
+         progressIndeterminate: Bool = false,
+         progressColor: NSColor? = nil,
+         progressAnimated: Bool = true,
          animatesRing: Bool = false,
          pausesRing: Bool = false) {
         self.shape = shape
@@ -123,7 +129,8 @@ struct RealitySurfaceStyle: Equatable {
         self.attachment = SurfaceAttachment(viewportID: viewportID, parentID: parentID, layoutFrame: layoutFrame,
                                             facePoint: facePoint, rowOffset: rowOffset, rowVerticalShift: rowVerticalShift, insidePage: insidePage)
         self.control = SurfaceControlState(flipToken: flipToken, allowsFlip: allowsFlip, switchOn: switchOn,
-                                           progress: progress, progressOffset: progressOffset)
+                                           progress: progress, progressIndeterminate: progressIndeterminate,
+                                           progressColor: progressColor, progressAnimated: progressAnimated)
         self.ring = SurfaceRingBehavior(animates: animatesRing, pauses: pausesRing)
     }
 }

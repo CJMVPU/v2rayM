@@ -31,7 +31,12 @@ import V2rayMKit
         get { moduleObservation.progress }
         set { if moduleObservation.progress != newValue { moduleObservation.progress = newValue } }
     }
-    @Published var moduleUpdateActive = false
+    @Published var moduleUpdateActive = false {
+        didSet {
+            guard moduleUpdateActive != oldValue else { return }
+            if moduleUpdateActive { startModuleProgressPolling() } else { stopModuleProgressPolling() }
+        }
+    }
     var moduleUpdateError: String? {
         get { moduleObservation.error }
         set { if moduleObservation.error != newValue { moduleObservation.error = newValue } }
@@ -80,6 +85,7 @@ import V2rayMKit
     private var networkObserved = false
     var proxyRequested: Bool { connection.requested }
     var polling: Task<Void, Never>?
+    var moduleProgressPolling: Task<Void, Never>?
     var operation: Task<Void, Never>?
     var settingsOperation: Task<Void, Error>?
     var startupOperation: Task<Void, Error>?

@@ -59,7 +59,8 @@ struct HoverButtonStyle: ButtonStyle {
                 .brightness(enabled && hovering ? 0.13 : 0)
                 .opacity(!enabled ? 0.68 : configuration.isPressed ? 0.65 : 1)
                 .contentShape(Rectangle())
-                .onHover { hovering = $0 }
+                .onHover { hovering = $0 && enabled }
+                .onChange(of: enabled) { _, on in if !on { hovering = false } }
                 .animation(reduced ? nil : .easeOut(duration: 0.12), value: hovering)
         }
     }

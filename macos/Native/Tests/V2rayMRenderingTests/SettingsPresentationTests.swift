@@ -1,7 +1,7 @@
 import XCTest
 import SwiftUI
 import AppKit
-import V2rayMKit
+@testable import V2rayMKit
 @testable import V2rayM
 
 @MainActor final class SettingsPresentationTests: XCTestCase {
@@ -169,7 +169,7 @@ import V2rayMKit
         let settings = try SettingsValue.parse("""
             {"inbound":{"localPort":10808,"udpEnabled":true,"sniffingEnabled":true,"destOverride":["http","tls"]},
              "core":{"logEnabled":true,"loglevel":"warning","defFingerprint":"chrome","mux4RayConcurrency":8},
-             "application":{"enableStatistics":true,"displayRealTimeSpeed":true,"geoAutoUpdateInterval":24},
+             "application":{"enableStatistics":true,"displayRealTimeSpeed":true,"geoAutoUpdateInterval":24,"updateViaProxy":true},
              "speedTest":{"speedTestTimeout":10,"mixedConcurrencyCount":4},"domainStrategy":"AsIs"}
             """)
         let tun = try SettingsValue.parse("""
@@ -197,6 +197,19 @@ import V2rayMKit
         try await render(RoutingSettingsFields(routes: [route], profiles: [], route: .constant(route), rules: .constant([rule]),
             routeID: .constant("one"), ruleIndex: .constant(0), dirty: .constant(false), select: { _ in }, create: {}, delete: {}, activate: {}, importRoutes: {}, applyPreset: { _ in }).padding(16),
             name: "routing", height: 1100, directory: directory)
+        let updatePreview = VStack(spacing: 10) {
+            ModuleUpdateRow(progress: nil, queued: false, disabled: false, update: {})
+            ModuleUpdateRow(progress: .init(phase: "verifying"), queued: true, disabled: true, update: {})
+            ModuleUpdateRow(progress: .init(phase: "downloading", downloadedBytes: 42, totalBytes: 100, completedFiles: 0, totalFiles: 2),
+                            queued: true, disabled: true, update: {})
+            ModuleUpdateRow(progress: .init(phase: "downloading", downloadedBytes: 56, totalBytes: 100, completedFiles: 1, totalFiles: 2),
+                            queued: true, disabled: true, update: {})
+            ModuleUpdateRow(progress: .init(phase: "completed", isComplete: true, success: true, detail: "分流规则数据已更新"),
+                            queued: false, disabled: false, update: {})
+            ModuleUpdateRow(progress: .init(phase: "failed", isComplete: true, success: false, detail: "geoip.dat 下载超时。"),
+                            queued: false, disabled: false, update: {})
+        }.padding(16)
+        try await render(updatePreview, name: "update-progress", height: 420, directory: directory)
     }
 
     private func render<V: View>(_ view: V, name: String, height: CGFloat, directory: String) async throws {

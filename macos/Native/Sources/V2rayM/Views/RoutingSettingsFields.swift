@@ -80,7 +80,7 @@ struct RoutingSettingsFields: SettingsFields {
                                         RealityGlyph(asset: isEnabled ? .current : .circle, size: 10,
                                                      color: isEnabled ? DashboardTheme.directUpload : DashboardTheme.muted)
                                         Text(title)
-                                            .foregroundStyle(isEnabled ? DashboardTheme.text : DashboardTheme.muted)
+                                            .foregroundStyle(isSelected ? DashboardTheme.accent : (isEnabled ? DashboardTheme.text : DashboardTheme.muted))
                                             .lineLimit(1)
                                             .frame(maxWidth: .infinity, alignment: .leading)
                                         Text(outboundTitle)
@@ -90,7 +90,7 @@ struct RoutingSettingsFields: SettingsFields {
                                     }
                                     .padding(.horizontal, 8).padding(.vertical, 4)
                                     .realitySurface(.init(shape: .panel(5),
-                                        color: NSColor(isSelected ? DashboardTheme.selectedPanel : DashboardTheme.panel),
+                                        color: NSColor(isSelected ? DashboardTheme.primarySurface : DashboardTheme.panel),
                                         depth: 2, level: 24, selected: isSelected))
                                 }
                                 .buttonStyle(HoverButtonStyle(plain: true))

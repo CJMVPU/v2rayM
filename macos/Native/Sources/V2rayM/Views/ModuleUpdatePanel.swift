@@ -36,7 +36,9 @@ private struct ModuleUpdateContent: View {
                 ModuleUpdateRow(progress: observation.progress,
                     queued: model.moduleUpdateActive,
                     disabled: !model.canMutate,
-                    update: { model.updateGeoFiles() }, direct: { model.updateGeoFiles(useProxy: false) })
+                    update: { model.updateGeoFiles() },
+                    proxied: { model.updateGeoFiles(useProxy: true) },
+                    direct: { model.updateGeoFiles(useProxy: false) })
             }
         }
     }
@@ -49,22 +51,37 @@ struct ModuleUpdateRow: View {
     let queued: Bool
     let disabled: Bool
     let update: () -> Void
+    var proxied: (() -> Void)? = nil
     var direct: (() -> Void)? = nil
     @State private var showingDetails = false
     private var active: Bool { progress.map { !$0.isComplete } ?? false }
     private var detail: String? { progress?.detail.flatMap { $0.isEmpty ? nil : $0 } }
+    private var phaseColor: Color {
+        if progress?.isComplete == true {
+            return progress?.success == true ? DashboardTheme.directUpload : DashboardTheme.warning
+        }
+        return active || queued ? DashboardTheme.text : DashboardTheme.muted
+    }
+    private var trackTint: Color {
+        progress?.isComplete == true && progress?.success == true ? DashboardTheme.directUpload : DashboardTheme.accent
+    }
+    private var percentageText: String {
+        guard active, progress?.phase == "downloading", let fraction = progress?.downloadFraction else { return "" }
+        return "\(Int((min(1, max(0, fraction)) * 100).rounded(.down)))%"
+    }
     var body: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: 7) {
             HStack(spacing: 8) {
                 RealityLabel(title: "分流规则数据", asset: .globe)
                     .font(AppFont.body).frame(width: 132, alignment: .leading)
                 Text(progress?.phaseLabel ?? (queued ? "等待更新" : "尚未检查"))
-                    .foregroundStyle(progress?.isComplete == true && progress?.success == false ? DashboardTheme.warning : DashboardTheme.muted)
+                    .foregroundStyle(phaseColor)
                     .lineLimit(1).frame(maxWidth: .infinity, alignment: .trailing)
                     .help(detail ?? progress?.phaseLabel ?? "")
                 Text(progress?.version ?? "").lineLimit(1).truncationMode(.middle)
                     .frame(width: 84, alignment: .trailing).help(progress?.version ?? "")
-                Text(active && progress?.phase == "downloading" && (progress?.totalBytes ?? 0) > 0 ? progress?.downloadFraction.map { "\(Int($0 * 100))%" } ?? "" : "")
+                Text(percentageText)
+                    .foregroundStyle(DashboardTheme.accent)
                     .monospacedDigit().frame(width: 38, alignment: .trailing)
                 Button("详情") { showingDetails = true }.frame(width: 36)
                     .disabled(detail == nil)
@@ -72,13 +89,17 @@ struct ModuleUpdateRow: View {
                     .popover(isPresented: $showingDetails) { UpdateDetails(text: detail ?? "") }
                 Button("更新数据", action: update)
                     .contextMenu {
+                        if let proxied { Button("仅本次经代理更新", action: proxied).disabled(disabled) }
                         if let direct { Button("仅本次直连更新", action: direct).disabled(disabled) }
                     }
                     .disabled(disabled).frame(width: 76, alignment: .trailing)
             }.font(AppFont.caption).frame(height: 24)
-            RealityProgressTrack(fraction: active
-                ? (progress?.phase == "downloading" ? progress?.downloadFraction : nil)
-                : (progress?.success == true ? 1 : 0))
+            RealityProgressTrack(
+                fraction: active
+                    ? (progress?.phase == "downloading" ? progress?.downloadFraction : nil)
+                    : (progress?.success == true ? 1 : 0),
+                tint: trackTint
+            )
         }.padding(10)
             .realityCard(radius: 6, depth: 3, level: 16)
     }

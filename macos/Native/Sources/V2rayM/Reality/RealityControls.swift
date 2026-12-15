@@ -18,6 +18,7 @@ struct RealityToggleStyle: ToggleStyle {
         .buttonStyle(.plain).disabled(!enabled)
         .opacity(enabled ? 1 : 0.5)
         .onHover { hovering = $0 && enabled }
+        .onChange(of: enabled) { _, on in if !on { hovering = false } }
         .accessibilityValue(configuration.isOn ? "已开启" : "已关闭")
         .accessibilityRepresentation { Toggle(isOn: Binding(get: { configuration.isOn }, set: { configuration.isOn = $0 })) { configuration.label }.toggleStyle(.switch) }
     }

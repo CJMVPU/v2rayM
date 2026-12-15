@@ -4,10 +4,24 @@ import V2rayMDomain
 
 extension NativeRuntimeHost {
     // Resolve once for the entire operation, including regional templates.
-    func ruleEndpoints(_ required: Bool) throws -> ProxyEndpoints? {
+    // In TUN mode Xray routes this process ("self/") directly to avoid loops,
+    // so unless the caller explicitly forces direct mode, route through the
+    // local mixed listener so active TUN routing rules apply normally.
+    static func resolveRuleEndpoints(required: Bool, allowTunnelRouting: Bool, serving: RuntimeSession?) throws -> ProxyEndpoints? {
         let route: DownloadRoute = required ? .proxyRequired : .direct
-        do { return try route.endpoint(serving?.endpoints) }
+        do {
+            if let endpoint = try route.endpoint(serving?.endpoints) { return endpoint }
+            if allowTunnelRouting, serving?.tun == true,
+               let endpoint = serving?.endpoints, endpoint.preferredPort != nil {
+                return endpoint
+            }
+            return nil
+        }
         catch { throw ClientFailure("geo_proxy_unavailable", "请先连接代理，或右键点击「更新数据」选择本次直连。") }
+    }
+
+    func ruleEndpoints(_ required: Bool, allowTunnelRouting: Bool = true) throws -> ProxyEndpoints? {
+        try Self.resolveRuleEndpoints(required: required, allowTunnelRouting: allowTunnelRouting, serving: serving)
     }
 
     public func applyRegion(_ name: String) async throws {
@@ -78,7 +92,7 @@ extension NativeRuntimeHost {
         let settings = try await store.readSettings()
         let source = settings["ConstItem"]["GeoSourceUrl"].text
         let useProxy = proxyOverride ?? settings["CheckUpdateItem"]["UpdateViaProxy"].flag
-        let endpoints = try ruleEndpoints(useProxy)
+        let endpoints = try ruleEndpoints(useProxy, allowTunnelRouting: proxyOverride != false)
         let candidate = try geoAssets.newGeneration()
         var committed = false
         defer { if !committed { try? FileManager.default.removeItem(at: candidate) } }

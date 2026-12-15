@@ -115,7 +115,9 @@ struct RealityMenuButton<Value: Hashable>: View {
             .overlay {
                 NativePopup(label: title, caption: caption, values: values, selected: selected,
                             titles: values.map(name), activate: activate)
-            }.onHover { hovered = $0 }
+            }
+            .onHover { hovered = $0 && active }
+            .onChange(of: active) { _, on in if !on { hovered = false } }
     }
 }
 
@@ -183,14 +185,22 @@ struct RealitySegments: View {
 struct RealityProgressTrack: View {
     /// A nil fraction denotes indeterminate activity; zero retains an empty track.
     var fraction: Double?
+    var tint: Color = DashboardTheme.accent
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.dashboardMotionEnabled) private var motion
+    private static let trackWellColor = NSColor(srgbRed: 0.055, green: 0.058, blue: 0.066, alpha: 1)
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1/30, paused: fraction != nil || reduced || !motion)) { timeline in
-            let phase = reduced || !motion ? 0.5 : 0.5 - 0.5*cos(timeline.date.timeIntervalSinceReferenceDate * 3)
-            Color.clear.realitySurface(.init(shape: .well(3), color: NSColor(DashboardTheme.well),
-                depth: 1.5, level: 24, progress: fraction ?? 0.22, progressOffset: fraction == nil ? phase : 0))
-        }.frame(height: 6)
+        Color.clear.realitySurface(.init(
+            shape: .well(3),
+            color: Self.trackWellColor,
+            depth: 2.0,
+            level: 24,
+            progress: fraction ?? 0,
+            progressIndeterminate: fraction == nil,
+            progressColor: NSColor(tint),
+            progressAnimated: !reduced && motion
+        ))
+        .frame(height: 6)
         .accessibilityElement(children: .ignore).accessibilityLabel("更新进度")
         .accessibilityValue(fraction.map { "\(Int(min(1,max(0,$0))*100))%" } ?? "正在处理")
     }
@@ -203,24 +213,131 @@ struct RealityBusyIndicator: View {
     }
 }
 
-@MainActor extension ModelEntity {
-    func updateProgress(width: CGFloat, fraction: Double, offset: Double) {
-        let fill: ModelEntity
-        if let existing = findEntity(named: ControlAsset.progressFill.rawValue) as? ModelEntity { fill = existing }
-        else {
-            let material = SimpleMaterial(color: NSColor(DashboardTheme.accent), roughness: 0.72, isMetallic: false)
-            guard let part = try? ControlAsset.progressFill.instance(size: CGSize(width: 24, height: 3),
-                    depth: 1.2, material: material) else { return }
-            fill = part
-            fill.position.z = 0.0014
-            addChild(fill)
+struct RealityLoadingPlaceholder: View {
+    var title: String = "正在加载…"
+    var body: some View {
+        VStack(spacing: 10) {
+            RealityProgressTrack(fraction: nil).frame(width: 140)
+            Text(title).font(AppFont.caption).foregroundStyle(DashboardTheme.muted)
         }
-        let available = max(0, Float(width-3)/1000)
-        let length = available * Float(min(1, max(0, fraction)))
-        fill.isEnabled = length > 0
-        if let bounds = fill.model?.mesh.bounds {
-            fill.scale.x = length / bounds.extents.x
-            fill.position.x = (available - length) * (Float(offset) - 0.5) - bounds.center.x * fill.scale.x
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+@MainActor private enum ProgressCapsuleResources {
+    private struct ColorKey: Hashable {
+        let r, g, b, a: UInt16
+        init(_ color: NSColor) {
+            let srgb = color.usingColorSpace(.sRGB) ?? color
+            func q(_ v: CGFloat) -> UInt16 { UInt16(min(65535, max(0, (v * 65535).rounded()))) }
+            r = q(srgb.redComponent); g = q(srgb.greenComponent)
+            b = q(srgb.blueComponent); a = q(srgb.alphaComponent)
+        }
+    }
+    static let capMesh = MeshResource.generateSphere(radius: 1)
+    static let rodMesh = MeshResource.generateCylinder(height: 1, radius: 1)
+    private static var fillMaterials: [ColorKey: PhysicallyBasedMaterial] = [:]
+    private static var glowMaterials: [ColorKey: UnlitMaterial] = [:]
+
+    static func fillMaterial(for color: NSColor) -> PhysicallyBasedMaterial {
+        let key = ColorKey(color)
+        if let cached = fillMaterials[key] { return cached }
+        let srgb = color.usingColorSpace(.sRGB) ?? color
+        var material = PhysicallyBasedMaterial()
+        material.baseColor = .init(tint: srgb)
+        material.roughness = .init(floatLiteral: 0.26)
+        material.metallic = .init(floatLiteral: 0.06)
+        material.emissiveColor = .init(color: srgb)
+        material.emissiveIntensity = 0.42
+        fillMaterials[key] = material
+        return material
+    }
+
+    static func glowMaterial(for color: NSColor) -> UnlitMaterial {
+        let key = ColorKey(color)
+        if let cached = glowMaterials[key] { return cached }
+        let srgb = color.usingColorSpace(.sRGB) ?? color
+        let bright = srgb.blended(withFraction: 0.68, of: .white) ?? srgb
+        var material = UnlitMaterial(applyPostProcessToneMap: false)
+        material.color = .init(tint: bright)
+        material.blending = .transparent(opacity: .init(floatLiteral: 0.55))
+        glowMaterials[key] = material
+        return material
+    }
+}
+
+@MainActor extension ModelEntity {
+    func renderProgressBar(width: CGFloat, height: CGFloat, start: Double, span: Double, color: NSColor, active: Bool) {
+        let container: ModelEntity
+        if let existing = findEntity(named: ControlAsset.progressFill.rawValue) as? ModelEntity {
+            container = existing
+        } else {
+            container = ModelEntity()
+            container.name = ControlAsset.progressFill.rawValue
+            let leftCap = ModelEntity(mesh: ProgressCapsuleResources.capMesh, materials: [])
+            leftCap.name = "left-cap"
+            let body = ModelEntity(mesh: ProgressCapsuleResources.rodMesh, materials: [])
+            body.name = "body"
+            body.orientation = simd_quatf(angle: .pi / 2, axis: [0, 0, 1])
+            let rightCap = ModelEntity(mesh: ProgressCapsuleResources.capMesh, materials: [])
+            rightCap.name = "right-cap"
+            let glow = ModelEntity(mesh: ProgressCapsuleResources.capMesh, materials: [])
+            glow.name = "leading-glow"
+            container.addChild(leftCap)
+            container.addChild(body)
+            container.addChild(rightCap)
+            container.addChild(glow)
+            addChild(container)
+        }
+        let inset = min(3.0, width * 0.14)
+        let available = max(0, Float(width - inset) / 1000)
+        let clampedStart = min(1, max(0, start))
+        let clampedSpan = min(1 - clampedStart, max(0, span))
+        let length = available * Float(clampedSpan)
+        guard length > 1e-6 else {
+            container.isEnabled = false
+            return
+        }
+        container.isEnabled = true
+        let r = min(Float(max(2.2, height - 2.2)) / 2000, available / 2)
+        let zRadius = r * 0.68
+        container.position = [0, 0, 0.0005 + zRadius * 0.58]
+        let leftX = -available / 2 + available * Float(clampedStart)
+        let rightX = leftX + length
+        let fillMat = ProgressCapsuleResources.fillMaterial(for: color)
+        let leftCap = container.findEntity(named: "left-cap") as? ModelEntity
+        let body = container.findEntity(named: "body") as? ModelEntity
+        let rightCap = container.findEntity(named: "right-cap") as? ModelEntity
+        let glow = container.findEntity(named: "leading-glow") as? ModelEntity
+        leftCap?.model?.materials = [fillMat]
+        body?.model?.materials = [fillMat]
+        rightCap?.model?.materials = [fillMat]
+        if length <= 2 * r {
+            leftCap?.isEnabled = true
+            leftCap?.scale = [length / 2, r, zRadius]
+            leftCap?.position = [(leftX + rightX) / 2, 0, 0]
+            body?.isEnabled = false
+            rightCap?.isEnabled = false
+        } else {
+            let mid = length - 2 * r
+            leftCap?.isEnabled = true
+            leftCap?.scale = [r, r, zRadius]
+            leftCap?.position = [leftX + r, 0, 0]
+            body?.isEnabled = true
+            body?.scale = [r, mid, zRadius]
+            body?.position = [(leftX + rightX) / 2, 0, 0]
+            rightCap?.isEnabled = true
+            rightCap?.scale = [r, r, zRadius]
+            rightCap?.position = [rightX - r, 0, 0]
+        }
+        let showGlow = active && length > 3.0 * r
+        glow?.isEnabled = showGlow
+        if showGlow {
+            glow?.model?.materials = [ProgressCapsuleResources.glowMaterial(for: color)]
+            let glowHalfX = min(r * 2.2, (length - 2 * r) * 0.32)
+            glow?.scale = [glowHalfX, r * 0.52, zRadius * 0.45]
+            glow?.position = [rightX - r - glowHalfX * 0.85, 0, zRadius * 0.58]
         }
     }
 }

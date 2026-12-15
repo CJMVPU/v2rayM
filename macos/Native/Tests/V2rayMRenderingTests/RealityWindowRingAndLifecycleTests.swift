@@ -190,9 +190,42 @@ extension RealityWindowTests {
             scene.update(id, frame: frame, visible: frame, style: .init(shape: .well(3), progress: value))
             let fill = try XCTUnwrap(scene.root.findEntity(named: ControlAsset.progressFill.rawValue) as? ModelEntity)
             XCTAssertEqual(fill.isEnabled, value > 0)
-            XCTAssertEqual(fill.scale.x * (fill.model?.mesh.bounds.extents.x ?? 0), Float(value)*0.197, accuracy: 0.00001)
+            if value > 0 {
+                let leftCap = try XCTUnwrap(fill.findEntity(named: "left-cap") as? ModelEntity)
+                let body = try XCTUnwrap(fill.findEntity(named: "body") as? ModelEntity)
+                let rightCap = try XCTUnwrap(fill.findEntity(named: "right-cap") as? ModelEntity)
+                XCTAssertEqual(leftCap.scale.x, leftCap.scale.y, accuracy: 0.00001)
+                XCTAssertEqual(rightCap.scale.x, rightCap.scale.y, accuracy: 0.00001)
+                let totalSpan = leftCap.scale.x + body.scale.y + rightCap.scale.x
+                XCTAssertEqual(totalSpan, Float(value) * 0.197, accuracy: 0.00001)
+            }
         }
         XCTAssertEqual(scene.meshBuilds, 1)
+    }
+
+    func testProgressTrackMotionGlidesSmoothlyAndRetiresClock() throws {
+        let scene = RealityWindowScene(), id = UUID()
+        let stage = RealityStageView(owner: scene)
+        scene.attach(stage)
+        defer { scene.detach(stage) }
+        let frame = CGRect(x: 0, y: 0, width: 400, height: 6)
+        scene.update(id, frame: frame, visible: frame, style: .init(shape: .well(3), progress: 0, progressAnimated: true))
+        XCTAssertTrue(scene.progressTracks.isEmpty)
+        scene.update(id, frame: frame, visible: frame, style: .init(shape: .well(3), progress: 0.6, progressAnimated: true))
+        XCTAssertNotNil(scene.progressTracks[id])
+        scene.advanceMotion(by: 1.0 / 60.0)
+        let first = try XCTUnwrap(scene.progressDisplayed[id])
+        XCTAssertGreaterThan(first, 0)
+        XCTAssertLessThan(first, 0.6)
+        for _ in 0..<180 { scene.advanceMotion(by: 1.0 / 60.0) }
+        XCTAssertNil(scene.progressTracks[id])
+        XCTAssertEqual(scene.progressDisplayed[id] ?? 0, 0.6, accuracy: 0.001)
+        scene.update(id, frame: frame, visible: frame, style: .init(shape: .well(3), progress: 0, progressIndeterminate: true, progressAnimated: true))
+        XCTAssertEqual(scene.progressTracks[id]?.indeterminate, true)
+        scene.advanceMotion(by: 0.1)
+        XCTAssertGreaterThan(scene.progressTracks[id]?.phase ?? 0, 0)
+        scene.update(id, frame: frame, visible: frame, style: .init(shape: .well(3), progress: 0, progressIndeterminate: true, progressAnimated: false))
+        XCTAssertNil(scene.progressTracks[id])
     }
 
     func testMeshesReuseGeometryAcrossHoverAndRotationAndRetire() throws {
