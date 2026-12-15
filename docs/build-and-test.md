@@ -36,7 +36,6 @@ scripts/project-tool check-ddd-boundaries
 scripts/project-tool generate-helper-contract --check
 swift test --package-path scripts/ProjectTools
 go -C scripts/loopback test ./...
-swift test --package-path macos/TunHelper
 swift build --package-path macos/Native -Xswiftc -strict-concurrency=complete -Xswiftc -warnings-as-errors
 swift test --package-path macos/Native
 ```
@@ -46,6 +45,6 @@ swift test --package-path macos/Native
 ## 单独验收
 
 - **窗口资源**。在图形桌面上运行 `V2RAYM_WINDOW_RESOURCES="$out/resources.json" swift test --package-path macos/Native --filter WindowResourceTests`。使用离线仪表盘，分别记录显示、隐藏、最小化和恢复后的进程 CPU、常驻内存、Metal 分配及可用的 GPU 计数。整机 GPU 利用率包含桌面合成和其他程序。短时采样无法证明多日稳定性。
-- **首次绘制**。在有图形桌面的测试机运行 `xcrun swift scripts/test-macos-startup-render.swift "$out/product/v2rayM.app" --runs 10 --report "$out/startup"`，用临时空数据库检查冷启动首帧。
+- **首次绘制**。在有图形桌面的测试机运行 `scripts/project-tool startup-render "$out/product/v2rayM.app" --runs 10 --report "$out/startup"`，用临时空数据库检查冷启动首帧。
 - **TUN 预检**。运行 `scripts/network-check tun-acceptance --check-only --app "$out/product/v2rayM.app"` 核对签名宿主与隔离数据目录。
 - **真实网络**。需要验证实际 utun、系统路由和 DNS 恢复时，先退出其他 VPN 并关闭系统代理，再按 [TUN 助手文档](macos-tun-helper.md)使用本机验收入口。休眠、切网、安装和公证分别记录结果。

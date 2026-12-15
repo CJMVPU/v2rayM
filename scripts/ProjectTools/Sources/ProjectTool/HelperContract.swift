@@ -10,7 +10,7 @@ private struct WireContract: Decodable {
 func generateHelperContract(root: URL, checkOnly: Bool) throws {
     let data = try Data(contentsOf: root.appendingPathComponent("contracts/tun-helper/contract.json"))
     let spec = try JSONDecoder().decode(WireContract.self, from: data)
-    let path = root.appendingPathComponent("macos/TunHelper/Sources/TunShared/HelperContract.generated.swift")
+    let path = root.appendingPathComponent("macos/Native/Sources/TunShared/HelperContract.generated.swift")
     func setLiteral(_ values: [String]) -> String {
         "[" + values.map { String(reflecting: $0) }.joined(separator: ", ") + "]"
     }

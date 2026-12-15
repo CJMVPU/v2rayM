@@ -1,7 +1,7 @@
 {
   "protocolVersion": 3,
-  "actions": ["status", "activate-tunnel", "start", "stop", "cleanup-status", "update-stage", "update-activate", "update-rollback", "update-finish", "update-discard", "update-status"],
+  "actions": ["status", "activate-tunnel", "stop", "cleanup-status"],
   "resourceExtensions": ["dat", "pem", "crt", "key"],
   "limits": {"configBytes": 4194304, "resourceBytes": 33554432, "resourcesBytes": 67108864, "resourceCount": 128, "wireBytes": 104857600},
-  "responseFields": ["success", "code", "state", "protocolVersion", "supportsTunnelDescriptor", "supportsTunnelIPv6Address", "tunnelInterface", "leaseAccepted", "pid", "executablePath", "updateToken", "logs", "coreVersion", "verifiedSHA256", "previousVersionPresent", "forced"]
+  "responseFields": ["success", "code", "state", "protocolVersion", "supportsTunnelDescriptor", "supportsTunnelIPv6Address", "tunnelInterface", "leaseAccepted", "forced"]
 }

@@ -19,12 +19,10 @@ case "$architecture" in arm64|x86_64) ;; *) echo "Expected a single macOS librar
 signing_identity="${SIGN_IDENTITY:--}"
 build_dir="${NATIVE_SCRATCH_PATH:-${TMPDIR:-/tmp}/v2raym-native-build-$architecture}"
 swift build --disable-sandbox --package-path "$repo_root/macos/Native" --scratch-path "$build_dir" --configuration release --arch "$architecture" --product V2rayM
+swift build --disable-sandbox --package-path "$repo_root/macos/Native" --scratch-path "$build_dir" --configuration release --arch "$architecture" --product V2rayMHelper
 native_bin="$(swift build --disable-sandbox --package-path "$repo_root/macos/Native" --scratch-path "$build_dir" --configuration release --arch "$architecture" --show-bin-path)"
-helper_build="${SWIFT_SCRATCH_PATH:-${TMPDIR:-/tmp}/v2raym-helper-build-$architecture}"
-swift build --disable-sandbox --package-path "$repo_root/macos/TunHelper" --scratch-path "$helper_build" --configuration release --arch "$architecture" --product V2rayMHelper
-helper_bin="$(swift build --disable-sandbox --package-path "$repo_root/macos/TunHelper" --scratch-path "$helper_build" --configuration release --arch "$architecture" --show-bin-path)"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Library/LaunchDaemons" "$app/Contents/Resources/Backend/bin" "$app/Contents/Resources/Xray"
-cp "$helper_bin/V2rayMHelper" "$app/Contents/MacOS/"
+cp "$native_bin/V2rayMHelper" "$app/Contents/MacOS/"
 cp "$repo_root/macos/Resources/io.github.CJMVPU.v2rayM.tun-helper.plist" "$app/Contents/Library/LaunchDaemons/"
 cp "$core_bin/geoip.dat" "$core_bin/geosite.dat" "$app/Contents/Resources/Backend/bin/"
 if [[ -f "$core_bin/core-bundle-source.json" ]]; then cp "$core_bin/core-bundle-source.json" "$app/Contents/Resources/Backend/bin/"; fi

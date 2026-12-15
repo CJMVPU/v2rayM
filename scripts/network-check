@@ -2,6 +2,9 @@
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 export V2RAYM_PROJECT_ROOT="$repo"
+if [[ -n "${V2RAYM_LOOPBACK_BIN:-}" && -x "$V2RAYM_LOOPBACK_BIN" ]]; then
+  exec "$V2RAYM_LOOPBACK_BIN" "$@"
+fi
 go_tool="${GO:-go}"
 if ! command -v "$go_tool" >/dev/null && [[ -x "$repo/artifacts/toolchains/go/bin/go" ]]; then
   go_tool="$repo/artifacts/toolchains/go/bin/go"

@@ -92,9 +92,10 @@ extension NativeRuntimeHost {
         try requireActive()
         if session != currentTunID { return try await tunStatus(mode) }
         if let session {
-            if helperObservation.record(result, for: session, poll: poll) {
-                history.append(source: "core", lines: result.logs)
-            } else if let latest = helperObservation.response(for: session) { result = latest }
+            if !helperObservation.record(result, for: session, poll: poll),
+               let latest = helperObservation.response(for: session) {
+                result = latest
+            }
         }
         return MacTunStatus(platformSupported: true, helperAvailable: result.success, helperCode: result.code,
                             helperState: result.success ? "ready" : result.state, enabled: enabled,

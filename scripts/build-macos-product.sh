@@ -30,7 +30,7 @@ mkdir "$output"
 output=$(cd "$output" && pwd)
 cd "$repo"
 export CORE_BIN_DIR="$core_bin" APP_VERSION="$(cat VERSION)"
-export APP_BUILD="$APP_VERSION" NATIVE_SCRATCH_PATH="$output/native-build" SWIFT_SCRATCH_PATH="$output/helper-build"
+export APP_BUILD="$APP_VERSION" NATIVE_SCRATCH_PATH="$output/native-build"
 export SWIFTPM_MODULECACHE_OVERRIDE="$output/module-cache"
 "$tool" check-macos-product-boundaries
 "$tool" check-ddd-boundaries
@@ -61,6 +61,13 @@ scripts/package-macos-app.sh "$core_bin" "$app" "$snapshot" "$library"
 smoke_status="not run"
 passed=null skipped=null missing=null
 if (( smoke )); then
+  go_tool="${GO:-go}"
+  if ! command -v "$go_tool" >/dev/null && [[ -x "$repo/artifacts/toolchains/go/bin/go" ]]; then
+    go_tool="$repo/artifacts/toolchains/go/bin/go"
+  fi
+  loopback_bin="$output/loopback-check"
+  "$go_tool" -C "$repo/scripts/loopback" build -o "$loopback_bin" .
+  export V2RAYM_LOOPBACK_BIN="$loopback_bin"
   build=(swift build --disable-sandbox --package-path macos/Native --scratch-path "$NATIVE_SCRATCH_PATH" -c release)
   "${build[@]}" --product V2rayMCheck
   checker=$("${build[@]}" --show-bin-path)/V2rayMCheck

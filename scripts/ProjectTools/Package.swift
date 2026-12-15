@@ -3,10 +3,10 @@ import PackageDescription
 
 let package = Package(
     name: "ProjectTools",
-    platforms: [.macOS(.v13)],
-    dependencies: [.package(path: "../../macos/SystemArchive")],
+    platforms: [.macOS("15.0")],
+    dependencies: [.package(path: "../../macos/Native")],
     targets: [
-        .executableTarget(name: "ProjectTool", dependencies: [.product(name: "CSystemArchive", package: "SystemArchive")]),
+        .executableTarget(name: "ProjectTool", dependencies: [.product(name: "CSystemArchive", package: "Native")]),
         .testTarget(name: "ProjectToolTests", dependencies: ["ProjectTool"]),
     ]
 )

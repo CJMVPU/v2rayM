@@ -11,8 +11,8 @@ Older documents describing multi-core support are historical, not requirements.
   Do not add Mihomo or other engines, their update buttons, or executable fallbacks.
 - Unsupported imported or stored nodes must fail clearly; never silently route
   them through another engine or delete the user's records.
-- Preserve the signed helper, caller authentication, restricted launch policy,
-  trusted update store, rollback, route/DNS recovery and cancellation behavior.
+- Preserve the signed helper, caller authentication, rollback,
+  route/DNS recovery and cancellation behavior.
 - Never change v2rayN's configuration or data. Real TUN tests must not run while
   another VPN/TUN owns the network; use offline/loopback validation first.
 

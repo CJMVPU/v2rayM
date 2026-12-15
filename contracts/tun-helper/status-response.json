@@ -1,0 +1,11 @@
+{
+  "code": "ok",
+  "forced": false,
+  "leaseAccepted": true,
+  "protocolVersion": 3,
+  "state": "running",
+  "success": true,
+  "supportsTunnelDescriptor": true,
+  "supportsTunnelIPv6Address": true,
+  "tunnelInterface": "utun7"
+}

@@ -41,6 +41,19 @@ func domainBoundaries(_ root: URL) throws -> [String] {
             }
         }
     }
+    let kitDirectory = root.appendingPathComponent("macos/Native/Sources/V2rayMKit")
+    if FileManager.default.fileExists(atPath: kitDirectory.path) {
+        let forbiddenUI: Set<String> = ["AppKit", "SwiftUI", "RealityKit", "QuartzCore"]
+        try visitFiles(kitDirectory) { url, _ in
+            guard url.pathExtension == "swift" else { return }
+            let source = try String(contentsOf: url, encoding: .utf8)
+            let text = source as NSString
+            for match in imports.matches(in: source, range: NSRange(location: 0, length: text.length)) {
+                let name = text.substring(with: match.range(at: 1))
+                if forbiddenUI.contains(name) { errors.append("\(url.path): forbidden UI import \(name) in headless V2rayMKit") }
+            }
+        }
+    }
     let package = try String(contentsOf: root.appendingPathComponent("macos/Native/Package.swift"), encoding: .utf8)
     if !matches(#"\.target\s*\(\s*name\s*:\s*"V2rayMDomain"\s*\)"#, in: package) {
         errors.append("Native domain target must have no target dependencies")

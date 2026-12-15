@@ -16,8 +16,9 @@ func sourceSnapshot(_ root: URL) throws -> Object {
         if FileManager.default.fileExists(atPath: file.path) { files[name] = try fileDigest(file) }
     }
     let groups = ["xray": ["scripts/xray/library/", "patches/xray/", "contracts/macos-build-inputs.json"],
-                  "native": ["macos/Native/", "macos/SystemArchive/"], "helper": ["macos/TunHelper/", "macos/Resources/", "contracts/"],
-                  "build": ["scripts/", "macos/SystemArchive/", ".github/", "VERSION"]]
+                  "native": ["macos/Native/"],
+                  "helper": ["macos/Native/Sources/TunShared/", "macos/Native/Sources/CTunDevice/", "macos/Native/Sources/TunNetworkControl/", "macos/Native/Sources/V2rayMHelper/", "macos/Resources/", "contracts/"],
+                  "build": ["scripts/", ".github/", "VERSION"]]
     let parts = groups.mapValues { prefixes in
         digest(canonicalDigests(files.filter { field in prefixes.contains { field.key.hasPrefix($0) } }))
     }

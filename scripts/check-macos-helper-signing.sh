@@ -27,10 +27,10 @@ import Foundation
     }
 }
 SWIFT
-swiftc -parse-as-library "$repo_root/macos/TunHelper/Sources/TunShared/SigningPolicy.swift" \
-  "$repo_root/macos/TunHelper/Sources/TunShared/ExecutableLocation.swift" \
-  "$repo_root/macos/TunHelper/Sources/TunShared/HelperContract.generated.swift" \
-  "$repo_root/macos/TunHelper/Sources/TunShared/Wire.swift" "$test_root/Check.swift" -o "$fixture"
+swiftc -parse-as-library "$repo_root/macos/Native/Sources/TunShared/SigningPolicy.swift" \
+  "$repo_root/macos/Native/Sources/TunShared/ExecutableLocation.swift" \
+  "$repo_root/macos/Native/Sources/TunShared/HelperContract.generated.swift" \
+  "$repo_root/macos/Native/Sources/TunShared/Wire.swift" "$test_root/Check.swift" -o "$fixture"
 codesign --force --sign - "$fixture"
 location=$(cd / && /bin/bash -c 'exec -a Contents/MacOS/V2rayMHelper "$1" location' bash "$fixture")
 [[ "$location" -ef "$fixture" ]] || { echo "Unexpected helper location" >&2; exit 1; }

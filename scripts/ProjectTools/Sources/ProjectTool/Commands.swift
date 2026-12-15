@@ -38,6 +38,12 @@ struct ProjectTool {
             case "check-ddd-boundaries", "check-macos-product-boundaries":
                 let issues = args.first == "check-ddd-boundaries" ? try domainBoundaries(root) : try productBoundaries(root)
                 guard issues.isEmpty else { throw ToolFailure(issues.joined(separator: "\n")) }
+            case "render-icon":
+                let target = args.count > 1 ? URL(fileURLWithPath: args[1], isDirectory: true)
+                    : root.appendingPathComponent("macos/Native/Assets", isDirectory: true)
+                try renderMacOSIcon(output: target)
+            case "startup-render":
+                try StartupRenderCheck.run(Array(args.dropFirst()))
             default:
                 throw ToolFailure("Unknown project tool: " + (args.first ?? "(missing command)"))
             }

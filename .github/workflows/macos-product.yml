@@ -33,10 +33,10 @@ jobs:
         run: swift build --package-path macos/Native --scratch-path "$RUNNER_TEMP/strict" -Xswiftc -strict-concurrency=complete -Xswiftc -warnings-as-errors
       - name: Test signed-helper policies without installing services
         timeout-minutes: 7
-        run: scripts/ci-macos-stage.sh helper 300 swift test --package-path macos/TunHelper --scratch-path "$RUNNER_TEMP/helper-tests"
+        run: scripts/ci-macos-stage.sh helper 300 swift test --package-path macos/Native --scratch-path "$RUNNER_TEMP/native-tests" --filter TunSharedTests
       - name: Test native logic and storage
         timeout-minutes: 12
-        run: scripts/ci-macos-stage.sh logic 600 swift test --package-path macos/Native --scratch-path "$RUNNER_TEMP/native-tests" --skip V2rayMRenderingTests
+        run: scripts/ci-macos-stage.sh logic 600 swift test --package-path macos/Native --scratch-path "$RUNNER_TEMP/native-tests" --skip V2rayMRenderingTests --skip TunSharedTests
       - name: Test rendering and window interaction
         timeout-minutes: 12
         run: scripts/ci-macos-stage.sh windows 600 swift test --package-path macos/Native --scratch-path "$RUNNER_TEMP/native-tests" --filter V2rayMRenderingTests
