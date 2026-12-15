@@ -46,7 +46,7 @@ struct InlineEditorScaffold<Content: View, FooterActions: View>: View {
             Divider()
             HStack {
                 Text(statusText).font(AppFont.caption)
-                    .foregroundStyle(statusIsError ? DashboardTheme.warning : DashboardTheme.muted)
+                    .foregroundStyle(statusIsError ? DashboardTheme.error : DashboardTheme.muted)
                     .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
                 InlineActivityIndicator(active: working)
                 footerActions

@@ -43,7 +43,7 @@ struct BackupSettingsFields: View {
                     .textFieldStyle(RealityTextFieldStyle()).accessibilityLabel("服务器")
             }
             SettingsFieldRow(title: "目录") {
-                TextField("v2rayN_backup", text: binding("dirName"))
+                TextField("默认：v2rayN_backup", text: binding("dirName"))
                     .textFieldStyle(RealityTextFieldStyle()).accessibilityLabel("目录")
             }
             SettingsFieldRow(title: "用户名") {
@@ -59,6 +59,9 @@ struct BackupSettingsFields: View {
                 Button("上传备份") { perform("备份已上传") { try await model.settingsWrite { try await $0.uploadBackup() } } }
                 Button("从 WebDAV 恢复…") { localRestoreFile = nil; restoring = true }
             }.disabled(dirty || !hasCredentials)
+            Text("请先保存未提交的 WebDAV 设置，再执行备份、恢复或连接测试。")
+                .font(AppFont.caption).foregroundStyle(DashboardTheme.warning)
+                .opacity(dirty ? 1 : 0).accessibilityHidden(!dirty)
         }
         .alert("恢复备份中的设置和节点？", isPresented: $restoring) {
             Button("取消", role: .cancel) {}

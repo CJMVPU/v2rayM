@@ -50,6 +50,12 @@ struct ContentView: View {
             .foregroundStyle(DashboardTheme.text)
             .realitySurface(.init(shape: .panel(14), color: NSColor(DashboardTheme.background), depth: 10, level: -20))
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.08), lineWidth: 0.75)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
             .overlay(alignment: .bottomTrailing) {
                 NoticeOverlay(notices: model.notices)
             }
@@ -147,7 +153,9 @@ private struct TitleBarView: View {
                 .accessibilityElement(children: .contain).accessibilityLabel("页面")
             Spacer(minLength: 8)
             if model.proxyNeedsRecovery {
-                Button("恢复代理") { model.recoverProxy() }.disabled(model.busy || model.moduleUpdateActive)
+                Button("恢复代理") { model.recoverProxy() }
+                    .buttonStyle(HoverButtonStyle(emphasis: .warning))
+                    .disabled(model.busy || model.moduleUpdateActive)
             } else {
                 Toggle("系统代理", isOn: Binding(get: { model.desiredMode == .system }, set: { model.toggleProxy($0) }))
                     .toggleStyle(RealityToggleStyle()).fixedSize().disabled(!model.canToggle(.system) || editingContent)
@@ -168,6 +176,9 @@ private struct TitleBarView: View {
                                 .onHover { homeHovered = $0 }
                         }
                     }
+            }
+            .onChange(of: page) { _, new in
+                if new == .home { homeHovered = false }
             }
             .realitySurface(.init(shape: .dashboard(.titleBar), depth: 4, level: 50))
             .background {
@@ -243,7 +254,11 @@ private struct ProfilesPageView: View {
                 ContentUnavailableView {
                     RealityLabel(title: "还没有节点", asset: .network)
                 } description: { Text("导入分享链接或配置，添加你的第一个节点。") }
-                actions: { Button("导入节点") { importing = true }.disabled(controlsDisabled) }
+                actions: {
+                    Button("导入节点") { importing = true }
+                        .buttonStyle(HoverButtonStyle(emphasis: .primary))
+                        .disabled(controlsDisabled)
+                }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 RealityProfileTable(profiles: model.profiles, selection: selection,
@@ -259,6 +274,10 @@ private struct ProfilesPageView: View {
                 let item = model.profiles.first(where: { $0.id == selection.wrappedValue })
                 Text(item?.coreType ?? "").font(AppFont.caption).foregroundStyle(DashboardTheme.muted)
                     .frame(width: 44, alignment: .trailing)
+                Button("测试延迟") {
+                    if let item { model.run { try await $0.testLatency(item.id) } }
+                }
+                .disabled(item == nil || controlsDisabled || item?.canTest == false)
                 Button("配置节点") { editingProfile = item }
                     .disabled(item == nil || controlsDisabled)
                 // Reserve the same label width when there is no selection, without
@@ -270,6 +289,7 @@ private struct ProfilesPageView: View {
                     .overlay {
                         if let item {
                             Button("设为当前节点") { model.select(item) }
+                                .buttonStyle(HoverButtonStyle(emphasis: .primary))
                                 .disabled(controlsDisabled)
                         }
                     }
@@ -282,25 +302,79 @@ private struct ProfilesPageView: View {
 
 private struct LogsPageView: View {
     @EnvironmentObject var model: AppModel
+    @State private var filterLevel: LogFilterLevel = .all
+    @State private var query = ""
     var body: some View {
-        VStack(spacing: 0) {
-            ObservedLogConsole(state: model.logState).padding(3).realityField()
+        VStack(spacing: PageLayout.gap) {
+            ObservedLogConsole(state: model.logState, level: filterLevel, query: query)
+                .padding(3).realityField()
             if !model.ready {
                 HStack {
                     Text(model.connecting ? "正在连接本地服务" : "本地服务尚未连接")
                     Spacer()
                     if !model.connecting {
                         Button("重新连接服务") { Task { await model.connect() } }
+                            .buttonStyle(HoverButtonStyle(emphasis: .primary))
                     }
                 }
                 .font(AppFont.caption)
-                .padding(.top, PageLayout.gap)
             }
+            LogFooterBar(footer: model.logState.document.footerState,
+                         filterLevel: $filterLevel, query: $query,
+                         onJumpToBottom: { model.logState.document.scrollToTail() },
+                         onCopy: {
+                             let text = model.logState.document.textView.string
+                             guard !text.isEmpty else { return }
+                             NSPasteboard.general.clearContents()
+                             NSPasteboard.general.setString(text, forType: .string)
+                             model.message = "已复制 \(model.logState.document.footerState.shownCount) 条日志"
+                         })
         }
         .padding(PageLayout.gap)
     }
 }
 
+/// Observes only `LogFooterState` so scroll-position updates never trigger a SwiftUI
+/// re-evaluation of the log document view.
+private struct LogFooterBar: View {
+    @ObservedObject var footer: LogFooterState
+    @Binding var filterLevel: LogFilterLevel
+    @Binding var query: String
+    let onJumpToBottom: () -> Void
+    let onCopy: () -> Void
+    var body: some View {
+        let filtering = filterLevel != .all || !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        HStack(spacing: 8) {
+            Text(filtering ? "\(footer.shownCount) / \(footer.totalCount) 条" : "\(footer.totalCount) 条")
+                .font(AppFont.caption).monospacedDigit().foregroundStyle(DashboardTheme.muted)
+                .frame(minWidth: 64, alignment: .leading)
+            RealityChoice(title: "日志等级", selection: $filterLevel, values: LogFilterLevel.allCases) { $0.rawValue }
+                .font(AppFont.caption)
+            TextField("过滤日志…", text: $query)
+                .font(AppFont.caption)
+                .textFieldStyle(RealityTextFieldStyle())
+                .frame(width: 168)
+                .accessibilityLabel("过滤日志")
+            if filtering {
+                Button("重置") { filterLevel = .all; query = "" }
+                    .font(AppFont.caption)
+            }
+            Spacer(minLength: 0)
+            Button(footer.followingTail ? "跟随最新" : "回到底部", action: onJumpToBottom)
+                .font(AppFont.caption)
+                .buttonStyle(HoverButtonStyle(emphasis: footer.followingTail ? .standard : .primary))
+                .disabled(footer.followingTail || footer.shownCount == 0)
+            Button("复制日志", action: onCopy)
+                .font(AppFont.caption)
+                .disabled(footer.shownCount == 0)
+        }
+        .padding(.horizontal, 12).frame(height: TitleBarGeometry.height)
+        .realitySurface(.init(shape: .dashboard(.titleBar), depth: 3, level: 18))
+    }
+}
+
+/// RealityKit-backed overlays must stay free of SwiftUI geometric transitions (`.move`/`.scale`),
+/// which animate via Core Animation layers without updating AppKit `RealitySurfaceAnchor` frames.
 private struct NoticeOverlay: View {
     @ObservedObject var notices: NoticeObservation
     var body: some View {
@@ -308,8 +382,10 @@ private struct NoticeOverlay: View {
             if let error = notices.error { notice(error, error: true) }
             else if let message = notices.message { notice(message, error: false) }
         }
+        .transaction { $0.animation = nil }
         .frame(maxWidth: 440)
-        .padding(12)
+        .padding(.horizontal, 12)
+        .padding(.bottom, 42)
         .task(id: notices.message) {
             guard let message = notices.message else { return }
             do { try await Task.sleep(for: .seconds(6)) } catch { return }

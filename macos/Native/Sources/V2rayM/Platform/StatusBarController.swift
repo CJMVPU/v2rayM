@@ -102,9 +102,24 @@ import V2rayMKit
     func menuNeedsUpdate(_ menu: NSMenu) {
         refreshAppearance()
         menu.removeAllItems()
+        let current = model()
+        let stateTitle = current.map { $0.displayStatus(at: Date()).title } ?? "离线"
+        let profileName = current?.status?.runningProfileName
+            ?? current?.status?.currentProfileName
+            ?? current?.profiles.first(where: \.isCurrent)?.remarks
+        let summaryTitle: String
+        if let profileName, !profileName.isEmpty {
+            summaryTitle = "\(stateTitle) · \(profileName)"
+        } else {
+            summaryTitle = stateTitle
+        }
+        let summary = NSMenuItem(title: summaryTitle, action: nil, keyEquivalent: "")
+        summary.isEnabled = false
+        menu.addItem(summary)
+        menu.addItem(.separator())
         let open = NSMenuItem(title: "显示主页", action: #selector(showWindow), keyEquivalent: "")
         open.target = self; menu.addItem(open)
-        let current = model()
+        menu.addItem(.separator())
         let system = NSMenuItem(title: "系统代理", action: #selector(toggleSystemProxy), keyEquivalent: "")
         system.target = self
         system.state = systemRequested(current) ? .on : .off
@@ -115,6 +130,7 @@ import V2rayMKit
         tun.state = current?.desiredMode == .tun ? .on : .off
         tun.isEnabled = current?.canToggle(.tun) == true && current?.tun != nil
         menu.addItem(tun)
+        menu.addItem(.separator())
         let quit = NSMenuItem(title: "退出", action: #selector(quitApp), keyEquivalent: "q")
         quit.target = self; menu.addItem(quit)
     }

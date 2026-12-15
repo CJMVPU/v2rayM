@@ -29,13 +29,12 @@ final class LogAppearanceTests: XCTestCase {
         let error = entry("core", "[Error] failed", sequence: 3)
         document.update([first, warning]); document.update([first, warning, error]); document.update([warning, error])
         let text = document.textView
-        let storage = try XCTUnwrap(text.textStorage)
         XCTAssertEqual(text.string, warning.displayMessage + "\n" + error.displayMessage + "\n")
-        let warningColor = try XCTUnwrap(storage.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor)
+        let warningColor = try XCTUnwrap(text.lineColor(atCharacterIndex: 0))
         let continuation = (text.string as NSString).range(of: "second line").location
-        XCTAssertEqual(storage.attribute(.foregroundColor, at: continuation, effectiveRange: nil) as? NSColor, warningColor)
+        XCTAssertEqual(text.lineColor(atCharacterIndex: continuation), warningColor)
         let errorPosition = (text.string as NSString).range(of: "[Error]").location
-        let errorColor = try XCTUnwrap(storage.attribute(.foregroundColor, at: errorPosition, effectiveRange: nil) as? NSColor)
+        let errorColor = try XCTUnwrap(text.lineColor(atCharacterIndex: errorPosition))
         XCTAssertNotEqual(warningColor, errorColor)
         XCTAssertFalse(document.scrollView.hasHorizontalScroller); XCTAssertFalse(document.scrollView.hasVerticalScroller)
     }
@@ -67,5 +66,35 @@ final class LogAppearanceTests: XCTestCase {
             try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
                 .write(to: directory.appendingPathComponent("logs-\(name).png"))
         }
+    }
+
+    @MainActor func testLogFilterLevelsAndScrollToTailState() {
+        let errorEntry = entry("core", "[Error] dial failed", sequence: 1)
+        let warnEntry = entry("core", "[Warning] lookup miss", sequence: 2)
+        let infoEntry = entry("core", "[Info] connected", sequence: 3)
+        let lifecycleEntry = entry("core.start", "Xray started", sequence: 4)
+        let debugEntry = entry("core", "[Debug] probe", sequence: 5)
+        XCTAssertTrue(LogFilterLevel.all.matches(errorEntry))
+        XCTAssertTrue(LogFilterLevel.error.matches(errorEntry))
+        XCTAssertFalse(LogFilterLevel.error.matches(warnEntry))
+        XCTAssertTrue(LogFilterLevel.warning.matches(warnEntry))
+        XCTAssertTrue(LogFilterLevel.info.matches(infoEntry))
+        XCTAssertTrue(LogFilterLevel.info.matches(lifecycleEntry))
+        XCTAssertTrue(LogFilterLevel.debug.matches(debugEntry))
+
+        let document = NativeLogDocument()
+        document.scrollView.frame = NSRect(x: 0, y: 0, width: 400, height: 100)
+        var states: [Bool] = []
+        document.onFollowStateChanged = { states.append($0) }
+        let entries = (1...80).map { entry("core", "[Info] line \($0)", sequence: Int64($0)) }
+        document.update(entries)
+        XCTAssertTrue(document.isFollowingTail)
+        document.scrollView.contentView.scroll(to: NSPoint(x: 0, y: 0))
+        document.scrollView.reflectScrolledClipView(document.scrollView.contentView)
+        XCTAssertFalse(document.isFollowingTail)
+        XCTAssertEqual(states.last, false)
+        document.scrollToTail()
+        XCTAssertTrue(document.isFollowingTail)
+        XCTAssertEqual(states.last, true)
     }
 }

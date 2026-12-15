@@ -10,8 +10,8 @@ import XCTest
             String(repeating: "long-line-", count: 24) + (n.isMultiple(of: 11) ? "\ncontinued: 续行" : ""), sequence: Int64(n))
     }
 
-    private func textView(in view: NSView) -> NSTextView? {
-        if let text = view as? NSTextView { return text }
+    private func textView(in view: NSView) -> LogDocumentView? {
+        if let text = view as? LogDocumentView { return text }
         return view.subviews.lazy.compactMap { self.textView(in: $0) }.first
     }
 
@@ -115,7 +115,7 @@ import XCTest
         try await rendered("mounted-tail")
         let text = try XCTUnwrap(textView(in: host))
         let clip = try XCTUnwrap(text.enclosingScrollView?.contentView)
-        let line = try XCTUnwrap(text.textStorage?.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle).minimumLineHeight
+        let line = text.lineHeight
         clip.scroll(to: CGPoint(x: 95, y: 5000 * line))
         try await rendered("scrolled-history")
         for batch in 0..<12 {

@@ -12,12 +12,7 @@ extension SettingsFields {
     }
     func toggle(_ title: String, _ root: Binding<SettingsValue>, _ key: String) -> some View {
         let binding = value(root, key)
-        return HStack {
-            Text(title)
-            Spacer(minLength: 12)
-            Toggle(title, isOn: Binding(get: { binding.wrappedValue.flag }, set: { binding.wrappedValue = .bool($0) }))
-                .labelsHidden().toggleStyle(RealityToggleStyle(showsLabel: false)).controlSize(.small)
-        }.frame(minHeight: 24)
+        return SettingsToggleRow(title: title, isOn: Binding(get: { binding.wrappedValue.flag }, set: { binding.wrappedValue = .bool($0) }))
     }
     func field(_ title: String, _ root: Binding<SettingsValue>, _ key: String) -> some View {
         SettingsFieldRow(title: title) { TextField("", text: text(root, key)).textFieldStyle(RealityTextFieldStyle()).accessibilityLabel(title) }
@@ -42,13 +37,7 @@ extension SettingsFields {
             // Keep unfinished lines in the draft so pressing Return advances the caret.
             binding.wrappedValue = array ? .array($0.components(separatedBy: .newlines).map(SettingsValue.string)) : .string($0)
         })
-        return VStack(alignment: .leading, spacing: 4) {
-            Text(title).foregroundStyle(DashboardTheme.muted)
-            TextEditor(text: content).font(AppFont.caption).scrollIndicators(.never)
-                .scrollContentBackground(.hidden).padding(6).frame(height: 96)
-                .modifier(RealityEditorSurface())
-                .accessibilityLabel(title)
-        }
+        return SettingsMultilineField(title: title, text: content)
     }
 }
 

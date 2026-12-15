@@ -36,6 +36,7 @@ struct ProfileEditor: View {
             if loaded {
                 if simple {
                     RealitySegments(title: "配置分类", selection: $section, options: ["基本信息", "传输与 TLS", "扩展配置"])
+                        .disabled(saving)
                 }
                 ScrollView(showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 12) {
@@ -69,25 +70,35 @@ struct ProfileEditor: View {
                             Text("传输方式例如 raw、xhttp、ws、grpc；更多参数在扩展配置中修改。")
                                 .font(AppFont.caption).foregroundStyle(DashboardTheme.muted)
                             presetField("安全类型", "streamSecurity", presets: Self.securityPresets) { $0.isEmpty ? "无" : $0 }
-                            field("SNI", "sni")
-                            field("ALPN", "alpn")
-                            field("指纹", "fingerprint")
-                            field("Reality 公钥", "publicKey")
-                            field("Short ID", "shortId")
-                            if value["streamSecurity"].text == "tls" {
-                                field("证书校验名称", "verifyPeerCertByName")
-                                if value["cert"].text.isEmpty { field("证书 SHA-256", "certSha") }
-                                else { Text("此节点使用已导入的 PEM 证书校验对端。").font(AppFont.caption).foregroundStyle(DashboardTheme.muted) }
-                                if ["true", "1"].contains(value["allowInsecure"].text.lowercased()) {
-                                    Text("已保留旧版“允许不安全证书”标记。当前 Xray 仍会校验证书。")
-                                        .font(AppFont.caption).foregroundStyle(DashboardTheme.muted)
+                            let security = value["streamSecurity"].text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                            if security.isEmpty {
+                                Text("当前未启用 TLS 或 Reality；如需配置 SNI、指纹或 Reality 参数，请先选择安全类型。")
+                                    .font(AppFont.caption).foregroundStyle(DashboardTheme.muted)
+                            } else {
+                                field("SNI", "sni")
+                                if security != "reality" {
+                                    field("ALPN", "alpn")
+                                }
+                                field("指纹", "fingerprint")
+                                if security != "tls" {
+                                    field("Reality 公钥", "publicKey")
+                                    field("Short ID", "shortId")
+                                }
+                                if security == "tls" {
+                                    field("证书校验名称", "verifyPeerCertByName")
+                                    if value["cert"].text.isEmpty { field("证书 SHA-256", "certSha") }
+                                    else { Text("此节点使用已导入的 PEM 证书校验对端。").font(AppFont.caption).foregroundStyle(DashboardTheme.muted) }
+                                    if ["true", "1"].contains(value["allowInsecure"].text.lowercased()) {
+                                        Text("已保留旧版“允许不安全证书”标记。当前 Xray 仍会校验证书。")
+                                            .font(AppFont.caption).foregroundStyle(DashboardTheme.muted)
+                                    }
                                 }
                             }
                         } else {
                             Text("协议扩展（JSON）").foregroundStyle(DashboardTheme.muted)
-                            TextEditor(text: binding("protoExtra")).scrollIndicators(.never).scrollContentBackground(.hidden).padding(5).modifier(RealityEditorSurface()).frame(height: 115)
+                            TextEditor(text: binding("protoExtra")).font(AppFont.caption).scrollIndicators(.never).scrollContentBackground(.hidden).padding(5).modifier(RealityEditorSurface()).frame(height: 115)
                             Text("传输扩展（JSON，包括 XHTTP 模式、路径、Host 和 extra）").foregroundStyle(DashboardTheme.muted)
-                            TextEditor(text: binding("transportExtra")).scrollIndicators(.never).scrollContentBackground(.hidden).padding(5).modifier(RealityEditorSurface()).frame(height: 145)
+                            TextEditor(text: binding("transportExtra")).font(AppFont.caption).scrollIndicators(.never).scrollContentBackground(.hidden).padding(5).modifier(RealityEditorSurface()).frame(height: 145)
                         }
                     }.textFieldStyle(RealityTextFieldStyle()).padding(2).background(SettingsWheelScroll())
                 }.scrollIndicators(.never).realityClipped().disabled(saving)
@@ -102,6 +113,7 @@ struct ProfileEditor: View {
                 Button("重新载入") { request(.reload) }.disabled(saving)
             }
             Button("保存节点") { Task { await save() } }
+                .buttonStyle(HoverButtonStyle(emphasis: .primary))
                 .keyboardShortcut("s", modifiers: .command)
                 .disabled(!loaded || saving || !model.canMutate || !dirty)
         }

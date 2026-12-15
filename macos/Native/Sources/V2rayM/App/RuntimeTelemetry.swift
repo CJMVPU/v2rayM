@@ -43,14 +43,41 @@ import V2rayMKit
     // Opening another page stops rendering; the next visit applies the accumulated delta.
     private(set) lazy var document = NativeLogDocument()
 }
+enum LogFilterLevel: String, CaseIterable, Hashable {
+    case all = "全部"
+    case error = "错误"
+    case warning = "警告"
+    case info = "信息"
+    case debug = "调试"
+    func matches(_ entry: LogEntry) -> Bool {
+        switch self {
+        case .all: return true
+        case .error: return LogKind.classify(entry) == .error
+        case .warning: return LogKind.classify(entry) == .warning
+        case .info:
+            let kind = LogKind.classify(entry)
+            return kind == .info || kind == .lifecycle
+        case .debug: return LogKind.classify(entry) == .debug
+        }
+    }
+}
+
 struct ObservedLogConsole: View {
     @ObservedObject var state: LogObservation
+    var level: LogFilterLevel = .all
+    var query: String = ""
     var body: some View {
-        let (entries, position) = state.snapshot()
-        LogConsole(entries: entries, position: position, document: state.document)
+        let (allEntries, position) = state.snapshot()
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let filtering = level != .all || !trimmed.isEmpty
+        let displayed = filtering ? allEntries.filter { entry in
+            level.matches(entry) && (trimmed.isEmpty || entry.message.localizedCaseInsensitiveContains(trimmed) || entry.source.localizedCaseInsensitiveContains(trimmed))
+        } : allEntries
+        LogConsole(entries: displayed, totalCount: allEntries.count, position: filtering ? nil : position, document: state.document)
             .overlay {
-                if entries.isEmpty {
-                    Text("暂无日志").font(AppFont.body).foregroundStyle(DashboardTheme.muted)
+                if displayed.isEmpty {
+                    Text(allEntries.isEmpty ? "暂无日志" : "没有匹配的日志")
+                        .font(AppFont.body).foregroundStyle(DashboardTheme.muted)
                         .allowsHitTesting(false)
                 }
             }

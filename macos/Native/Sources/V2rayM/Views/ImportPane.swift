@@ -36,7 +36,9 @@ struct ImportPane: View {
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
         } footerActions: {
             Button("取消") { requestClose(.parent) }.keyboardShortcut(.cancelAction).disabled(draft.saving)
-            Button("导入") { Task { if await draft.submit(save) { close() } } }.keyboardShortcut(.defaultAction)
+            Button("导入") { Task { if await draft.submit(save) { close() } } }
+                .buttonStyle(HoverButtonStyle(emphasis: .primary))
+                .keyboardShortcut(.defaultAction)
                 .disabled(!hasInput || draft.saving || !model.canMutate)
         }
         .onChange(of: navigationRequest) { requestClose(.page) }

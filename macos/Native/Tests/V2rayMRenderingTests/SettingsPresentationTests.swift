@@ -241,4 +241,23 @@ import V2rayMKit
         let wells = anchors(host).filter { $0.style.shape == .well(5) }
         XCTAssertEqual(wells.count, 4, "All four WebDAV fields should use RealityTextFieldStyle wells")
     }
+
+    func testDelayColorSemanticsAndBackupDirtyNoticePreservesLayout() {
+        XCTAssertEqual(RealityProfileRow.delayColor(-1), DashboardTheme.error)
+        XCTAssertEqual(RealityProfileRow.delayColor(0), DashboardTheme.muted)
+        XCTAssertEqual(RealityProfileRow.delayColor(80), DashboardTheme.directUpload)
+        XCTAssertEqual(RealityProfileRow.delayColor(220), DashboardTheme.warning)
+        XCTAssertEqual(RealityProfileRow.delayColor(520), DashboardTheme.error)
+
+        let model = AppModel(dataDirectory: URL(fileURLWithPath: "/tmp/v2raym-backup-layout"))
+        var reference: CGSize?
+        for dirty in [false, true] {
+            let host = NSHostingView(rootView: VStack(alignment: .leading, spacing: 12) {
+                BackupSettingsFields(settings: .constant(.object([:])), dirty: .constant(dirty)) { _, _ in }
+                    .environmentObject(model)
+            }.font(AppFont.body).buttonStyle(HoverButtonStyle()).frame(width: 780))
+            if let reference { XCTAssertEqual(host.fittingSize, reference) }
+            else { reference = host.fittingSize }
+        }
+    }
 }

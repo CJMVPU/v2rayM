@@ -8,7 +8,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         switch self { case .parameters: return .sliders; case .routing: return .branch; case .dns: return .network; case .backup: return .folder }
     }
     var detail: String {
-        switch self { case .parameters: return "监听、嗅探、Xray 与原生 TUN"; case .routing: return "方案、匹配顺序与分流规则"; case .dns: return "常规解析与自定义 DNS"; case .backup: return "节点、设置与订阅" }
+        switch self { case .parameters: return "监听、嗅探、Xray 与原生 TUN"; case .routing: return "方案、匹配顺序与分流规则"; case .dns: return "常规解析与自定义 DNS"; case .backup: return "节点、路由与设置" }
     }
 }
 
@@ -176,6 +176,7 @@ private struct ParameterSettingsEditor: View {
             ParameterSettingsFields(settings: $draft.settings, tunSettings: $draft.tunSettings, dirty: $session.dirty)
         } footer: {
             Button("保存参数", action: save)
+                .buttonStyle(HoverButtonStyle(emphasis: .primary))
                 .keyboardShortcut("s", modifiers: .command)
                 .disabled(!session.loaded || session.working || !session.dirty || !model.canMutate)
         }
@@ -245,6 +246,7 @@ private struct RoutingSettingsEditor: View {
             )
         } footer: {
             Button("保存方案与规则", action: save)
+                .buttonStyle(HoverButtonStyle(emphasis: .primary))
                 .keyboardShortcut("s", modifiers: .command)
                 .disabled(!session.loaded || session.working || !session.dirty || !model.canMutate)
         }
@@ -326,6 +328,7 @@ private struct DNSSettingsEditor: View {
                               remotePresets: draft.remotePresets, saveSimple: saveSimple, saveCustom: saveCustom)
         } footer: {
             Button("保存当前修改", action: saveModified)
+                .buttonStyle(HoverButtonStyle(emphasis: .primary))
                 .keyboardShortcut("s", modifiers: .command)
                 .disabled(!session.loaded || session.working || !hasUnsavedDNS || !model.canMutate)
         }
@@ -392,6 +395,7 @@ private struct BackupSettingsEditor: View {
             }
         } footer: {
             Button("保存 WebDAV 设置", action: save)
+                .buttonStyle(HoverButtonStyle(emphasis: .primary))
                 .keyboardShortcut("s", modifiers: .command)
                 .disabled(!session.loaded || session.working || !session.dirty || !model.canMutate)
         }

@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import XCTest
 @testable import V2rayM
 @testable import V2rayMKit
@@ -123,9 +124,8 @@ final class NativeLogDocumentTests: XCTestCase {
         XCTAssertTrue(document.isAnimatingTail)
         XCTAssertEqual(scroll.contentView.bounds.origin.y, partial, accuracy: 1)
         let text = document.textView
-        let layout = try XCTUnwrap(text.layoutManager)
         let firstSurvivor = (text.string as NSString).range(of: "row 2 ").location
-        let removedHeight = layout.lineFragmentRect(forGlyphAt: layout.glyphIndexForCharacter(at: firstSurvivor), effectiveRange: nil).minY
+        let removedHeight = CGFloat(text.lineIndex(forUTF16Location: firstSurvivor)) * text.lineHeight
         document.update(rows(2...96))
         XCTAssertEqual(scroll.contentView.bounds.origin.y, partial - removedHeight, accuracy: 1)
         XCTAssertTrue(document.isAnimatingTail)
@@ -213,9 +213,8 @@ final class NativeLogDocumentTests: XCTestCase {
         let remaining = try (1...100).map { try entry($0, "kept line \($0)") }
         document.update([first] + remaining)
         let text = document.textView
-        let layout = text.layoutManager!
         let start = (text.string as NSString).range(of: "kept line 1").location
-        let removedHeight = layout.lineFragmentRect(forGlyphAt: layout.glyphIndexForCharacter(at: start), effectiveRange: nil).minY
+        let removedHeight = CGFloat(text.lineIndex(forUTF16Location: start)) * text.lineHeight
         scroll.contentView.scroll(to: NSPoint(x: 0, y: 200))
         let before = scroll.contentView.bounds.origin.y
         document.update(remaining)
@@ -234,32 +233,24 @@ final class NativeLogDocumentTests: XCTestCase {
         let entries = (0..<10_000).map(row)
         document.update(entries)
         let text = document.textView
-        let manager = try XCTUnwrap(text.layoutManager)
-        let container = try XCTUnwrap(text.textContainer)
-        let paragraph = try XCTUnwrap(text.textStorage?.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)
-        func visibleText() -> String {
-            let bounds = text.bounds.offsetBy(dx: -text.textContainerOrigin.x, dy: -text.textContainerOrigin.y)
-            let glyphs = manager.glyphRange(forBoundingRect: bounds, in: container)
-            let chars = manager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
-            return (text.string as NSString).substring(with: chars)
-        }
-        XCTAssertTrue(visibleText().contains("row[9999]"))
+        let lineHeight = text.lineHeight
+        XCTAssertTrue(text.visibleText().contains("row[9999]"))
         for index in [5_000, 0, 8_300, 312, 9_950] {
-            let y = CGFloat(index) * paragraph.minimumLineHeight + text.textContainerInset.height
+            let y = CGFloat(index) * lineHeight + text.textContainerInset.height
             scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
             XCTAssertEqual(scroll.contentView.bounds.minY, y, accuracy: 1)
-            XCTAssertTrue(visibleText().contains("row[\(index)]"), "Missing requested row \(index)")
+            XCTAssertTrue(text.visibleText().contains("row[\(index)]"), "Missing requested row \(index)")
         }
-        // AppKit's native caret placement must use the scrolled lines even
-        // though the editor's local bounds have a zero origin and limited size.
-        let point = NSPoint(x: 18, y: paragraph.minimumLineHeight * 1.5)
+        // Native caret placement must use the scrolled lines even though
+        // the view's local bounds have a zero origin and limited size.
+        let point = NSPoint(x: 18, y: lineHeight * 1.5)
         let hit = text.characterIndexForInsertion(at: point)
         let value = text.string as NSString
         XCTAssertTrue(value.substring(with: value.lineRange(for: NSRange(location: hit, length: 0))).contains("row[9951]"))
         let selected = "row[9951]\n日志 🚦 row[9952]"
         text.setSelectedRange((text.string as NSString).range(of: selected))
         document.update(Array(entries.dropFirst()) + [row(10_000)])
-        XCTAssertTrue(visibleText().contains("row[9950]"))
+        XCTAssertTrue(text.visibleText().contains("row[9950]"))
         XCTAssertEqual((text.string as NSString).substring(with: text.selectedRange()), selected)
         let pasteboard = NSPasteboard.withUniqueName()
         defer { pasteboard.releaseGlobally() }
@@ -267,7 +258,7 @@ final class NativeLogDocumentTests: XCTestCase {
         XCTAssertEqual(pasteboard.string(forType: .string), selected)
         XCTAssertEqual(text.accessibilitySelectedText(), selected)
         XCTAssertEqual(text.accessibilityNumberOfCharacters(), (text.string as NSString).length)
-        XCTAssertTrue(text.accessibilityValue()?.hasSuffix("row[10000]\n") == true)
+        XCTAssertTrue((text.accessibilityValue() as? String)?.hasSuffix("row[10000]\n") == true)
     }
 
     @MainActor func testFIFOHistoryCanSkipDeliveriesReplaceItsEntireWindowAndRestartSequenceNumbers() {
@@ -318,5 +309,119 @@ final class NativeLogDocumentTests: XCTestCase {
         document.update([first, try entry(2)])
         XCTAssertEqual(scroll.contentView.bounds.origin.x, 180, accuracy: 1)
         XCTAssertTrue((document.textView).string.contains("line 1"))
+    }
+
+    @MainActor func testScrolledHitTestingDragSelectionAndNoticeAlignment() throws {
+        AppFont.register()
+        let entries = (0..<510).map { i in
+            LogEntry(timestamp: "fixture", source: "core",
+                     message: "from tcp:172.18.0.2:\(63000 + i) accepted tcp:104.18.7.151:443 [tun >> proxy]",
+                     sequence: Int64(i))
+        }
+        let model = AppModel(dataDirectory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        model.ready = true
+        var buffer = RollingLogBuffer()
+        _ = buffer.append(entries)
+        model.logState.publish(buffer)
+        let host = NSHostingView(rootView: ContentView(initialPage: .logs).environmentObject(model)
+            .frame(width: 860, height: 600).environment(\.colorScheme, .dark).environment(\.dashboardVisibilityOverride, true))
+        let window = NSWindow(contentRect: NSRect(x: 40, y: 40, width: 860, height: 600),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.contentView = host
+        window.makeKeyAndOrderFront(nil)
+        defer { window.close() }
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+
+        let text = model.logState.document.textView
+        let scroll = model.logState.document.scrollView
+        let footer = model.logState.document.footerState
+        let lineHeight = text.lineHeight
+        let value = text.string as NSString
+
+        func sendClicks(_ count: Int, at localPoint: NSPoint) throws {
+            let winPoint = text.convert(localPoint, to: nil)
+            for clicks in 1...count {
+                let down = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: winPoint,
+                    modifierFlags: [], timestamp: 1.0 + Double(clicks) * 0.05, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: clicks * 2, clickCount: clicks, pressure: 1))
+                let up = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseUp, location: winPoint,
+                    modifierFlags: [], timestamp: 1.01 + Double(clicks) * 0.05, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: clicks * 2 + 1, clickCount: clicks, pressure: 0))
+                window.sendEvent(down)
+                window.sendEvent(up)
+            }
+        }
+
+        // 1. Double-clicking a middle line at the tail selects that exact word, never the last line.
+        let tailPoint = NSPoint(x: 135, y: 180)
+        let expectedTailLine = Int(floor((scroll.contentView.bounds.minY + tailPoint.y - text.textContainerInset.height) / lineHeight))
+        try sendClicks(2, at: tailPoint)
+        XCTAssertEqual(text.selectedSubstring(), "\(63000 + expectedTailLine)")
+
+        // 2. Triple-clicking selects the entire clicked line (not the last line).
+        try sendClicks(3, at: tailPoint)
+        XCTAssertEqual(text.selectedSubstring(), entries[expectedTailLine].message + "\n")
+
+        // 3. Click-and-drag across 3 lines selects across all 3 lines accurately.
+        let dragStart = NSPoint(x: 20, y: 100)
+        let dragEnd = NSPoint(x: 220, y: 100 + lineHeight * 2)
+        let startLine = Int(floor((scroll.contentView.bounds.minY + dragStart.y - text.textContainerInset.height) / lineHeight))
+        let down = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: text.convert(dragStart, to: nil),
+            modifierFlags: [], timestamp: 2.0, windowNumber: window.windowNumber, context: nil, eventNumber: 30, clickCount: 1, pressure: 1))
+        let drag = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDragged, location: text.convert(dragEnd, to: nil),
+            modifierFlags: [], timestamp: 2.02, windowNumber: window.windowNumber, context: nil, eventNumber: 31, clickCount: 1, pressure: 1))
+        let up = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseUp, location: text.convert(dragEnd, to: nil),
+            modifierFlags: [], timestamp: 2.04, windowNumber: window.windowNumber, context: nil, eventNumber: 32, clickCount: 1, pressure: 0))
+        window.sendEvent(down); window.sendEvent(drag); window.sendEvent(up)
+        let dragged = text.selectedSubstring()
+        XCTAssertTrue(dragged.contains("\(63000 + startLine)"))
+        XCTAssertTrue(dragged.contains("\(63000 + startLine + 1)"))
+        XCTAssertTrue(dragged.contains("\(63000 + startLine + 2)"))
+
+        // 4. Continuous upward scrolling keeps painted pixels across top, middle, and bottom bands and updates footerState.
+        XCTAssertTrue(footer.followingTail)
+        var y = scroll.contentView.bounds.minY
+        while y > 0 {
+            y = max(0, y - 420)
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            scroll.layoutSubtreeIfNeeded()
+            XCTAssertEqual(text.frame, scroll.contentView.bounds)
+            let vis = text.visibleText()
+            let first = max(0, Int(floor((scroll.contentView.bounds.minY - text.textContainerInset.height) / lineHeight)))
+            let last = min(509, Int(floor((scroll.contentView.bounds.maxY - text.textContainerInset.height - 1) / lineHeight)))
+            XCTAssertTrue(vis.contains(":\(63000 + first) "))
+            XCTAssertTrue(vis.contains(":\(63000 + last) "))
+        }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        XCTAssertFalse(footer.followingTail)
+
+        // 5. Double-clicking while scrolled into history selects the exact scrolled line.
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 2000))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        scroll.layoutSubtreeIfNeeded()
+        let historyPoint = NSPoint(x: 135, y: 180)
+        let expectedHistoryLine = Int(floor((scroll.contentView.bounds.minY + historyPoint.y - text.textContainerInset.height) / lineHeight))
+        try sendClicks(2, at: historyPoint)
+        let hitLine = value.substring(with: value.lineRange(for: NSRange(location: text.selectedRange().location, length: 0)))
+        XCTAssertTrue(hitLine.contains(":\(63000 + expectedHistoryLine) "))
+        XCTAssertEqual(text.selectedSubstring(), "\(63000 + expectedHistoryLine)")
+
+        // 6. NoticeOverlay 3D card stays aligned inside the window bounds and above the Logs footer bar.
+        model.message = "已复制 510 条日志"
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        host.layoutSubtreeIfNeeded()
+        func allAnchors(_ view: NSView) -> [RealitySurfaceAnchor] {
+            ([view as? RealitySurfaceAnchor].compactMap { $0 }) + view.subviews.flatMap(allAnchors)
+        }
+        let noticeCard = try XCTUnwrap(allAnchors(host).first { $0.style.shape == .cardPanel(8) && $0.style.level == 100 })
+        let footerBar = try XCTUnwrap(allAnchors(host).first { $0.style.shape == .dashboard(.titleBar) && $0.style.level == 18 })
+        let cardInHost = noticeCard.convert(noticeCard.bounds, to: host)
+        let footerInHost = footerBar.convert(footerBar.bounds, to: host)
+        XCTAssertTrue(host.bounds.contains(cardInHost), "Notice card \(cardInHost) must stay inside window \(host.bounds)")
+        XCTAssertFalse(cardInHost.intersects(footerInHost), "Notice card \(cardInHost) must not overlap footer \(footerInHost)")
     }
 }

@@ -14,43 +14,67 @@ struct RealityProfileTable: View {
     let delete: (Profile) -> Void
     @FocusState private var focused: Bool
     var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView(showsIndicators: false) {
-                LazyVStack(spacing: PageLayout.gap) {
-                    ForEach(profiles) { profile in
-                        RealityProfileRow(profile: profile, selected: selection == profile.id) {
-                            selection = profile.id; focused = true
-                        }
-                        .id(profile.id)
-                        .simultaneousGesture(TapGesture(count: 2).onEnded { if !controlsDisabled { select(profile) } })
-                        .contextMenu {
-                            Button("设为当前节点") { select(profile) }.disabled(controlsDisabled)
-                            Button("配置节点") { edit(profile) }.disabled(controlsDisabled)
-                            Button("测试延迟") { latency(profile) }.disabled(controlsDisabled || !profile.canTest)
-                            Divider()
-                            Button("删除节点", role: .destructive) { delete(profile) }.disabled(controlsDisabled)
-                        }
-                    }
-                }.background(SettingsWheelScroll())
+        VStack(spacing: 4) {
+            HStack(spacing: 14) {
+                headerCell("节点名称", width: 304, alignment: .leading)
+                headerCell("协议", width: 62, alignment: .leading)
+                headerCell("传输", width: 64, alignment: .leading)
+                headerCell("TLS", width: 64, alignment: .leading)
+                headerCell("服务器", width: 170, alignment: .leading)
+                headerCell("延迟", width: 75, alignment: .trailing)
             }
-            .realityClipped()
-            .onAppear { if !profiles.isEmpty { focused = true } }
-            .onChange(of: selection, initial: true) { previous, current in
-                // The initial callback receives the same value twice. A late
-                // status instead changes nil to an ID. Leave manual row changes alone.
-                if let current, previous == current || previous == nil {
-                    proxy.scrollTo(current, anchor: .center)
+            .padding(.horizontal, 12)
+            .padding(.bottom, 3)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(DashboardTheme.line.opacity(0.55)).frame(height: 0.5)
+            }
+            .accessibilityHidden(true)
+            ScrollViewReader { proxy in
+                ScrollView(showsIndicators: false) {
+                    LazyVStack(spacing: PageLayout.gap) {
+                        ForEach(profiles) { profile in
+                            RealityProfileRow(profile: profile, selected: selection == profile.id) {
+                                selection = profile.id; focused = true
+                            }
+                            .id(profile.id)
+                            .simultaneousGesture(TapGesture(count: 2).onEnded { if !controlsDisabled { select(profile) } })
+                            .contextMenu {
+                                Button("设为当前节点") { select(profile) }.disabled(controlsDisabled)
+                                Button("配置节点") { edit(profile) }.disabled(controlsDisabled)
+                                Button("测试延迟") { latency(profile) }.disabled(controlsDisabled || !profile.canTest)
+                                Divider()
+                                Button("删除节点", role: .destructive) { delete(profile) }.disabled(controlsDisabled)
+                            }
+                        }
+                    }.background(SettingsWheelScroll())
                 }
-            }
-            .focusable().focused($focused).focusEffectDisabled()
-            .onKeyPress(.downArrow) { move(1); if let selection { proxy.scrollTo(selection) }; return .handled }
-            .onKeyPress(.upArrow) { move(-1); if let selection { proxy.scrollTo(selection) }; return .handled }
-            .onKeyPress(.return) {
-                if !controlsDisabled, let profile = profiles.first(where: { $0.id == selection }) { select(profile) }
-                return .handled
+                .realityClipped()
+                .onAppear { if !profiles.isEmpty { focused = true } }
+                .onChange(of: selection, initial: true) { previous, current in
+                    // The initial callback receives the same value twice. A late
+                    // status instead changes nil to an ID. Leave manual row changes alone.
+                    if let current, previous == current || previous == nil {
+                        proxy.scrollTo(current, anchor: .center)
+                    }
+                }
+                .focusable().focused($focused).focusEffectDisabled()
+                .onKeyPress(.downArrow) { move(1); if let selection { proxy.scrollTo(selection) }; return .handled }
+                .onKeyPress(.upArrow) { move(-1); if let selection { proxy.scrollTo(selection) }; return .handled }
+                .onKeyPress(.return) {
+                    if !controlsDisabled, let profile = profiles.first(where: { $0.id == selection }) { select(profile) }
+                    return .handled
+                }
             }
         }
         .accessibilityElement(children: .contain).accessibilityLabel("节点表格")
+    }
+    private func headerCell(_ title: String, width: CGFloat, alignment: Alignment) -> some View {
+        Text(title)
+            .font(AppFont.caption)
+            .foregroundStyle(DashboardTheme.muted.opacity(0.75))
+            .lineLimit(1)
+            .frame(width: width, alignment: alignment)
     }
     private func move(_ delta: Int) {
         guard !profiles.isEmpty else { return }
@@ -72,6 +96,7 @@ struct RealityProfileRow: View {
         return host.contains(":") && !host.hasPrefix("[") ? "[\(host)]:\(profile.port)" : "\(host):\(profile.port)"
     }
     private var delay: String { Self.delayLabel(profile.delay) }
+    private var delayColor: Color { Self.delayColor(profile.delay) }
     var accessibilitySummary: String {
         [profile.isCurrent ? "当前节点" : nil, "协议 " + profile.protocol.uppercased(), "传输 " + network, "TLS " + security,
          "服务器 " + server, "延迟 " + delay].compactMap { $0 }.joined(separator: "，")
@@ -81,13 +106,19 @@ struct RealityProfileRow: View {
             HStack(spacing: 14) {
                 HStack(spacing: 8) {
                     RealityGlyph(asset: profile.isCurrent ? .current : .circle, color: profile.isCurrent ? DashboardTheme.directUpload : DashboardTheme.muted)
-                    Text(name).lineLimit(1).help(name)
+                    Text(name)
+                        .foregroundStyle(profile.isCurrent ? DashboardTheme.directUpload : DashboardTheme.text)
+                        .lineLimit(1).help(name)
                 }.frame(width: 304, alignment: .leading)
                 cell("协议", profile.protocol.uppercased(), width: 62)
                 cell("传输", network, width: 64)
                 cell("TLS", security, width: 64)
                 cell("服务器", server, width: 170)
-                cell("延迟", delay, width: 75)
+                Text(verbatim: delay)
+                    .font(AppFont.caption).monospacedDigit()
+                    .foregroundStyle(delayColor)
+                    .lineLimit(1).frame(width: 75, alignment: .trailing)
+                    .help("延迟 " + delay)
             }.padding(.horizontal, 12).frame(maxWidth: .infinity, alignment: .leading).frame(height: TitleBarGeometry.height)
                 .contentShape(Rectangle())
                 .realitySurface(.init(shape: .dashboard(.titleBar),
@@ -100,6 +131,13 @@ struct RealityProfileRow: View {
     static func delayLabel(_ delay: Int) -> String {
         if delay < 0 { return "失败" }
         return delay == 0 ? "未测" : "\(delay) ms"
+    }
+    static func delayColor(_ delay: Int) -> Color {
+        if delay < 0 { return DashboardTheme.error }
+        if delay == 0 { return DashboardTheme.muted }
+        if delay < 150 { return DashboardTheme.directUpload }
+        if delay < 400 { return DashboardTheme.warning }
+        return DashboardTheme.error
     }
     private func cell(_ label: String, _ text: String, width: CGFloat) -> some View {
         Text(verbatim: text).font(AppFont.caption).foregroundStyle(DashboardTheme.muted)

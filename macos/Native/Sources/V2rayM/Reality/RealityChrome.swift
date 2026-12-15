@@ -55,8 +55,8 @@ extension View {
                                   depth: depth, level: level))
             .background { RealityContactShadow(radius: radius, level: level - depth/2 - 0.35) }
     }
-    func realityField(highlighted: Bool = false) -> some View {
-        realitySurface(.init(shape: .well(5), color: NSColor(DashboardTheme.well), depth: 2, level: 22, highlighted: highlighted))
+    func realityField(highlighted: Bool = false, enabled: Bool = true) -> some View {
+        realitySurface(.init(shape: .well(5), color: NSColor(DashboardTheme.well), depth: 2, level: 22, highlighted: highlighted, enabled: enabled))
     }
 }
 
@@ -75,11 +75,16 @@ struct RealityContactShadow: View {
 struct RealityMenuLabel: View {
     let title: String
     let highlighted: Bool
+    var enabled = true
     var body: some View {
         HStack(spacing: 8) {
             Text(title).lineLimit(1)
-            RealityGlyph(asset: .down, size: 9)
-        }.padding(.horizontal, 7).padding(.vertical, 3).realityField(highlighted: highlighted)
+                .foregroundStyle(enabled ? DashboardTheme.text : DashboardTheme.muted)
+            RealityGlyph(asset: .down, size: 9, color: enabled ? DashboardTheme.text : DashboardTheme.muted)
+        }
+        .padding(.horizontal, 7).padding(.vertical, 3)
+        .opacity(enabled ? 1 : 0.55)
+        .realityField(highlighted: highlighted)
     }
 }
 
@@ -103,8 +108,9 @@ struct RealityMenuButton<Value: Hashable>: View {
     let activate: (Value) -> Void
     @Environment(\.isEnabled) private var enabled
     @State private var hovered = false
+    private var active: Bool { enabled && !values.isEmpty }
     var body: some View {
-        RealityMenuLabel(title: caption, highlighted: hovered && enabled).fixedSize()
+        RealityMenuLabel(title: caption, highlighted: hovered && active, enabled: active).fixedSize()
             .accessibilityHidden(true)
             .overlay {
                 NativePopup(label: title, caption: caption, values: values, selected: selected,
@@ -151,19 +157,23 @@ struct RealitySegments: View {
     let title: String
     @Binding var selection: String
     let options: [String]
+    @Environment(\.isEnabled) private var enabled
     var body: some View {
         HStack(spacing: 2) {
             ForEach(options, id: \.self) { option in
+                let isSelected = selection == option
                 Button { selection = option } label: {
-                    Text(option).frame(maxWidth: .infinity).padding(.vertical, 3)
-                        .realitySurface(.init(shape: .panel(4), color: NSColor(selection == option ? DashboardTheme.selectedPanel : DashboardTheme.panel),
-                                              depth: 2, level: 26))
+                    Text(option)
+                        .foregroundStyle(isSelected ? DashboardTheme.accent : DashboardTheme.muted)
+                        .frame(maxWidth: .infinity).padding(.vertical, 3)
+                        .realitySurface(.init(shape: .panel(4), color: NSColor(isSelected ? DashboardTheme.selectedPanel : DashboardTheme.panel),
+                                              depth: 2, level: 26, enabled: enabled))
                 }.buttonStyle(HoverButtonStyle(plain: true))
-                    .accessibilityAddTraits(selection == option ? .isSelected : [])
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
-        }.padding(2).realityField()
+        }.padding(2).realityField(enabled: enabled)
         .onMoveCommand { direction in
-            guard let index = options.firstIndex(of: selection) else { return }
+            guard enabled, let index = options.firstIndex(of: selection) else { return }
             if direction == .left && index > 0 { selection = options[index-1] }
             if direction == .right && index+1 < options.count { selection = options[index+1] }
         }.accessibilityElement(children: .contain).accessibilityLabel(title)

@@ -70,7 +70,7 @@ import RealityKit
         if let offset = style.rowOffset, style.parentID != nil {
             // Row anchors can live in a detached SwiftUI transform host during
             // a parent turn. Use the stack layout in card-local coordinates.
-            let local = CGRect(x: -bounds.width / 2, y: offset * (bounds.height + 4) - bounds.height / 2,
+            let local = CGRect(x: -bounds.width / 2, y: style.rowVerticalShift + offset * (bounds.height + 4) - bounds.height / 2,
                                width: bounds.width, height: bounds.height)
             owner.update(surfaceID, frame: local, visible: local, style: style)
             if let textureImage { owner.setFace(textureImage, for: surfaceID) }

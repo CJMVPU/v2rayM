@@ -37,6 +37,7 @@ struct SurfaceAttachment: Equatable {
     var layoutFrame: CGRect? = nil
     var facePoint: CGPoint? = nil
     var rowOffset: CGFloat? = nil
+    var rowVerticalShift: CGFloat = 0
     var insidePage = false
 }
 
@@ -75,6 +76,7 @@ struct RealitySurfaceStyle: Equatable {
     var layoutFrame: CGRect? { get { attachment.layoutFrame } set { attachment.layoutFrame = newValue } }
     var facePoint: CGPoint? { get { attachment.facePoint } set { attachment.facePoint = newValue } }
     var rowOffset: CGFloat? { get { attachment.rowOffset } set { attachment.rowOffset = newValue } }
+    var rowVerticalShift: CGFloat { get { attachment.rowVerticalShift } set { attachment.rowVerticalShift = newValue } }
     var insidePage: Bool { get { attachment.insidePage } set { attachment.insidePage = newValue } }
     var flipToken: Int { get { control.flipToken } set { control.flipToken = newValue } }
     var allowsFlip: Bool { get { control.allowsFlip } set { control.allowsFlip = newValue } }
@@ -99,6 +101,7 @@ struct RealitySurfaceStyle: Equatable {
          layoutFrame: CGRect? = nil,
          facePoint: CGPoint? = nil,
          rowOffset: CGFloat? = nil,
+         rowVerticalShift: CGFloat = 0,
          insidePage: Bool = false,
          visible: Bool = true,
          flipToken: Int = 0,
@@ -118,7 +121,7 @@ struct RealitySurfaceStyle: Equatable {
         self.visible = visible
         self.transform = SurfaceTransform(angle: angle, tilt: tilt, faceScale: faceScale)
         self.attachment = SurfaceAttachment(viewportID: viewportID, parentID: parentID, layoutFrame: layoutFrame,
-                                            facePoint: facePoint, rowOffset: rowOffset, insidePage: insidePage)
+                                            facePoint: facePoint, rowOffset: rowOffset, rowVerticalShift: rowVerticalShift, insidePage: insidePage)
         self.control = SurfaceControlState(flipToken: flipToken, allowsFlip: allowsFlip, switchOn: switchOn,
                                            progress: progress, progressOffset: progressOffset)
         self.ring = SurfaceRingBehavior(animates: animatesRing, pauses: pausesRing)

@@ -19,4 +19,7 @@ enum DashboardTheme {
     static let directDownload = Color(nsColor: InterfacePalette.directDownload)
     static let warning = Color(nsColor: InterfacePalette.directDownload)
     static let error = Color(nsColor: InterfacePalette.error)
+    static let primarySurface = Color(nsColor: InterfacePalette.primarySurface)
+    static let warningSurface = Color(nsColor: InterfacePalette.warningSurface)
+    static let destructiveSurface = Color(nsColor: InterfacePalette.destructiveSurface)
 }

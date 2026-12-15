@@ -118,13 +118,14 @@ struct CachedRecentRow: NSViewRepresentable {
     let face: RecentRowFace
     let slot: Int
     let rowOffset: CGFloat
+    var verticalShift: CGFloat = 0
     let scheduler: RecentRowFlipScheduler
     let motion: Bool
     let flips: Bool
     let reduced: Bool
     func makeNSView(context: Context) -> CachedRecentRowView { CachedRecentRowView(slot: slot, scheduler: scheduler) }
     func updateNSView(_ view: CachedRecentRowView, context: Context) {
-        view.setScene(scene, parent: parent, offset: rowOffset)
+        view.setScene(scene, parent: parent, offset: rowOffset, verticalShift: verticalShift)
         view.update(face, motion: motion, flips: flips, reduced: reduced)
     }
     static func dismantleNSView(_ view: CachedRecentRowView, coordinator: ()) { view.stop() }
@@ -139,6 +140,7 @@ struct CachedRecentRow: NSViewRepresentable {
     private let surface = RealitySurfaceAnchor()
     private weak var sceneOwner: RealityWindowScene?
     private var rowOffset: CGFloat = 0
+    private var rowVerticalShift: CGFloat = 0
     private var parentID: UUID?
     private var cache: [(CacheKey, CGImage)] = []
     private var latest: RecentRowFace?
@@ -162,14 +164,16 @@ struct CachedRecentRow: NSViewRepresentable {
         addSubview(surface)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) unavailable") }
-    func setScene(_ scene: RealityWindowScene?, parent: UUID? = nil, offset: CGFloat = 0) {
+    func setScene(_ scene: RealityWindowScene?, parent: UUID? = nil, offset: CGFloat = 0, verticalShift: CGFloat = 0) {
         rowOffset = offset
+        rowVerticalShift = verticalShift
         sceneOwner = scene; parentID = parent; synchronizeSurface()
     }
     private func synchronizeSurface() {
         surface.frame = bounds
         surface.configure(scene: sceneOwner, style: .init(shape: .panel(5),
-            color: NSColor(DashboardTheme.well), depth: 1.4, level: 30, parentID: parentID, rowOffset: rowOffset, insidePage: true))
+            color: NSColor(DashboardTheme.well), depth: 1.4, level: 30, parentID: parentID,
+            rowOffset: rowOffset, rowVerticalShift: rowVerticalShift, insidePage: true))
         if !turning, let displayed, let bitmap = image(displayed) { surface.textureImage = bitmap }
     }
     override func layout() {
@@ -263,9 +267,15 @@ struct CachedRecentRow: NSViewRepresentable {
             let y = (bounds.height - textHeight) / 2
             let routeAttributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: face.color]
             let routeWidth = ceil((face.title as NSString).size(withAttributes: routeAttributes).width)
-            (face.title as NSString).draw(in: CGRect(x: bounds.width - 8 - routeWidth, y: y, width: routeWidth, height: textHeight), withAttributes: routeAttributes)
+            let pillWidth = routeWidth + 8
+            let pillHeight = min(bounds.height - 2, textHeight + 1)
+            let pillRect = CGRect(x: bounds.width - 5 - pillWidth, y: (bounds.height - pillHeight) / 2,
+                                  width: pillWidth, height: pillHeight)
+            face.color.withAlphaComponent(0.14).setFill()
+            NSBezierPath(roundedRect: pillRect, xRadius: 3, yRadius: 3).fill()
+            (face.title as NSString).draw(in: CGRect(x: pillRect.minX + 4, y: y, width: routeWidth, height: textHeight), withAttributes: routeAttributes)
             let paragraph = NSMutableParagraphStyle(); paragraph.lineBreakMode = .byTruncatingMiddle
-            (face.host as NSString).draw(in: CGRect(x: 8, y: y, width: max(0, bounds.width - 28 - routeWidth), height: textHeight),
+            (face.host as NSString).draw(in: CGRect(x: 8, y: y, width: max(0, bounds.width - 24 - pillWidth), height: textHeight),
                 withAttributes: [.font: font, .foregroundColor: NSColor(DashboardTheme.text), .paragraphStyle: paragraph])
         }
         NSGraphicsContext.restoreGraphicsState()

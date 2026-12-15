@@ -147,9 +147,16 @@ private struct DashboardContent: View, Equatable {
                 statusIcon(.link, title: "TUN", enabled: state == .tun)
             }.padding(.top, 2).padding(.bottom, 10)
             rule
-            Text("当前节点 · " + (latency ?? "—"))
-                .font(AppFont.caption).foregroundStyle(DashboardTheme.muted).padding(.top, 11)
-                .accessibilityLabel("当前节点，延迟" + (latency ?? "未知"))
+            HStack(spacing: 0) {
+                Text("当前节点 · ")
+                    .foregroundStyle(DashboardTheme.muted)
+                Text(latency ?? "—")
+                    .monospacedDigit()
+                    .foregroundStyle(node.map { RealityProfileRow.delayColor($0.delay) } ?? DashboardTheme.muted)
+            }
+            .font(AppFont.caption).padding(.top, 11)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("当前节点，延迟" + (latency ?? "未知"))
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(data.nodeCity).font(AppFont.size(21)).lineLimit(1).minimumScaleFactor(0.75)
                 Text("·")
@@ -235,21 +242,38 @@ struct RecentConnectionsCard: View {
             rows(displayed, active: presentedActive)
         }
     }
+    private static let headerHeight: CGFloat = 16
+    private static let headerSpacing: CGFloat = 6
     private func rows(_ connections: [RecentConnection], active: Bool) -> some View {
-        GeometryReader { geometry in
-            if connections.isEmpty {
-                Text(coreRunning ? "等待新的连接记录" : "开启代理后显示连接")
-                    .font(AppFont.caption).foregroundStyle(DashboardTheme.muted)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                let rows = Array(connections.prefix(7))
-                let rowHeight = max(0, (geometry.size.height - 24) / 7)
-                VStack(spacing: 4) {
-                    // Stable slots share a two-turn budget; each keeps its own bitmap cache.
-                    ForEach(rows.indices, id: \.self) { index in
-                        RecentConnectionRow(connection: rows[index], slot: index, rowOffset: CGFloat(index) - CGFloat(rows.count - 1) / 2, scheduler: rowScheduler, active: active).frame(height: rowHeight)
-                    }
-                }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+        VStack(alignment: .leading, spacing: Self.headerSpacing) {
+            HStack(spacing: 6) {
+                Text("最近连接").font(AppFont.size(13))
+                Spacer(minLength: 0)
+                if !connections.isEmpty {
+                    Text("\(min(connections.count, 6)) 条")
+                        .font(AppFont.caption).monospacedDigit()
+                        .foregroundStyle(DashboardTheme.muted)
+                }
+            }.frame(height: Self.headerHeight)
+            GeometryReader { geometry in
+                if connections.isEmpty {
+                    Text(coreRunning ? "等待新的连接记录" : "开启代理后显示连接")
+                        .font(AppFont.caption).foregroundStyle(DashboardTheme.muted)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    let rows = Array(connections.prefix(6))
+                    let rowHeight = max(0, (geometry.size.height - 20) / 6)
+                    let shift = (Self.headerHeight + Self.headerSpacing) / 2
+                    VStack(spacing: 4) {
+                        // Stable slots share a two-turn budget; each keeps its own bitmap cache.
+                        ForEach(rows.indices, id: \.self) { index in
+                            RecentConnectionRow(connection: rows[index], slot: index,
+                                                rowOffset: CGFloat(index) - CGFloat(rows.count - 1) / 2,
+                                                verticalShift: shift, scheduler: rowScheduler, active: active)
+                                .frame(height: rowHeight)
+                        }
+                    }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                }
             }
         }.padding(12).frame(maxHeight: .infinity).dashboardPanel()
     }
@@ -259,14 +283,15 @@ struct RecentConnectionRow: View {
     let connection: RecentConnection
     let slot: Int
     let rowOffset: CGFloat
+    var verticalShift: CGFloat = 0
     let scheduler: RecentRowFlipScheduler
     let active: Bool
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.dashboardMotionEnabled) private var motion
     @Environment(\.dashboardFlipsEnabled) private var flips
     var body: some View {
-        CachedRecentRow(face: RecentRowFace(connection), slot: slot, rowOffset: rowOffset, scheduler: scheduler,
-                        motion: motion, flips: flips && active, reduced: reduced)
+        CachedRecentRow(face: RecentRowFace(connection), slot: slot, rowOffset: rowOffset, verticalShift: verticalShift,
+                        scheduler: scheduler, motion: motion, flips: flips && active, reduced: reduced)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(connection.host + "，" + connection.routeTitle)
             .help(connection.host + ":\(connection.port) · " + connection.routeTitle)

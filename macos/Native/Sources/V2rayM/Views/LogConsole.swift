@@ -5,6 +5,7 @@ import V2rayMKit
 /// One native text document keeps scroll positions while SwiftUI refreshes.
 struct LogConsole: NSViewRepresentable {
     var entries: [LogEntry]
+    var totalCount: Int? = nil
     let position: NativeLogDocument.HistoryPosition?
     let document: NativeLogDocument
     func makeCoordinator() -> NativeLogDocument { document }
@@ -19,5 +20,7 @@ struct LogConsole: NSViewRepresentable {
         return scroll
     }
     static func dismantleNSView(_ scroll: NSScrollView, coordinator: NativeLogDocument) { coordinator.pauseFollowingAnimation() }
-    func updateNSView(_ scroll: NSScrollView, context: Context) { context.coordinator.update(entries, position: position) }
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
+        context.coordinator.update(entries, position: position, totalCount: totalCount)
+    }
 }

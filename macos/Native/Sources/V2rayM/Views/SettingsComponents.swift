@@ -53,11 +53,43 @@ struct SettingsFormSection<Content: View>: View {
 struct SettingsFieldRow<Content: View>: View {
     let title: String
     @ViewBuilder var content: Content
+    @Environment(\.isEnabled) private var enabled
     var body: some View {
         HStack(spacing: 12) {
             Text(title).frame(width: 180, alignment: .leading)
+                .foregroundStyle(enabled ? DashboardTheme.text : DashboardTheme.muted.opacity(0.6))
             content
         }.frame(minHeight: 26)
+    }
+}
+
+struct SettingsToggleRow: View {
+    let title: String
+    @Binding var isOn: Bool
+    @Environment(\.isEnabled) private var enabled
+    var body: some View {
+        HStack {
+            Text(title)
+                .foregroundStyle(enabled ? DashboardTheme.text : DashboardTheme.muted.opacity(0.6))
+            Spacer(minLength: 12)
+            Toggle(title, isOn: $isOn)
+                .labelsHidden().toggleStyle(RealityToggleStyle(showsLabel: false)).controlSize(.small)
+        }.frame(minHeight: 24)
+    }
+}
+
+struct SettingsMultilineField: View {
+    let title: String
+    @Binding var text: String
+    @Environment(\.isEnabled) private var enabled
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).foregroundStyle(enabled ? DashboardTheme.muted : DashboardTheme.muted.opacity(0.55))
+            TextEditor(text: $text).font(AppFont.caption).scrollIndicators(.never)
+                .scrollContentBackground(.hidden).padding(6).frame(height: 96)
+                .modifier(RealityEditorSurface())
+                .accessibilityLabel(title)
+        }
     }
 }
 
