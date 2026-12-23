@@ -34,6 +34,22 @@ final class XrayOutboundTests: XCTestCase {
         XCTAssertEqual(stream["tlsSettings"]["alpn"].items.map(\.text), ["h2","http/1.1"])
     }
 
+    func testMultiplexEmitsSettingsMultiplexForVLESSAndVMess() throws {
+        let config: SettingsValue = .object(["Mux4RayItem": .object(["Concurrency": .number(8), "XudpConcurrency": .number(16), "XudpProxyUDP443": .string("reject")])])
+        let vlessNode: SettingsValue = .object(["address": .string("127.0.0.1"), "port": .number(443), "configType": .string("vless"),
+            "password": .string("01b956dd-3c50-40b6-a315-a641ce03dfe0"), "muxEnabled": .bool(true),
+            "protoExtra": .string(#"{"VlessEncryption":"none"}"#)])
+        let regular = try XrayOutbound(node: vlessNode, config: config).build()
+        XCTAssertEqual(regular["mux"], .null)
+        XCTAssertEqual(regular["settings"]["multiplex"], .object(["maxInnerConns": .number(8)]))
+
+        var visionNode = vlessNode
+        visionNode["protoExtra"] = .string(#"{"VlessEncryption":"none","Flow":"xtls-rprx-vision"}"#)
+        let vision = try XrayOutbound(node: visionNode, config: config).build()
+        XCTAssertEqual(vision["mux"], .null)
+        XCTAssertEqual(vision["settings"]["multiplex"], .object(["xudpMaxInnerConns": .number(16), "xudpProxyUDP443": .string("reject")]))
+    }
+
     private func compare(_ resource: String, expectedCount: Int) throws {
         let file = try XCTUnwrap(Bundle.module.url(forResource: resource, withExtension: "json", subdirectory: "Fixtures"))
         let samples = try JSONDecoder().decode([SettingsValue].self, from: Data(contentsOf: file))

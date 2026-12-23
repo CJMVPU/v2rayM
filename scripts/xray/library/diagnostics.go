@@ -18,11 +18,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/xtls/xray-core/app/outbound"
+	proxymanoutbound "github.com/xtls/xray-core/app/proxyman/outbound"
 	xnet "github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/common/platform"
 	"github.com/xtls/xray-core/common/session"
 	"github.com/xtls/xray-core/core"
-	"github.com/xtls/xray-core/features/outbound"
 )
 
 type privateManager interface {
@@ -86,7 +87,7 @@ func openDiagnostic(id, config, assets string) error {
 	}
 	if engine.instance == nil {
 		// The private instance has no listeners. Its default rejects all unrouted traffic.
-		if err := start(`{"log":{"loglevel":"none"},"outbounds":[{"protocol":"blackhole"}]}`, assets, -1, "", false); err != nil {
+		if err := start(`{"log":{"loglevel":"none"},"outbounds":[{"protocol":"freedom","settings":{"firewall":[{"action":"block"}]}}]}`, assets, -1, "", false); err != nil {
 			return err
 		}
 		diagnosticOnly = true
@@ -101,8 +102,8 @@ func openDiagnostic(id, config, assets string) error {
 	if err != nil {
 		return err
 	}
-	manager, supported := engine.instance.GetFeature(outbound.ManagerType()).(privateManager)
-	if !supported || len(configuration.Outbound) == 0 {
+	manager, supported := any(engine.instance.Outbound).(privateManager)
+	if !supported || engine.instance.Outbound == nil || len(configuration.Outbound) == 0 {
 		return fmt.Errorf("diagnostic outbound missing")
 	}
 	handlers := make(map[string]outbound.Handler)
@@ -120,11 +121,10 @@ func openDiagnostic(id, config, assets string) error {
 		}
 		// Keep transient counters out of the serving profile's statistics.
 		item.Tag = ""
-		object, err := core.CreateObject(engine.instance, item)
+		handler, err := proxymanoutbound.NewHandler(engine.instance.Ctx, item, engine.instance.Policy, engine.instance.Stats, core.NewOutboundProxy)
 		if err != nil {
 			return err
 		}
-		handler := object.(outbound.Handler)
 		handlers[tag] = handler
 		if err := handler.Start(); err != nil {
 			return err

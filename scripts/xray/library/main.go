@@ -20,11 +20,11 @@ import (
 	"unsafe"
 
 	applog "github.com/xtls/xray-core/app/log"
+	"github.com/xtls/xray-core/app/stats"
 	"github.com/xtls/xray-core/common/geodata"
 	corelog "github.com/xtls/xray-core/common/log"
 	"github.com/xtls/xray-core/common/platform"
 	"github.com/xtls/xray-core/core"
-	"github.com/xtls/xray-core/features/stats"
 	_ "github.com/xtls/xray-core/main/distro/all"
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
@@ -74,10 +74,8 @@ func (unscopedLog) Severity() corelog.Severity { return corelog.Severity_Unknown
 
 func init() {
 	corelog.RegisterHandler(unscopedLog{})
-	if err := applog.RegisterHandlerCreator(applog.LogType_Console, func(applog.LogType, applog.HandlerCreatorOptions) (corelog.Handler, error) {
+	applog.HandlerCreators[applog.LogType_Console] = func(applog.LogType, applog.HandlerCreatorOptions) (corelog.Handler, error) {
 		return unscopedLog{}, nil
-	}); err != nil {
-		panic(err)
 	}
 }
 
@@ -94,8 +92,8 @@ func V2rayMCoreTraffic(output *C.longlong, capacity C.int) C.int {
 	if engine.instance == nil || diagnosticOnly {
 		return 0
 	}
-	manager, ok := engine.instance.GetFeature(stats.ManagerType()).(stats.Manager)
-	if !ok {
+	manager := engine.instance.Stats
+	if manager == nil {
 		return 0
 	}
 	var totals [4]int64

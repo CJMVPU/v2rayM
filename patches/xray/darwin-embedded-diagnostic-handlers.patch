@@ -1,6 +1,8 @@
+diff --git a/app/proxyman/outbound/outbound.go b/app/proxyman/outbound/outbound.go
+index d006b1b..6ca8797 100644
 --- a/app/proxyman/outbound/outbound.go
 +++ b/app/proxyman/outbound/outbound.go
-@@ -17,6 +17,7 @@
+@@ -16,6 +16,7 @@ import (
  type Manager struct {
  	access           sync.RWMutex
  	defaultHandler   outbound.Handler
@@ -8,7 +10,7 @@
  	taggedHandler    map[string]outbound.Handler
  	untaggedHandlers []outbound.Handler
  	running          bool
-@@ -26,6 +27,7 @@
+@@ -25,6 +26,7 @@ type Manager struct {
  // New creates a new Manager.
  func New(ctx context.Context, config *proxyman.OutboundConfig) (*Manager, error) {
  	m := &Manager{
@@ -16,11 +18,10 @@
  		taggedHandler: make(map[string]outbound.Handler),
  		tagsCache:     &sync.Map{},
  	}
-@@ -96,7 +98,32 @@
+@@ -88,9 +90,34 @@ func (m *Manager) GetHandler(tag string) outbound.Handler {
  	if handler, found := m.taggedHandler[tag]; found {
  		return handler
  	}
--	return nil
 +	return m.probeHandlers[tag]
 +}
 +
@@ -38,40 +39,38 @@
 +	for tag, handler := range handlers {
 +		m.probeHandlers[tag] = handler
 +	}
-+	return nil
-+}
-+
+ 	return nil
+ }
+ 
 +func (m *Manager) DetachProbe(handlers map[string]outbound.Handler) {
 +	m.access.Lock()
 +	defer m.access.Unlock()
 +	for tag := range handlers {
 +		delete(m.probeHandlers, tag)
 +	}
- }
- 
- // AddHandler implements outbound.Manager.
---- a/app/router/balancing.go
-+++ b/app/router/balancing.go
-@@ -14,6 +14,22 @@
- 
- type BalancingStrategy interface {
- 	PickOutbound([]string) string
 +}
 +
+ func (m *Manager) AddHandler(ctx context.Context, handler outbound.Handler) error {
+ 	m.access.Lock()
+ 	defer m.access.Unlock()
+diff --git a/app/router/balancing.go b/app/router/balancing.go
+index c9b0911..7311ecd 100644
+--- a/app/router/balancing.go
++++ b/app/router/balancing.go
+@@ -13,6 +13,16 @@ type BalancingStrategy interface {
+ 	PickOutbound([]string) string
+ }
+ 
 +// DiagnosticStrategy uses a job-local observation and the same picker and thresholds
 +// as the configured router, without registering a second observatory on the serving instance.
-+func (br *BalancingRule) DiagnosticStrategy(ctx context.Context, observation extension.Observatory) (BalancingStrategy, error) {
-+	balancer, err := br.Build(nil, nil)
++func (br *BalancingRule) DiagnosticStrategy(ctx context.Context, observation observatory.Observatory) (BalancingStrategy, error) {
++	balancer, err := br.Build(ctx, nil, observation)
 +	if err != nil {
 +		return nil, err
 +	}
-+	switch s := balancer.strategy.(type) {
-+	case *LeastPingStrategy:
-+		s.ctx, s.observatory = ctx, observation
-+	case *LeastLoadStrategy:
-+		s.ctx, s.observer = ctx, observation
-+	}
 +	return balancer.strategy, nil
- }
- 
++}
++
  type BalancingPrincipleTarget interface {
+ 	GetPrincipleTarget([]string) []string
+ }

@@ -20,7 +20,6 @@ type embeddedConfiguration struct {
 	variables       map[string]string
 	flags           map[string]string
 	routedProxyTags map[string]bool
-	cone            bool
 	strict          bool
 }
 
@@ -32,9 +31,9 @@ func inspectConfiguration(document string) (*embeddedConfiguration, error) {
 		return nil, err
 	}
 	result := &embeddedConfiguration{document: document, variables: metadata.Env, flags: make(map[string]string),
-		cone: platform.NewEnvFlag(platform.UseCone).GetValue(func() string { return "" }) != "true", strict: serial.UseStrictJSON}
+		strict: serial.UseStrictJSON}
 	for _, key := range []string{platform.AssetLocation, platform.TunFdKey, platform.ConfigLocation, platform.ConfdirLocation,
-		platform.UseCone, platform.UseStrictJSON, platform.UseReadV, platform.UseFreedomSplice, platform.UseVmessPadding, platform.BufferSize,
+		platform.UseStrictJSON, platform.UseReadV, platform.UseFreedomSplice, platform.UseVmessPadding, platform.BufferSize,
 		platform.XUDPLog, platform.XUDPBaseKey, platform.BrowserDialerAddress, platform.CertLocation} {
 		value, present := metadata.Env[key]
 		if alias, ok := metadata.Env[platform.NormalizeEnvName(key)]; ok {
@@ -49,8 +48,6 @@ func inspectConfiguration(document string) (*embeddedConfiguration, error) {
 		switch key {
 		case platform.AssetLocation, platform.TunFdKey, platform.ConfigLocation, platform.ConfdirLocation:
 			return nil, fmt.Errorf("embedded host owns %s", key)
-		case platform.UseCone:
-			result.cone = value != "true"
 		case platform.UseStrictJSON:
 			result.strict = value == "true"
 		default:
@@ -113,7 +110,7 @@ func (s *embeddedConfiguration) build(expectsTunnel, showLogs bool) (*core.Insta
 	if showLogs {
 		ctx = applog.WithObserver(ctx, &console)
 	}
-	return core.NewScoped(ctx, config, s.cone)
+	return core.NewScoped(ctx, config)
 }
 
 func compatibleFlags(front, inner *embeddedConfiguration) error {

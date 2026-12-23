@@ -268,7 +268,5 @@ func (s *logStore) handler(_ applog.LogType, options applog.HandlerCreatorOption
 }
 
 func init() {
-	if err := applog.RegisterHandlerCreator(applog.LogType_File, fileLogs.handler); err != nil {
-		panic(err)
-	}
+	applog.HandlerCreators[applog.LogType_File] = fileLogs.handler
 }

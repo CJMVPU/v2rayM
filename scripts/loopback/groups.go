@@ -195,7 +195,7 @@ func activeGroup(root, app, checker string, kind int) {
 	replaced(refresh("sub"))
 	probe("old")
 	fileInbound := obj{"listen": "127.0.0.1", "port": inbound, "protocol": "http"}
-	document := obj{"remarks": "File fixture", "inbounds": []obj{fileInbound}, "outbounds": []obj{{"tag": "proxy", "protocol": "socks", "settings": obj{"servers": []obj{{"address": "127.0.0.1", "port": ports[1]}}}}}}
+	document := obj{"remarks": "File fixture", "inbounds": []obj{fileInbound}, "outbounds": []obj{{"tag": "proxy", "protocol": "socks", "settings": obj{"address": "127.0.0.1", "port": ports[1]}}}}
 	set("files", jsonText(document))
 	refresh("files")
 	record := strings.Split(query("SELECT IndexId,Address FROM ProfileItem WHERE Subid='files'"), "|")

@@ -5,8 +5,8 @@ import (
 	"net"
 	"testing"
 
+	fdns "github.com/xtls/xray-core/app/dns/types"
 	"github.com/xtls/xray-core/common/buf"
-	fdns "github.com/xtls/xray-core/features/dns"
 	"golang.org/x/net/dns/dnsmessage"
 )
 
@@ -15,7 +15,9 @@ type testResolver struct {
 	err error
 }
 
-func (r testResolver) LookupIP(string, fdns.IPOption) ([]net.IP, uint32, error) { return nil, 0, r.err }
+func (r testResolver) LookupIP(context.Context, string, fdns.IPOption) ([]net.IP, uint32, error) {
+	return nil, 0, r.err
+}
 
 type replyCapture struct {
 	msg    dnsmessage.Message
@@ -43,7 +45,7 @@ func TestV2rayMDNSFailureReply(t *testing.T) {
 		} {
 			h := Handler{client: testResolver{err: test.err}}
 			var w replyCapture
-			h.handleIPQuery(42, qt, "fixture.invalid.", &w, nil)
+			h.handleIPQuery(context.Background(), 42, qt, "fixture.invalid.", &w, nil)
 			m := w.msg
 			if w.writes != 1 || m.ID != 42 || !m.Response || m.RCode != test.code || len(m.Questions) != 1 || m.Questions[0].Type != qt || len(m.Answers) != 0 {
 				t.Fatal(test.err, m)

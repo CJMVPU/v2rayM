@@ -28,7 +28,7 @@ func TestV2rayMServingHealthFlow(t *testing.T) {
 	s.StartTLS()
 	defer s.Close()
 	pin := sha256.Sum256(s.Certificate().Raw)
-	config := fmt.Sprintf(`{"log":{"loglevel":"none"},"outbounds":[{"tag":"proxy","protocol":"vless","settings":{"vnext":[{"address":"127.0.0.1","port":%d,"users":[{"id":"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee","encryption":"none"}]}]},"streamSettings":{"security":"tls","tlsSettings":{"pinnedPeerCertSha256":"%x","alpn":["h2"]},"network":"xhttp","xhttpSettings":{"mode":"stream-one","extra":{"xmux":{"maxConnections":1}}}}}]}`, s.Listener.Addr().(*net.TCPAddr).Port, pin)
+	config := fmt.Sprintf(`{"log":{"loglevel":"none"},"outbounds":[{"tag":"proxy","protocol":"vless","settings":{"address":"127.0.0.1","port":%d,"id":"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee","encryption":"none"},"streamSettings":{"security":"tls","tlsSettings":{"pinnedPeerCertSha256":"%x","alpn":["h2"]},"network":"xhttp","xhttpSettings":{"mode":"stream-one","extra":{"xmux":{"maxConnections":1}}}}}]}`, s.Listener.Addr().(*net.TCPAddr).Port, pin)
 	if err := start(config, t.TempDir(), -1, "", true); err != nil {
 		t.Fatal(err)
 	}

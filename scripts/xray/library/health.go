@@ -9,9 +9,8 @@ import (
 	"encoding/json"
 	"net/url"
 
+	"github.com/xtls/xray-core/app/outbound"
 	"github.com/xtls/xray-core/core"
-	"github.com/xtls/xray-core/features/dns"
-	"github.com/xtls/xray-core/features/outbound"
 	"github.com/xtls/xray-core/transport/internet/splithttp"
 )
 
@@ -89,8 +88,8 @@ func startServingCheck(instance *core.Instance, endpoint string) {
 	if err != nil || target.Scheme != "https" || target.Hostname() == "" || target.User != nil || activeCheck != nil {
 		return
 	}
-	manager, ok := instance.GetFeature(outbound.ManagerType()).(outbound.Manager)
-	if !ok {
+	manager := instance.Outbound
+	if manager == nil {
 		return
 	}
 	handler := manager.GetHandler("proxy")
@@ -151,7 +150,7 @@ func V2rayMCoreHealth(flags C.int, endpoint *C.char) *C.char {
 		s.DialMS = max(s.DialMS, p.DialMS)
 		s.TLSMS = max(s.TLSMS, p.TLSMS)
 		s.HeaderMS = max(s.HeaderMS, p.HeaderMS)
-		if d, ok := instance.GetFeature(dns.ClientType()).(dohSampler); ok {
+		if d, ok := instance.DNS.(dohSampler); ok {
 			good, bad, ms := d.SampleDoH(flags&2 != 0)
 			single, dual, joined, renewals := d.SampleDoHDiagnostics()
 			s.DNSSingle += single

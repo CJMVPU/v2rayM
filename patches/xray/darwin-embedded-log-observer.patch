@@ -1,20 +1,8 @@
---- a/core/xray.go
-+++ b/core/xray.go
-@@ -184,9 +184,9 @@
- 
- // NewScoped constructs an embedded feature graph. The host prepares the shared
- // immutable environment before constructing either half of a pre-SOCKS session.
--func NewScoped(config *Config, cone bool) (*Instance, error) {
-+func NewScoped(ctx context.Context, config *Config, cone bool) (*Instance, error) {
- 	s := &Instance{scoped: true, cone: cone}
--	s.ctx = s.BindContext(context.Background())
-+	s.ctx = s.BindContext(ctx)
- 	if done, err := initInstanceWithConfig(config, s); done {
- 		_ = s.Close()
- 		return nil, err
+diff --git a/app/log/log.go b/app/log/log.go
+index cfafea8..1bcaa1e 100644
 --- a/app/log/log.go
 +++ b/app/log/log.go
-@@ -14,7 +14,15 @@
+@@ -14,7 +14,15 @@ import (
  )
  
  // Instance is a log.Handler that handles logs.
@@ -30,7 +18,7 @@
  	sync.RWMutex
  	config       *Config
  	accessLogger log.Handler
-@@ -39,6 +47,7 @@
+@@ -39,6 +47,7 @@ func New(ctx context.Context, config *Config) (*Instance, error) {
  		mask4:  m4,
  		mask6:  m6,
  	}
@@ -38,7 +26,7 @@
  	log.RegisterContextHandler(ctx, g)
  
  	// start logger now,
-@@ -127,14 +136,23 @@
+@@ -122,14 +131,23 @@ func (g *Instance) Handle(msg log.Message) {
  	case *log.AccessMessage:
  		if g.accessLogger != nil {
  			g.accessLogger.Handle(Msg)
@@ -62,3 +50,22 @@
  		}
  	default:
  		// Swallow
+diff --git a/core/xray.go b/core/xray.go
+index a9f9b6b..fc2ce99 100644
+--- a/core/xray.go
++++ b/core/xray.go
+@@ -147,12 +147,12 @@ func New(config *Config) (*Instance, error) {
+ 
+ // NewScoped constructs an embedded feature graph. The host prepares the shared
+ // immutable environment before constructing either half of a pre-SOCKS session.
+-func NewScoped(config *Config) (*Instance, error) {
++func NewScoped(ctx context.Context, config *Config) (*Instance, error) {
+ 	apps, err := decodeApps(config)
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	s := xruntime.NewScopedInstance(context.Background())
++	s := xruntime.NewScopedInstance(ctx)
+ 	if err := initInstanceWithConfig(s, apps, config); err != nil {
+ 		if closeErr := s.Close(); closeErr != nil {
+ 			return nil, errors.Combine(err, closeErr)

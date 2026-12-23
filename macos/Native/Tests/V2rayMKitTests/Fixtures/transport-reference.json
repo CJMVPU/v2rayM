@@ -52,10 +52,6 @@
             }
           }
         }
-      },
-      "mux": {
-        "enabled": false,
-        "concurrency": -1
       }
     },
     "settings": {
@@ -119,10 +115,6 @@
             }
           ]
         }
-      },
-      "mux": {
-        "enabled": false,
-        "concurrency": -1
       }
     },
     "settings": {
@@ -177,10 +169,6 @@
             }
           ]
         }
-      },
-      "mux": {
-        "enabled": false,
-        "concurrency": -1
       }
     },
     "settings": {

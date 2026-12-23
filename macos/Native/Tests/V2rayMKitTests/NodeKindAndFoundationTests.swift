@@ -37,12 +37,12 @@ final class NodeKindAndFoundationTests: XCTestCase {
     }
 
     func testEmbeddedXrayDisplayVersionParsesAnyBindRevision() {
-        XCTAssertEqual(EmbeddedXray.displayVersion("Xray 26.11.9 (Xray, Penetrates Everything.) 676eaf6-v2raym-darwin-bind6 (go1.27.3 darwin/arm64)"),
-                       "26.11.9（修复版 M6）")
-        XCTAssertEqual(EmbeddedXray.displayVersion("Xray 26.11.9 deadbeef-v2raym-darwin-bind12"),
-                       "26.11.9（修复版 M12）")
-        XCTAssertEqual(EmbeddedXray.displayVersion("Xray 26.11.9 (go1.27.3 darwin/arm64)"),
-                       "26.11.9")
+        XCTAssertEqual(EmbeddedXray.displayVersion("Xray 26.12.22 (Xray, Penetrates Everything.) cb0b20e-v2raym-darwin-bind7 (go1.27.3 darwin/arm64)"),
+                       "26.12.22（修复版 M7）")
+        XCTAssertEqual(EmbeddedXray.displayVersion("Xray 26.12.22 deadbeef-v2raym-darwin-bind12"),
+                       "26.12.22（修复版 M12）")
+        XCTAssertEqual(EmbeddedXray.displayVersion("Xray 26.12.22 (go1.27.3 darwin/arm64)"),
+                       "26.12.22")
         XCTAssertNil(EmbeddedXray.displayVersion("invalid"))
     }
 

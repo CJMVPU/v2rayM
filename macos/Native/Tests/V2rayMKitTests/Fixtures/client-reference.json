@@ -253,10 +253,6 @@
         },
         "streamSettings": {
           "network": "raw"
-        },
-        "mux": {
-          "enabled": false,
-          "concurrency": -1
         }
       },
       {
@@ -265,7 +261,14 @@
       },
       {
         "tag": "block",
-        "protocol": "blackhole"
+        "protocol": "freedom",
+        "settings": {
+          "firewall": [
+            {
+              "action": "block"
+            }
+          ]
+        }
       }
     ],
     "routing": {

@@ -42,9 +42,6 @@
       },
       "streamSettings": {
         "network": "raw"
-      },
-      "mux": {
-        "enabled": false
       }
     }
   },
@@ -77,10 +74,6 @@
       },
       "streamSettings": {
         "network": "raw"
-      },
-      "mux": {
-        "enabled": false,
-        "concurrency": -1
       }
     }
   },
@@ -116,10 +109,6 @@
       },
       "streamSettings": {
         "network": "raw"
-      },
-      "mux": {
-        "enabled": false,
-        "concurrency": -1
       }
     }
   },
@@ -153,10 +142,6 @@
       },
       "streamSettings": {
         "network": "raw"
-      },
-      "mux": {
-        "enabled": false,
-        "concurrency": -1
       }
     }
   },
@@ -217,9 +202,6 @@
             "brutalDown": "20mbps"
           }
         }
-      },
-      "mux": {
-        "enabled": false
       }
     }
   },
@@ -258,9 +240,6 @@
             "Authorization": "Basic dXNlcjp0ZXN0LXBhc3N3b3Jk"
           }
         }
-      },
-      "mux": {
-        "enabled": false
       }
     }
   }

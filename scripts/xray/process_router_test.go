@@ -8,11 +8,11 @@ import (
 	"testing"
 	"time"
 
+	routing_session "github.com/xtls/xray-core/app/router/session"
 	"github.com/xtls/xray-core/common/errors"
 	"github.com/xtls/xray-core/common/log"
 	"github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/common/session"
-	routing_session "github.com/xtls/xray-core/features/routing/session"
 )
 
 type processTestLog struct{ messages []*log.GeneralMessage }
@@ -82,7 +82,7 @@ func TestV2rayMProcessRoutingAfterSocketClose(t *testing.T) {
 	port := sock.LocalAddr().(*stdnet.UDPAddr).Port
 	ctx := &routing_session.Context{
 		Inbound:  &session.Inbound{Source: net.UDPDestination(net.LocalHostIP, net.Port(port))},
-		Outbound: &session.Outbound{Target: net.UDPDestination(net.LocalHostIP, 443)},
+		Outbound: &session.Outbound{Target: net.UDPDestination(net.LocalHostIP, 443), OriginalTarget: net.UDPDestination(net.LocalHostIP, 443)},
 	}
 	matcher := NewProcessNameMatcher([]string{"self/", "xray/"})
 	if !matcher.Apply(ctx) {

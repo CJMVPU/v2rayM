@@ -70,11 +70,11 @@ func customPair(root, tool, library string) {
 	ips := []string{"127.0.0.1", "::1"}
 	logs := []string{filepath.Join(root, "frontend.log"), filepath.Join(root, "custom.log")}
 	doc := func(i int) obj {
-		return obj{"env": obj{"V2RAYM_FIXTURE_PORT": strconv.Itoa(ports[i]), "xray.cone.disabled": strconv.FormatBool(i == 1)},
+		return obj{"env": obj{"V2RAYM_FIXTURE_PORT": strconv.Itoa(ports[i])},
 			"log":       obj{"access": logs[i], "error": filepath.Join(root, fmt.Sprintf("%d-errors.log", i)), "loglevel": "debug"},
 			"dns":       obj{"hosts": obj{"scope.invalid": ips[i]}, "servers": []string{"localhost"}},
 			"inbounds":  []obj{{"tag": "entry", "protocol": "http", "listen": "127.0.0.1", "port": "env:V2RAYM_FIXTURE_PORT"}},
-			"outbounds": []obj{{"tag": "first", "protocol": "blackhole"}, {"tag": "proxy", "protocol": "freedom", "settings": obj{"domainStrategy": []string{"ForceIPv4", "ForceIPv6"}[i]}}},
+			"outbounds": []obj{{"tag": "first", "protocol": "freedom", "settings": obj{"firewall": []obj{{"action": "block"}}}}, {"tag": "proxy", "protocol": "freedom", "settings": obj{}, "streamSettings": obj{"sockopt": obj{"domainStrategy": []string{"ForceIPv4", "ForceIPv6"}[i]}}}},
 			"routing":   obj{"domainStrategy": []string{"AsIs", "IPIfNonMatch"}[i], "rules": []obj{{"type": "field", "inboundTag": []string{"entry"}, "outboundTag": "proxy"}}}}
 	}
 	begin := func(a, b obj, expect bool) {
@@ -194,8 +194,8 @@ func customPair(root, tool, library string) {
 			stream["xhttpSettings"] = obj{"path": "/loopback", "mode": "packet-up"}
 		}
 		a, b := doc(0), doc(1)
-		a["outbounds"] = []obj{{"tag": "proxy", "protocol": "vless", "streamSettings": stream, "settings": obj{"vnext": []obj{{"address": "127.0.0.1", "port": ports[1], "users": []obj{{"id": id, "encryption": "none"}}}}}}}
-		b["outbounds"].([]obj)[1]["settings"].(obj)["finalRules"] = []obj{{"action": "allow", "network": "tcp", "ip": []string{"::1/128"}, "port": strconv.Itoa(target)}}
+		a["outbounds"] = []obj{{"tag": "proxy", "protocol": "vless", "streamSettings": stream, "settings": obj{"address": "127.0.0.1", "port": ports[1], "id": id, "encryption": "none"}}}
+		b["outbounds"].([]obj)[1]["settings"].(obj)["firewall"] = []obj{{"action": "allow", "network": "tcp", "ip": []string{"::1/128"}, "port": strconv.Itoa(target)}}
 		b["inbounds"] = []obj{{"tag": "entry", "protocol": "vless", "listen": "127.0.0.1", "port": ports[1], "streamSettings": stream, "settings": obj{"clients": []obj{{"id": id}}, "decryption": "none"}}}
 		for i := 0; i < 2; i++ {
 			begin(a, b, true)

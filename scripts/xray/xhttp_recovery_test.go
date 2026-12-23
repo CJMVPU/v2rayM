@@ -12,7 +12,7 @@ import (
 	"time"
 
 	xnet "github.com/xtls/xray-core/common/net"
-	"github.com/xtls/xray-core/core"
+	xruntime "github.com/xtls/xray-core/core/runtime"
 	"github.com/xtls/xray-core/transport/internet"
 	"github.com/xtls/xray-core/transport/internet/tls"
 )
@@ -49,7 +49,16 @@ func TestV2rayMXHTTPRecoversWithoutTimingOutEstablishedStream(t *testing.T) {
 	settings.SecuritySettings.(*tls.Config).PinnedPeerCertSha256 = [][]byte{pin[:]}
 	dest, _ := xnet.ParseDestination("tcp:" + server.Listener.Addr().String())
 	ctx := context.Background()
-	client, _ := getHTTPClient(ctx, dest, settings)
+	rawDialer, err := NewDialer(ctx, settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := rawDialer.(*dialer)
+	defer d.Close()
+	client, _, err := d.getHTTPClient(ctx, dest, settings)
+	if err != nil {
+		t.Fatal(err)
+	}
 	c := client.(*DefaultDialerClient)
 	if c.responseHeaderTimeout <= 0 {
 		t.Fatal("no header deadline")
@@ -69,7 +78,10 @@ func TestV2rayMXHTTPRecoversWithoutTimingOutEstablishedStream(t *testing.T) {
 	if _, err := read(c); err == nil || !c.IsClosed() {
 		t.Fatalf("stalled pool was not retired: %v", err)
 	}
-	next, _ := getHTTPClient(ctx, dest, settings)
+	next, _, err := d.getHTTPClient(ctx, dest, settings)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if c == next {
 		t.Fatal("stalled client reused")
 	}
@@ -99,7 +111,7 @@ func TestV2rayMXHTTPBoundsTLSHandshake(t *testing.T) {
 		drained <- err
 	}()
 	dest, _ := xnet.ParseDestination("tcp:" + listener.Addr().String())
-	client := createHTTPClient(nil, dest, &internet.MemoryStreamConfig{ProtocolName: "splithttp", ProtocolSettings: &Config{Mode: "stream-one"}, SecurityType: "tls", SecuritySettings: &tls.Config{NextProtocol: []string{"h2"}}})
+	client := createHTTPClient(context.Background(), dest, &internet.MemoryStreamConfig{ProtocolName: "splithttp", ProtocolSettings: &Config{Mode: "stream-one"}, SecurityType: "tls", SecuritySettings: &tls.Config{NextProtocol: []string{"h2"}}}, nil)
 	rc, _, _, err := client.OpenStream(context.Background(), "https://"+listener.Addr().String(), "", nil, false)
 	if err == nil {
 		defer rc.Close()
@@ -125,13 +137,21 @@ func TestV2rayMReusedStreamQuarantinedThenRetired(t *testing.T) {
 	server.StartTLS()
 	defer server.Close()
 	settings := &internet.MemoryStreamConfig{ProtocolName: "splithttp", ProtocolSettings: &Config{Mode: "stream-one"}, SecurityType: "tls", SecuritySettings: &tls.Config{NextProtocol: []string{"h2"}}}
-	defer settings.ClosePooledTransports()
 	pin := sha256.Sum256(server.Certificate().Raw)
 	settings.SecuritySettings.(*tls.Config).PinnedPeerCertSha256 = [][]byte{pin[:]}
 	dest, _ := xnet.ParseDestination("tcp:" + server.Listener.Addr().String())
-	owner := new(core.Instance)
-	ctx := owner.BindContext(context.Background())
-	client, x := getHTTPClient(ctx, dest, settings)
+	owner := xruntime.NewInstance(context.Background())
+	ctx := owner.Ctx
+	rawDialer, err := NewDialer(ctx, settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := rawDialer.(*dialer)
+	defer d.Close()
+	client, x, err := d.getHTTPClient(ctx, dest, settings)
+	if err != nil {
+		t.Fatal(err)
+	}
 	c := client.(*DefaultDialerClient)
 	c.reuseTimeout = 400 * time.Millisecond
 	c.slowAfter = 25 * time.Millisecond
@@ -175,9 +195,12 @@ func TestV2rayMReusedStreamQuarantinedThenRetired(t *testing.T) {
 	if s := SamplePools(owner, false); s.OK != 0 || s.Failed != 1 || s.Fresh != 0 || s.Reused != 1 || s.Slow != 1 || s.Timeouts != 1 || s.DialMS != 0 || s.TLSMS != 0 {
 		t.Fatalf("unexpected sample %+v", s)
 	}
-	fresh, lease := getHTTPClient(ctx, dest, settings)
+	fresh, lease, err := d.getHTTPClient(ctx, dest, settings)
+	if err != nil {
+		t.Fatal(err)
+	}
 	lease.AddRunning()
-	SamplePools(new(core.Instance), true)
+	SamplePools(new(xruntime.Instance), true)
 	if lease.NotUsed.Load() {
 		t.Fatal("wrong owner drained")
 	}
@@ -185,8 +208,8 @@ func TestV2rayMReusedStreamQuarantinedThenRetired(t *testing.T) {
 	if !lease.NotUsed.Load() || fresh.IsClosed() {
 		t.Fatal("active stream interrupted")
 	}
-	if again, _ := getHTTPClient(ctx, dest, settings); again == fresh {
-		t.Fatal("old pool reused after wake")
+	if again, _, err := d.getHTTPClient(ctx, dest, settings); err != nil || again == fresh {
+		t.Fatalf("old pool reused after wake: %v", err)
 	}
 	lease.DoneRunning()
 	if !fresh.IsClosed() {

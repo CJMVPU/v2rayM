@@ -11,7 +11,7 @@ final class CustomOutboundChainTests: XCTestCase {
 
     private func outbound(_ name: String, port: Int) -> SettingsValue {
         .object(["tag": .string(name), "protocol": .string("http"), "settings": .object([
-            "servers": .array([.object(["address": .string("127.0.0.1"), "port": .number(Double(port))])])])])
+            "address": .string("127.0.0.1"), "port": .number(Double(port))])])
     }
 
     func testTypedChainRoundTripAndUntypedBatchesRemainSeparate() async throws {
@@ -41,7 +41,7 @@ final class CustomOutboundChainTests: XCTestCase {
         while !pointer.isEmpty {
             let hop = try XCTUnwrap(nested["outbounds"].items.first { $0["tag"].text == pointer })
             guard visited.insert(pointer).inserted else { return XCTFail("Cycle in expanded group") }
-            ports.append(try XCTUnwrap(hop["settings"]["servers"].items.first)["port"].text)
+            ports.append(hop["settings"]["port"].text)
             pointer = hop["streamSettings"]["sockopt"]["dialerProxy"].text
         }
         XCTAssertEqual(ports, ["9", "8", "9", "8"])

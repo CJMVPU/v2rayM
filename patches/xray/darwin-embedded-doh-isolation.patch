@@ -1,47 +1,55 @@
+diff --git a/app/dns/dns.go b/app/dns/dns.go
+index 80fedd5..74d714b 100644
 --- a/app/dns/dns.go
 +++ b/app/dns/dns.go
-@@ -8,6 +8,7 @@
+@@ -8,6 +8,7 @@ import (
  	"sort"
  	"strings"
  	"sync"
 +	"sync/atomic"
-
- 	"github.com/xtls/xray-core/common"
- 	"github.com/xtls/xray-core/common/errors"
-@@ -20,6 +21,7 @@
-
- // DNS is a DNS rely server.
+ 
+ 	dns "github.com/xtls/xray-core/app/dns/types"
+ 	"github.com/xtls/xray-core/app/routing"
+@@ -24,6 +25,7 @@ type dnsKey struct{}
+ 
+ // DNS resolves queries using the configured name servers.
  type DNS struct {
 +	singleTimeouts, dualTimeouts atomic.Int64
  	sync.Mutex
  	disableFallback        bool
  	disableFallbackIfMatch bool
-@@ -411,6 +413,10 @@
+@@ -434,6 +436,10 @@ func (s *DNS) serialQuery(ctx context.Context, domain string, option dns.IPOptio
  		}
-
- 		ips, ttl, err := client.QueryIP(s.ctx, domain, option)
+ 
+ 		ips, ttl, err := client.QueryIP(ctx, domain, option)
 +		if _, ok := client.server.(*DoHNameServer); ok && go_errors.Is(err, context.DeadlineExceeded) {
 +			s.singleTimeouts.Add(1)
 +		}
 +		err = resolverError(client, err)
-
+ 
  		if len(ips) > 0 {
  			return ips, ttl, nil
-@@ -429,9 +435,8 @@
+@@ -455,11 +461,12 @@ func (s *DNS) parallelQuery(ctx context.Context, domain string, option dns.IPOpt
  	var errs []error
  	clients := s.sortClients(domain)
-
--	resultsChan := asyncQueryAll(domain, option, clients, s.ctx)
+ 
+-	queryCtx, cancel := context.WithCancel(ctx)
+-	defer cancel()
+-	resultsChan := asyncQueryAll(domain, option, clients, queryCtx)
 -
++	baseCtx := s.ctx
++	if baseCtx == nil {
++		baseCtx = ctx
++	}
  	groups, groupOf := makeGroups( /*s.ctx,*/ clients)
-+	resultsChan := s.asyncQueryAll(domain, option, clients, s.ctx, groups, groupOf)
++	resultsChan := s.asyncQueryAll(domain, option, clients, baseCtx, groups, groupOf)
  	results := make([]*queryResult, len(clients))
  	pending := make([]int, len(groups))
  	for gi, g := range groups {
-@@ -486,17 +491,61 @@
+@@ -519,17 +526,61 @@ type queryResult struct {
  	index int
  }
-
+ 
 -func asyncQueryAll(domain string, option dns.IPOption, clients []*Client, ctx context.Context) chan queryResult {
 +// Keep transport diagnostics separate from the upstream merge rules.
 +// A silent DoH peer must not mask a sibling's NXDOMAIN or NODATA.
@@ -88,7 +96,7 @@
  		close(ch)
  		return ch
  	}
-
+ 
 +	races := make([]dohRace, len(groups))
 +	for i, g := range groups {
 +		races[i].pending = g.end - g.start + 1
@@ -101,7 +109,7 @@
  			ch <- queryResult{err: dns.ErrEmptyResponse, index: i}
  			continue
  		}
-@@ -509,7 +558,8 @@
+@@ -542,7 +593,8 @@ func asyncQueryAll(domain string, option dns.IPOption, clients []*Client, ctx co
  				defer cancel()
  			}
  			ips, ttl, err := c.QueryIP(qctx, domain, option)
@@ -111,22 +119,24 @@
  		}(i, client)
  	}
  	return ch
+diff --git a/app/dns/nameserver_cached.go b/app/dns/nameserver_cached.go
+index d87ea6c..3bed4c0 100644
 --- a/app/dns/nameserver_cached.go
 +++ b/app/dns/nameserver_cached.go
-@@ -65,6 +65,10 @@
+@@ -70,6 +70,10 @@ func fetch(ctx context.Context, s CachedNameserver, fqdn string, option dns.IPOp
  		key = key + "6"
  	}
-
+ 
 +	if doh, ok := s.(*DoHNameServer); ok {
 +		return doh.fetchCurrent(ctx, key, fqdn, option)
 +	}
 +
- 	v, _, _ := s.getCacheController().requestGroup.Do(key, func() (any, error) {
- 		return doFetch(ctx, s, fqdn, option), nil
- 	})
-@@ -114,6 +118,11 @@
+ 	// Shared singleflight lookup runs within the DNS server lifecycle and its own timeout
+ 	// so canceling one caller does not abort the query for other concurrent waiters.
+ 	ch := s.getCacheController().requestGroup.DoChan(key, func() (any, error) {
+@@ -130,6 +134,11 @@ func doFetch(ctx context.Context, s CachedNameserver, fqdn string, option dns.IP
  	}
-
+ 
  	ips, ttl, err := merge(option, rec4, rec6, errs...)
 +	// A missing record after a transport deadline is not an authoritative DNS miss.
 +	if _, ok := s.(*DoHNameServer); ok && len(ips) == 0 && go_errors.Is(err, errRecordNotFound) &&
@@ -136,17 +146,19 @@
  	var rTTL uint32
  	if ttl > 0 {
  		rTTL = uint32(ttl)
+diff --git a/app/dns/nameserver_doh.go b/app/dns/nameserver_doh.go
+index a9190e0..0f870de 100644
 --- a/app/dns/nameserver_doh.go
 +++ b/app/dns/nameserver_doh.go
-@@ -10,6 +10,7 @@
+@@ -10,6 +10,7 @@ import (
  	"net/http"
  	"net/url"
  	"sync"
 +	"sync/atomic"
  	"time"
-
- 	utls "github.com/refraction-networking/utls"
-@@ -32,9 +33,10 @@
+ 
+ 	dns_feature "github.com/xtls/xray-core/app/dns/types"
+@@ -32,9 +33,10 @@ import (
  // which is compatible with traditional dns over udp(RFC1035),
  // thus most of the DOH implementation is copied from udpns.go
  type DoHNameServer struct {
@@ -158,7 +170,24 @@
  	newHTTPClient      func() *http.Client
  	firstTimeout       time.Time
  	born               time.Time
-@@ -58,7 +60,7 @@
+@@ -46,10 +48,13 @@ type DoHNameServer struct {
+ // Close implements common.Closable.
+ func (s *DoHNameServer) Close() error {
+ 	s.clientMu.Lock()
+-	hc := s.httpClient
++	pool := s.pool
+ 	s.clientMu.Unlock()
+-	if hc != nil {
+-		hc.CloseIdleConnections()
++	if pool != nil {
++		pool.cancel()
++		if pool.client != nil {
++			pool.client.CloseIdleConnections()
++		}
+ 	}
+ 	return s.cacheController.Close()
+ }
+@@ -69,7 +74,7 @@ func NewDoHNameServer(url *url.URL, dispatcher routing.Dispatcher, h2c bool, dis
  	}
  	s.newHTTPClient = func() *http.Client { return s.makeHTTPClient(url.Hostname(), dispatcher, h2c) }
  	s.born = time.Now()
@@ -166,11 +195,11 @@
 +	s.pool = newDoHPool(s.newHTTPClient())
  	return s
  }
-
-@@ -180,6 +182,11 @@
+ 
+@@ -188,6 +193,11 @@ func (s *DoHNameServer) sendQuery(ctx context.Context, noResponseErrCh chan<- er
  		return
  	}
-
+ 
 +	pool, _ := ctx.Value(dohPoolKey{}).(*dohPool)
 +	if pool == nil {
 +		pool = s.currentPool()
@@ -179,7 +208,7 @@
  	var deadline time.Time
  	if d, ok := ctx.Deadline(); ok {
  		deadline = d
-@@ -234,7 +241,9 @@
+@@ -242,7 +252,9 @@ func (s *DoHNameServer) sendQuery(ctx context.Context, noResponseErrCh chan<- er
  				}
  				return
  			}
@@ -190,10 +219,10 @@
  		}(req)
  	}
  }
-@@ -251,17 +260,18 @@
+@@ -259,19 +271,20 @@ func (s *DoHNameServer) dohHTTPSContext(ctx context.Context, b []byte) ([]byte,
  	utils.TryDefaultHeadersWith(req.Header, "fetch")
  	req.Header.Set("X-Padding", utils.H2Base62Pad(crypto.RandBetween(100, 1000)))
-
+ 
 -	s.clientMu.Lock()
 -	now := time.Now()
 -	var old *http.Client
@@ -204,11 +233,10 @@
 -	s.clientMu.Unlock()
 -	if old != nil {
 -		old.CloseIdleConnections()
--	}
 +	pool, _ := ctx.Value(dohPoolKey{}).(*dohPool)
 +	if pool == nil {
 +		pool = s.currentPool()
-+	}
+ 	}
 +	hc := pool.client
  	started := time.Now()
  	response, err := exchangeDOH(hc, req.WithContext(ctx))
@@ -220,7 +248,9 @@
 +		}
 +	}
  	s.recordExchange(hc, started, err)
-@@ -272,7 +282,7 @@
+ 	return response, err
+ }
+@@ -280,7 +293,7 @@ func (s *DoHNameServer) dohHTTPSContext(ctx context.Context, b []byte) ([]byte,
  // must not retire a resolver. Late results from a drained pool are irrelevant.
  func (s *DoHNameServer) recordExchange(hc *http.Client, started time.Time, err error) {
  	s.clientMu.Lock()
@@ -229,9 +259,9 @@
  		s.clientMu.Unlock()
  		return
  	}
-@@ -321,14 +331,150 @@
+@@ -329,14 +342,150 @@ func (s *DoHNameServer) QueryIP(ctx context.Context, domain string, option dns_f
  }
-
+ 
  func (s *DoHNameServer) rotateLocked() *http.Client {
 -	old := s.httpClient
 -	s.httpClient = s.newHTTPClient()
@@ -243,7 +273,7 @@
  	s.born = time.Now()
  	return old
  }
-
+ 
 -// Renew only the HTTPS transport. Preserve DNS records, policies and live exchanges.
 +// Completed DNS records survive a rotation. In-flight work belongs to one pool.
 +type dohPool struct {
@@ -383,7 +413,7 @@
  func (d *DNS) SampleDoH(renew bool) (ok, failed, ms int64) {
  	for _, client := range d.clients {
  		s, isDoH := client.server.(*DoHNameServer)
-@@ -351,3 +497,18 @@
+@@ -359,3 +508,18 @@ func (d *DNS) SampleDoH(renew bool) (ok, failed, ms int64) {
  	}
  	return
  }
@@ -402,23 +432,25 @@
 +	}
 +	return
 +}
+diff --git a/proxy/dns/dns.go b/proxy/dns/dns.go
+index db914ba..a9751ba 100644
 --- a/proxy/dns/dns.go
 +++ b/proxy/dns/dns.go
-@@ -331,9 +331,10 @@
+@@ -334,9 +334,10 @@ func (h *Handler) handleIPQuery(ctx context.Context, id uint16, qType dnsmessage
  	}
-
+ 
  	rCode := dns.RCodeFromError(err)
 -	if rCode == 0 && len(ips) == 0 && !go_errors.Is(err, dns.ErrEmptyResponse) {
--		errors.LogInfoInner(context.Background(), err, "ip query")
+-		errors.LogInfoInner(ctx, err, "ip query")
 -		return
 +	if err != nil && rCode == 0 && len(ips) == 0 && !go_errors.Is(err, dns.ErrEmptyResponse) {
 +		// A failed lookup needs an explicit reply. Preserve NXDOMAIN,
 +		// other upstream RCodes and successful NODATA responses.
 +		rCode = uint16(dnsmessage.RCodeServerFailure)
  	}
-
+ 
  	b := buf.New()
-@@ -344,7 +345,7 @@
+@@ -347,7 +348,7 @@ func (h *Handler) handleIPQuery(ctx context.Context, id uint16, qType dnsmessage
  		RecursionAvailable: true,
  		RecursionDesired:   true,
  		Response:           true,

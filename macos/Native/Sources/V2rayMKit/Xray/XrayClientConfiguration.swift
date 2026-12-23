@@ -122,7 +122,9 @@ struct XrayClientConfiguration {
         if let diagnosticID {
             return try NativeLatencyTest.privateConfiguration(primary, id: diagnosticID, group: groupRouting, pingURL: settings["SpeedTestItem"]["SpeedPingTestUrl"])
         }
-        var outbounds = primary + [direct, .object(["tag": .string("block"), "protocol": .string("blackhole")])]
+        let block: SettingsValue = .object(["tag": .string("block"), "protocol": .string("freedom"),
+                                            "settings": .object(["firewall": .array([.object(["action": .string("block")])])])])
+        var outbounds = primary + [direct, block]
         if tunnelInterface != nil { outbounds.append(.object(["tag": .string("dns"), "protocol": .string("dns")])) }
         outbounds += try fragment.apply(to: expanded.dropFirst(primaryCount).flatMap { $0 }[...])
         var config: SettingsValue = .object(["log": log, "routing": routing, "inbounds": .array(inbounds), "outbounds": .array(outbounds)])

@@ -25,7 +25,7 @@ func processLookup(core, directory string) {
 	p := filepath.Join(directory, "config.json")
 	writeJSON(p, obj{"log": obj{"loglevel": "debug", "access": filepath.Join(directory, "access.log"), "error": filepath.Join(directory, "error.log")},
 		"inbounds":  []obj{{"listen": "127.0.0.1", "port": dest.Port, "protocol": "dokodemo-door", "tag": "test", "settings": obj{"address": "127.0.0.1", "port": target.LocalAddr().(*net.UDPAddr).Port, "network": "udp"}}},
-		"outbounds": []obj{{"tag": "direct", "protocol": "freedom"}, {"tag": "self-block", "protocol": "blackhole"}},
+		"outbounds": []obj{{"tag": "direct", "protocol": "freedom"}, {"tag": "self-block", "protocol": "freedom", "settings": obj{"firewall": []obj{{"action": "block"}}}}},
 		"routing":   obj{"rules": []obj{{"type": "field", "process": []string{"xray/", "self/"}, "outboundTag": "self-block"}, {"type": "field", "network": "udp", "outboundTag": "direct"}}}})
 	binary, e := os.ReadFile(core)
 	check(e)

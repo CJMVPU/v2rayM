@@ -12,9 +12,8 @@ import (
 	"time"
 
 	"github.com/xtls/xray-core/app/observatory"
+	"github.com/xtls/xray-core/app/outbound"
 	"github.com/xtls/xray-core/app/router"
-	"github.com/xtls/xray-core/features/extension"
-	"github.com/xtls/xray-core/features/outbound"
 	"github.com/xtls/xray-core/infra/conf"
 	"google.golang.org/protobuf/proto"
 )
@@ -30,9 +29,6 @@ type groupProbe struct {
 	report       observatory.ObservationResult
 }
 
-func (g *groupProbe) Type() interface{}                                     { return extension.ObservatoryType() }
-func (g *groupProbe) Start() error                                          { return nil }
-func (g *groupProbe) Close() error                                          { return nil }
 func (g *groupProbe) GetObservation(context.Context) (proto.Message, error) { return &g.report, nil }
 
 func newGroupProbe(ctx context.Context, document string, handlers map[string]outbound.Handler, prefix string) (*groupProbe, error) {

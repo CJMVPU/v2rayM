@@ -75,19 +75,26 @@ struct XrayOutbound {
         default: throw ClientFailure("xray_only_profile_required")
         }
         let stream = try streamSettings()
-        var mux: [String: SettingsValue] = ["enabled": .bool(false), "concurrency": .number(-1)]
         if ["vmess", "vless"].contains(kind), node["muxEnabled"].flag, stream["network"].text != "xhttp" {
-            mux["enabled"] = .bool(true)
+            var multiplex: [String: SettingsValue] = [:]
             if protocolOptions["Flow"].text.isEmpty {
-                mux["concurrency"] = config["Mux4RayItem"]["Concurrency"]
+                if let count = Int(config["Mux4RayItem"]["Concurrency"].text), count > 0 {
+                    multiplex["maxInnerConns"] = .number(Double(count))
+                }
             } else {
-                mux["xudpConcurrency"] = config["Mux4RayItem"]["XudpConcurrency"]
-                mux["xudpProxyUDP443"] = config["Mux4RayItem"]["XudpProxyUDP443"]
+                if let count = Int(config["Mux4RayItem"]["XudpConcurrency"].text), count > 0 {
+                    multiplex["xudpMaxInnerConns"] = .number(Double(count))
+                }
+                if let udp443 = config["Mux4RayItem"]["XudpProxyUDP443"].nonemptyString {
+                    multiplex["xudpProxyUDP443"] = udp443
+                }
+            }
+            if !multiplex.isEmpty {
+                settings["multiplex"] = .object(multiplex)
             }
         }
-        if ["wireguard", "hysteria2", "masque"].contains(kind) { mux = ["enabled": .bool(false)] }
         return .object(["tag": .string(tag), "protocol": .string(kind == "hysteria2" ? "hysteria" : kind), "settings": .object(settings),
-                        "streamSettings": stream, "mux": .object(mux)])
+                        "streamSettings": stream])
     }
 }
 

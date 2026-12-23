@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	fdns "github.com/xtls/xray-core/features/dns"
+	fdns "github.com/xtls/xray-core/app/dns/types"
 	"golang.org/x/net/dns/dnsmessage"
 )
 
@@ -180,7 +180,7 @@ func TestV2rayMDoHParallelStall(t *testing.T) {
 			d := &DNS{ctx: context.Background(), clients: []*Client{stallPeer(t, &a, first), stallPeer(t, &b, first)}, enableParallelQuery: true}
 			lookup := func(name string, tag string) bool {
 				start := time.Now()
-				ips, _, e := d.parallelQuery(name, opt)
+				ips, _, e := d.parallelQuery(context.Background(), name, opt)
 				t.Logf("probe %s %s %v ips=%d err=%v", mode, tag, time.Since(start), len(ips), e)
 				return len(ips) > 0
 			}
@@ -333,7 +333,7 @@ func TestV2rayMDoHRepeatedTimeoutClassification(t *testing.T) {
 	a.timeoutMs, b.timeoutMs = 100*time.Millisecond, 100*time.Millisecond
 	d := &DNS{ctx: context.Background(), clients: []*Client{a, b}}
 	for i := range 8 {
-		d.parallelQuery("timeout.invalid", fdns.IPOption{IPv4Enable: true})
+		d.parallelQuery(context.Background(), "timeout.invalid", fdns.IPOption{IPv4Enable: true})
 		single, dual, _, _ := d.SampleDoHDiagnostics()
 		if single != 0 || dual != 1 {
 			t.Fatalf("round %d: single %d dual %d", i, single, dual)
@@ -398,7 +398,7 @@ func TestV2rayMDoHTimeoutPreservesSiblingAnswer(t *testing.T) {
 		req := &dnsRequest{domain: "negative.invalid.", reqType: dnsmessage.TypeA, start: time.Now()}
 		s.publishCurrent(context.Background(), s.currentPool(), req, &IPRecord{Expire: time.Now().Add(time.Minute), RCode: code})
 		d := &DNS{ctx: context.Background(), clients: []*Client{slow, other}}
-		_, _, err := d.parallelQuery("negative.invalid", fdns.IPOption{IPv4Enable: true})
+		_, _, err := d.parallelQuery(context.Background(), "negative.invalid", fdns.IPOption{IPv4Enable: true})
 		if code == dnsmessage.RCodeSuccess {
 			if !errors.Is(err, fdns.ErrEmptyResponse) {
 				t.Fatalf("lost NODATA: %v", err)
@@ -420,7 +420,7 @@ func TestV2rayMDoHIndependentRacesNeverCountAsDual(t *testing.T) {
 	a.timeoutMs, b.timeoutMs = 200*time.Millisecond, 200*time.Millisecond
 	b.policyID = 2
 	d := &DNS{ctx: context.Background(), clients: []*Client{a, b}}
-	d.parallelQuery("separate.invalid", fdns.IPOption{IPv4Enable: true})
+	d.parallelQuery(context.Background(), "separate.invalid", fdns.IPOption{IPv4Enable: true})
 	single, dual, _, _ := d.SampleDoHDiagnostics()
 	if single != 2 || dual != 0 {
 		t.Fatal(single, dual)

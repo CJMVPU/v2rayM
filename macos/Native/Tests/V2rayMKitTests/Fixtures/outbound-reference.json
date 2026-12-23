@@ -50,10 +50,6 @@
           "path": "/fixture",
           "mode": "stream-one"
         }
-      },
-      "mux": {
-        "enabled": false,
-        "concurrency": -1
       }
     }
   },
@@ -104,10 +100,6 @@
           ],
           "disableSystemRoot": true
         }
-      },
-      "mux": {
-        "enabled": false,
-        "concurrency": -1
       }
     }
   },
@@ -143,10 +135,6 @@
       },
       "streamSettings": {
         "network": "raw"
-      },
-      "mux": {
-        "enabled": false,
-        "concurrency": -1
       }
     }
   }

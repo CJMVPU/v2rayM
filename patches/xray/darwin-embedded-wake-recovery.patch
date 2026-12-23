@@ -1,7 +1,120 @@
+diff --git a/app/dns/nameserver_doh.go b/app/dns/nameserver_doh.go
+index 6aac41c..a9190e0 100644
+--- a/app/dns/nameserver_doh.go
++++ b/app/dns/nameserver_doh.go
+@@ -32,13 +32,15 @@ import (
+ // which is compatible with traditional dns over udp(RFC1035),
+ // thus most of the DOH implementation is copied from udpns.go
+ type DoHNameServer struct {
+-	cacheController *CacheController
+-	clientMu        sync.Mutex
+-	httpClient      *http.Client
+-	newHTTPClient   func() *http.Client
+-	firstTimeout    time.Time
+-	dohURL          string
+-	clientIP        net.IP
++	cacheController    *CacheController
++	clientMu           sync.Mutex
++	httpClient         *http.Client
++	newHTTPClient      func() *http.Client
++	firstTimeout       time.Time
++	born               time.Time
++	ok, failed, lastMS int64
++	dohURL             string
++	clientIP           net.IP
+ }
+ 
+ // Close implements common.Closable.
+@@ -66,6 +68,7 @@ func NewDoHNameServer(url *url.URL, dispatcher routing.Dispatcher, h2c bool, dis
+ 		clientIP:        clientIP,
+ 	}
+ 	s.newHTTPClient = func() *http.Client { return s.makeHTTPClient(url.Hostname(), dispatcher, h2c) }
++	s.born = time.Now()
+ 	s.httpClient = s.newHTTPClient()
+ 	return s
+ }
+@@ -257,8 +260,16 @@ func (s *DoHNameServer) dohHTTPSContext(ctx context.Context, b []byte) ([]byte,
+ 	req.Header.Set("X-Padding", utils.H2Base62Pad(crypto.RandBetween(100, 1000)))
+ 
+ 	s.clientMu.Lock()
++	now := time.Now()
++	var old *http.Client
++	if !s.born.IsZero() && now.Sub(s.born.Round(0))-now.Sub(s.born) > 5*time.Second {
++		old = s.rotateLocked()
++	}
+ 	hc := s.httpClient
+ 	s.clientMu.Unlock()
++	if old != nil {
++		old.CloseIdleConnections()
++	}
+ 	started := time.Now()
+ 	response, err := exchangeDOH(hc, req.WithContext(ctx))
+ 	s.recordExchange(hc, started, err)
+@@ -273,14 +284,21 @@ func (s *DoHNameServer) recordExchange(hc *http.Client, started time.Time, err e
+ 		s.clientMu.Unlock()
+ 		return
+ 	}
++	if !stderrors.Is(err, context.Canceled) {
++		s.lastMS = time.Since(started).Milliseconds()
++		if err == nil {
++			s.ok++
++		} else {
++			s.failed++
++		}
++	}
+ 	if err == nil {
+ 		s.firstTimeout = time.Time{}
+ 	} else if stderrors.Is(err, context.DeadlineExceeded) {
+ 		if s.firstTimeout.IsZero() {
+ 			s.firstTimeout = time.Now()
+ 		} else if started.After(s.firstTimeout) {
+-			s.httpClient = s.newHTTPClient()
+-			s.firstTimeout = time.Time{}
++			s.rotateLocked()
+ 			s.clientMu.Unlock()
+ 			hc.CloseIdleConnections()
+ 			errors.LogWarning(context.Background(), "renewing DoH transport after consecutive query timeouts: ", s.Name())
+@@ -309,3 +327,35 @@ func exchangeDOH(hc *http.Client, req *http.Request) ([]byte, error) {
+ func (s *DoHNameServer) QueryIP(ctx context.Context, domain string, option dns_feature.IPOption) ([]net.IP, uint32, error) {
+ 	return queryIP(ctx, s, domain, option)
+ }
++
++func (s *DoHNameServer) rotateLocked() *http.Client {
++	old := s.httpClient
++	s.httpClient = s.newHTTPClient()
++	s.firstTimeout = time.Time{}
++	s.born = time.Now()
++	return old
++}
++
++// Renew only the HTTPS transport. Preserve DNS records, policies and live exchanges.
++func (d *DNS) SampleDoH(renew bool) (ok, failed, ms int64) {
++	for _, client := range d.clients {
++		s, isDoH := client.server.(*DoHNameServer)
++		if !isDoH {
++			continue
++		}
++		var old *http.Client
++		s.clientMu.Lock()
++		ok += s.ok
++		failed += s.failed
++		ms = max(ms, s.lastMS)
++		s.ok, s.failed, s.lastMS = 0, 0, 0
++		if renew {
++			old = s.rotateLocked()
++		}
++		s.clientMu.Unlock()
++		if old != nil {
++			old.CloseIdleConnections()
++		}
++	}
++	return
++}
 diff --git a/infra/conf/transport_method.go b/infra/conf/transport_method.go
+index 581e38f..07a50f6 100644
 --- a/infra/conf/transport_method.go
 +++ b/infra/conf/transport_method.go
-@@ -460,12 +460,12 @@
+@@ -463,12 +463,12 @@ func (c *SplitHTTPConfig) Build() (proto.Message, error) {
  		return nil, errors.New("maxConnections cannot be specified together with maxConcurrency")
  	}
  	if c.Xmux == (XmuxConfig{}) {
@@ -20,71 +133,36 @@ diff --git a/infra/conf/transport_method.go b/infra/conf/transport_method.go
  	}
  
  	config := &splithttp.Config{
-diff --git a/transport/internet/splithttp/mux.go b/transport/internet/splithttp/mux.go
---- a/transport/internet/splithttp/mux.go
-+++ b/transport/internet/splithttp/mux.go
-@@ -42,6 +42,7 @@
- }
- 
- type XmuxManager struct {
-+	health      *PoolHealth
- 	xmuxConfig  XmuxConfig
- 	concurrency int32
- 	connections int32
-@@ -138,6 +139,26 @@
- 		return m.newXmuxClient()
- 	}
- 
-+	// Within the configured pool, prefer healthy H2 clients with fewer active streams.
-+	// If every client is slow, keep the configured bound rather than spawning unlimited dials.
-+	if m.health != nil && len(xmuxClients) > 1 {
-+		best := int64(1 << 62)
-+		candidates := make([]*XmuxClient, 0, len(xmuxClients))
-+		for _, x := range xmuxClients {
-+			cost := int64(x.Running.Load())
-+			if c, ok := x.XmuxConn.(*DefaultDialerClient); ok && c.suspect.Load() > 0 {
-+				cost += 1 << 32
-+			}
-+			if cost < best {
-+				best = cost
-+				candidates = candidates[:0]
-+			}
-+			if cost == best {
-+				candidates = append(candidates, x)
-+			}
-+		}
-+		xmuxClients = candidates
-+	}
- 	i, _ := rand.Int(rand.Reader, big.NewInt(int64(len(xmuxClients))))
- 	xmuxClient := xmuxClients[i.Int64()]
- 	if xmuxClient.leftUsage > 0 {
 diff --git a/transport/internet/splithttp/client.go b/transport/internet/splithttp/client.go
+index 0b55e23..d5a6e9c 100644
 --- a/transport/internet/splithttp/client.go
 +++ b/transport/internet/splithttp/client.go
-@@ -31,11 +31,15 @@
+@@ -34,12 +34,16 @@ type DialerClient interface {
  
  // implements splithttp.DialerClient in terms of direct network connections
  type DefaultDialerClient struct {
+-	ctx                   context.Context
+-	cancel                context.CancelFunc
 -	transportConfig       *Config
 -	client                *http.Client
 -	closed                atomic.Bool
--	httpVersion           string
 -	responseHeaderTimeout time.Duration
++	ctx                     context.Context
++	cancel                  context.CancelFunc
 +	transportConfig         *Config
 +	client                  *http.Client
 +	closed                  atomic.Bool
-+	httpVersion             string
 +	responseHeaderTimeout   time.Duration
 +	reuseTimeout, slowAfter time.Duration
 +	born                    time.Time
 +	suspect                 atomic.Int32
 +	health                  *PoolHealth
- 	// pool of net.Conn, created using dialUploadConn
+ 
+ 	// Raw HTTP/1.1 connections for packet-up.
  	poolMu         sync.Mutex
- 	idleUploads    []*H1Conn
-@@ -80,6 +84,14 @@
- 	_ = conn.Close()
+@@ -72,6 +76,14 @@ func (c *DefaultDialerClient) returnUpload(conn *H1Conn) {
  }
+ 
  func (c *DefaultDialerClient) IsClosed() bool {
 +	if !c.born.IsZero() {
 +		// On Darwin the monotonic clock stops during sleep. Cover background wakes
@@ -97,7 +175,7 @@ diff --git a/transport/internet/splithttp/client.go b/transport/internet/splitht
  	return c.closed.Load()
  }
  
-@@ -88,11 +100,25 @@
+@@ -80,11 +92,25 @@ func (c *DefaultDialerClient) OpenStream(ctx context.Context, url string, sessio
  	// and we can unblock the Dial function and print correct net addresses in
  	// logs
  	gotConn := done.New()
@@ -126,21 +204,21 @@ diff --git a/transport/internet/splithttp/client.go b/transport/internet/splitht
  		},
  	})
  
-@@ -119,13 +145,22 @@
+@@ -112,13 +138,22 @@ func (c *DefaultDialerClient) OpenStream(ctx context.Context, url string, sessio
  
- 	wrc = &WaitReadCloser{wait: done.New(), cancel: cancel}
+ 	wrc = &WaitReadCloser{wait: done.New(), cancel: cancelReq, cancelCause: cancelCause}
  	go func() {
 -		var timer *time.Timer
 +		started := time.Now()
- 		if cancel != nil {
--			timer = time.AfterFunc(c.responseHeaderTimeout, func() { cancel(context.DeadlineExceeded) })
-+			guard.start(c, cancel)
+ 		if cancelCause != nil {
+-			timer = time.AfterFunc(c.responseHeaderTimeout, func() { cancelCause(context.DeadlineExceeded) })
++			guard.start(c, cancelCause)
  		}
  		resp, err := c.client.Do(req)
 -		if timer != nil {
 -			timer.Stop()
 +		guard.finish(c)
-+		if cancel != nil && context.Cause(reqCtx) != context.Canceled && c.health != nil {
++		if cancelCause != nil && context.Cause(reqCtx) != context.Canceled && c.health != nil {
 +			if err == nil && resp.StatusCode == 200 {
 +				c.health.ok.Add(1)
 +			} else {
@@ -153,7 +231,7 @@ diff --git a/transport/internet/splithttp/client.go b/transport/internet/splitht
  		}
  		if err != nil {
  			if !uploadOnly && context.Cause(reqCtx) != context.Canceled { // local stream closure keeps the pool usable
-@@ -136,7 +171,7 @@
+@@ -129,7 +164,7 @@ func (c *DefaultDialerClient) OpenStream(ctx context.Context, url string, sessio
  					errors.LogInfoInner(ctx, err, "failed to "+method+" "+url)
  				}
  			}
@@ -162,7 +240,7 @@ diff --git a/transport/internet/splithttp/client.go b/transport/internet/splitht
  			common.Close(body)
  			wrc.Close()
  			return
-@@ -282,3 +317,61 @@
+@@ -310,3 +345,61 @@ func (w *WaitReadCloser) Close() error {
  	}
  	return nil
  }
@@ -225,40 +303,83 @@ diff --git a/transport/internet/splithttp/client.go b/transport/internet/splitht
 +	w.cancel = nil
 +}
 diff --git a/transport/internet/splithttp/dialer.go b/transport/internet/splithttp/dialer.go
+index 9066824..de01e9c 100644
 --- a/transport/internet/splithttp/dialer.go
 +++ b/transport/internet/splithttp/dialer.go
-@@ -71,9 +71,16 @@
+@@ -24,6 +24,7 @@ import (
+ 	"github.com/xtls/xray-core/common/net"
+ 	"github.com/xtls/xray-core/common/pipe"
+ 	"github.com/xtls/xray-core/common/signal/done"
++	xruntime "github.com/xtls/xray-core/core/runtime"
+ 	"github.com/xtls/xray-core/transport/internet"
+ 	"github.com/xtls/xray-core/transport/internet/browser_dialer"
+ 	"github.com/xtls/xray-core/transport/internet/hysteria/congestion"
+@@ -47,15 +48,28 @@ type dialer struct {
+ 	xmux   map[dialerConf]*XmuxManager
+ }
+ 
++var (
++	activeDialersMu sync.Mutex
++	activeDialers   = make(map[*dialer]struct{})
++)
++
+ func NewDialer(ctx context.Context, streamSettings *internet.MemoryStreamConfig) (internet.Dialer, error) {
+-	return &dialer{
++	d := &dialer{
+ 		ctx:      ctx,
+ 		settings: streamSettings,
+ 		xmux:     make(map[dialerConf]*XmuxManager),
+-	}, nil
++	}
++	activeDialersMu.Lock()
++	activeDialers[d] = struct{}{}
++	activeDialersMu.Unlock()
++	return d, nil
+ }
+ 
+ func (d *dialer) Close() error {
++	activeDialersMu.Lock()
++	delete(activeDialers, d)
++	activeDialersMu.Unlock()
++
+ 	d.mu.Lock()
+ 	d.closed = true
+ 	managers := d.xmux
+@@ -97,6 +111,7 @@ func (d *dialer) getHTTPClient(ctx context.Context, dest net.Destination, stream
  		}
  
- 		owner := core.FromContext(ctx)
+ 		var h2Config *http.HTTP2Config
 +		var health *PoolHealth
-+		if decideHTTPVersion(tls.ConfigFromStreamSettings(streamSettings), realityConfig) == "2" {
-+			health = &PoolHealth{owner: owner}
-+		}
+ 		version := decideHTTPVersion(tls.ConfigFromStreamSettings(streamSettings), realityConfig)
+ 		if version == "2" || version == "auto" {
+ 			var err error
+@@ -104,11 +119,15 @@ func (d *dialer) getHTTPClient(ctx context.Context, dest net.Destination, stream
+ 			if err != nil {
+ 				return nil, nil, err
+ 			}
++			health = &PoolHealth{owner: xruntime.FromContext(d.ctx)}
+ 		}
+ 
  		xmuxManager = NewXmuxManager(xmuxConfig, func() XmuxConn {
--			return createHTTPClient(owner, dest, streamSettings)
-+			c := createHTTPClient(owner, dest, streamSettings).(*DefaultDialerClient)
+-			return createHTTPClient(d.ctx, dest, streamSettings, h2Config)
++			c := createHTTPClient(d.ctx, dest, streamSettings, h2Config).(*DefaultDialerClient)
 +			c.health = xmuxManager.health
 +			return c
  		})
 +		xmuxManager.health = health
- 		if !streamSettings.TrackPooledTransport("xhttp/"+dest.String(), func() {
- 			globalDialerAccess.Lock()
- 			delete(globalDialerMap, key)
-@@ -129,10 +136,12 @@
+ 		d.xmux[key] = xmuxManager
+ 	}
+ 
+@@ -154,13 +173,24 @@ func createHTTPClient(parentCtx context.Context, dest net.Destination, streamSet
  
  	transportConfig := streamSettings.ProtocolSettings.(*Config)
  
 +	var measure *DefaultDialerClient
  	dialContext := func(ctxInner context.Context) (net.Conn, error) {
- 		if owner != nil {
- 			ctxInner = owner.BindContext(ctxInner)
- 		}
+ 		ctxInner = log.BindScope(internet.BindDialerScope(ctxInner, parentCtx), parentCtx)
 +		started := time.Now()
- 		var conn net.Conn
- 		var err error
- 		if streamSettings.FinalMask != nil {
-@@ -144,6 +153,15 @@
+ 		conn, err := streamSettings.FinalMask.DialTCP(ctxInner, dest)
+ 		if err != nil {
  			return nil, err
  		}
  
@@ -274,10 +395,10 @@ diff --git a/transport/internet/splithttp/dialer.go b/transport/internet/splitht
  		if realityConfig != nil {
  			return reality.UClient(conn, realityConfig, ctxInner, dest)
  		}
-@@ -310,6 +328,10 @@
- 	}
+@@ -305,6 +335,10 @@ func createHTTPClient(parentCtx context.Context, dest net.Destination, streamSet
  
- 	if httpVersion == "2" {
+ 	client.client = &http.Client{Transport: transport}
+ 	if httpVersion == "2" || httpVersion == "auto" {
 +		measure = client
 +		client.born = time.Now()
 +		client.slowAfter = 3 * time.Second
@@ -285,7 +406,7 @@ diff --git a/transport/internet/splithttp/dialer.go b/transport/internet/splitht
  		client.responseHeaderTimeout = 30 * time.Second
  	}
  	return client
-@@ -619,3 +641,60 @@
+@@ -609,3 +643,71 @@ func (w uploadWriter) Write(b []byte) (int, error) {
  	}
  	return writed, nil
  }
@@ -293,7 +414,7 @@ diff --git a/transport/internet/splithttp/dialer.go b/transport/internet/splitht
 +// Keep counters attached to their manager. Replacing the manager's counters on
 +// rotation prevents delayed completions in the old generation from affecting health.
 +type PoolHealth struct {
-+	owner                               *core.Instance
++	owner                               *xruntime.Instance
 +	ok, failed, dialMS, tlsMS, headerMS atomic.Int64
 +	fresh, reused, slow, timeouts       atomic.Int64
 +}
@@ -311,149 +432,88 @@ diff --git a/transport/internet/splithttp/dialer.go b/transport/internet/splitht
 +	Fresh, Reused, Slow, Timeouts                  int64
 +}
 +
-+func SamplePools(owner *core.Instance, renew bool) (s PoolSample) {
-+	var drained []*XmuxClient
-+	globalDialerAccess.Lock()
-+	for _, m := range globalDialerMap {
-+		h := m.health
-+		if h == nil || h.owner != owner {
-+			continue
-+		}
-+		s.OK += h.ok.Swap(0)
-+		s.Failed += h.failed.Swap(0)
-+		s.Fresh += h.fresh.Swap(0)
-+		s.Reused += h.reused.Swap(0)
-+		s.Slow += h.slow.Swap(0)
-+		s.Timeouts += h.timeouts.Swap(0)
-+		s.DialMS = max(s.DialMS, h.dialMS.Swap(0))
-+		s.TLSMS = max(s.TLSMS, h.tlsMS.Swap(0))
-+		s.HeaderMS = max(s.HeaderMS, h.headerMS.Swap(0))
-+		for _, x := range m.xmuxClients {
-+			if c, ok := x.XmuxConn.(*DefaultDialerClient); ok && !c.IsClosed() && c.suspect.Load() == 0 {
-+				s.Available++
-+			}
-+		}
-+		if renew {
-+			drained = append(drained, m.xmuxClients...)
-+			m.xmuxClients = nil
-+			m.health = &PoolHealth{owner: owner}
++func SamplePools(owner *xruntime.Instance, renew bool) (s PoolSample) {
++	var dialers []*dialer
++	activeDialersMu.Lock()
++	for d := range activeDialers {
++		if xruntime.FromContext(d.ctx) == owner {
++			dialers = append(dialers, d)
 +		}
 +	}
-+	globalDialerAccess.Unlock()
++	activeDialersMu.Unlock()
++
++	var drained []*XmuxClient
++	for _, d := range dialers {
++		d.mu.Lock()
++		for _, m := range d.xmux {
++			h := m.health
++			if h == nil || h.owner != owner {
++				continue
++			}
++			s.OK += h.ok.Swap(0)
++			s.Failed += h.failed.Swap(0)
++			s.Fresh += h.fresh.Swap(0)
++			s.Reused += h.reused.Swap(0)
++			s.Slow += h.slow.Swap(0)
++			s.Timeouts += h.timeouts.Swap(0)
++			s.DialMS = max(s.DialMS, h.dialMS.Swap(0))
++			s.TLSMS = max(s.TLSMS, h.tlsMS.Swap(0))
++			s.HeaderMS = max(s.HeaderMS, h.headerMS.Swap(0))
++			for _, x := range m.xmuxClients {
++				if c, ok := x.XmuxConn.(*DefaultDialerClient); ok && !c.IsClosed() && c.suspect.Load() == 0 {
++					s.Available++
++				}
++			}
++			if renew {
++				drained = append(drained, m.xmuxClients...)
++				m.xmuxClients = nil
++				m.health = &PoolHealth{owner: owner}
++			}
++		}
++		d.mu.Unlock()
++	}
 +	for _, x := range drained {
 +		x.NotUsed.Store(true)
 +		x.maybeClose()
 +	}
 +	return
 +}
-diff --git a/app/dns/nameserver_doh.go b/app/dns/nameserver_doh.go
---- a/app/dns/nameserver_doh.go
-+++ b/app/dns/nameserver_doh.go
-@@ -32,13 +32,15 @@
- // which is compatible with traditional dns over udp(RFC1035),
- // thus most of the DOH implementation is copied from udpns.go
- type DoHNameServer struct {
--	cacheController *CacheController
--	clientMu        sync.Mutex
--	httpClient      *http.Client
--	newHTTPClient   func() *http.Client
--	firstTimeout    time.Time
--	dohURL          string
--	clientIP        net.IP
-+	cacheController    *CacheController
-+	clientMu           sync.Mutex
-+	httpClient         *http.Client
-+	newHTTPClient      func() *http.Client
-+	firstTimeout       time.Time
-+	born               time.Time
-+	ok, failed, lastMS int64
-+	dohURL             string
-+	clientIP           net.IP
+diff --git a/transport/internet/splithttp/mux.go b/transport/internet/splithttp/mux.go
+index 6fe585b..c04f01f 100644
+--- a/transport/internet/splithttp/mux.go
++++ b/transport/internet/splithttp/mux.go
+@@ -42,6 +42,7 @@ func (c *XmuxClient) maybeClose() {
  }
  
- // NewDoHNameServer creates DOH/DOHL client object for remote/local resolving.
-@@ -55,6 +57,7 @@
- 		clientIP:        clientIP,
+ type XmuxManager struct {
++	health      *PoolHealth
+ 	xmuxConfig  XmuxConfig
+ 	concurrency int32
+ 	connections int32
+@@ -151,6 +152,26 @@ func (m *XmuxManager) getXmuxClient(ctx context.Context, create bool) *XmuxClien
+ 		return m.newXmuxClient()
  	}
- 	s.newHTTPClient = func() *http.Client { return s.makeHTTPClient(url.Hostname(), dispatcher, h2c) }
-+	s.born = time.Now()
- 	s.httpClient = s.newHTTPClient()
- 	return s
- }
-@@ -249,8 +252,16 @@
- 	req.Header.Set("X-Padding", utils.H2Base62Pad(crypto.RandBetween(100, 1000)))
  
- 	s.clientMu.Lock()
-+	now := time.Now()
-+	var old *http.Client
-+	if !s.born.IsZero() && now.Sub(s.born.Round(0))-now.Sub(s.born) > 5*time.Second {
-+		old = s.rotateLocked()
-+	}
- 	hc := s.httpClient
- 	s.clientMu.Unlock()
-+	if old != nil {
-+		old.CloseIdleConnections()
-+	}
- 	started := time.Now()
- 	response, err := exchangeDOH(hc, req.WithContext(ctx))
- 	s.recordExchange(hc, started, err)
-@@ -265,14 +276,21 @@
- 		s.clientMu.Unlock()
- 		return
- 	}
-+	if !stderrors.Is(err, context.Canceled) {
-+		s.lastMS = time.Since(started).Milliseconds()
-+		if err == nil {
-+			s.ok++
-+		} else {
-+			s.failed++
++	// Within the configured pool, prefer healthy H2 clients with fewer active streams.
++	// If every client is slow, keep the configured bound rather than spawning unlimited dials.
++	if m.health != nil && len(xmuxClients) > 1 {
++		best := int64(1 << 62)
++		candidates := make([]*XmuxClient, 0, len(xmuxClients))
++		for _, x := range xmuxClients {
++			cost := int64(x.Running.Load())
++			if c, ok := x.XmuxConn.(*DefaultDialerClient); ok && c.suspect.Load() > 0 {
++				cost += 1 << 32
++			}
++			if cost < best {
++				best = cost
++				candidates = candidates[:0]
++			}
++			if cost == best {
++				candidates = append(candidates, x)
++			}
 +		}
++		xmuxClients = candidates
 +	}
- 	if err == nil {
- 		s.firstTimeout = time.Time{}
- 	} else if stderrors.Is(err, context.DeadlineExceeded) {
- 		if s.firstTimeout.IsZero() {
- 			s.firstTimeout = time.Now()
- 		} else if started.After(s.firstTimeout) {
--			s.httpClient = s.newHTTPClient()
--			s.firstTimeout = time.Time{}
-+			s.rotateLocked()
- 			s.clientMu.Unlock()
- 			hc.CloseIdleConnections()
- 			errors.LogWarning(context.Background(), "renewing DoH transport after consecutive query timeouts: ", s.Name())
-@@ -301,3 +319,35 @@
- func (s *DoHNameServer) QueryIP(ctx context.Context, domain string, option dns_feature.IPOption) ([]net.IP, uint32, error) {
- 	return queryIP(ctx, s, domain, option)
- }
-+
-+func (s *DoHNameServer) rotateLocked() *http.Client {
-+	old := s.httpClient
-+	s.httpClient = s.newHTTPClient()
-+	s.firstTimeout = time.Time{}
-+	s.born = time.Now()
-+	return old
-+}
-+
-+// Renew only the HTTPS transport. Preserve DNS records, policies and live exchanges.
-+func (d *DNS) SampleDoH(renew bool) (ok, failed, ms int64) {
-+	for _, client := range d.clients {
-+		s, isDoH := client.server.(*DoHNameServer)
-+		if !isDoH {
-+			continue
-+		}
-+		var old *http.Client
-+		s.clientMu.Lock()
-+		ok += s.ok
-+		failed += s.failed
-+		ms = max(ms, s.lastMS)
-+		s.ok, s.failed, s.lastMS = 0, 0, 0
-+		if renew {
-+			old = s.rotateLocked()
-+		}
-+		s.clientMu.Unlock()
-+		if old != nil {
-+			old.CloseIdleConnections()
-+		}
-+	}
-+	return
-+}
+ 	i, _ := rand.Int(rand.Reader, big.NewInt(int64(len(xmuxClients))))
+ 	xmuxClient := xmuxClients[i.Int64()]
+ 	if xmuxClient.leftUsage > 0 {

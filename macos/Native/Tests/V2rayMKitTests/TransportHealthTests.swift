@@ -181,7 +181,7 @@ final class TransportHealthTests: XCTestCase {
         let bundle = URL(fileURLWithPath: path)
         let library = try EmbeddedXray(bundle: bundle)
         let id = UUID()
-        let config = try SettingsValue.parse(#"{"log":{"loglevel":"none"},"outbounds":[{"tag":"proxy","protocol":"blackhole"}]}"#)
+        let config = try SettingsValue.parse(#"{"log":{"loglevel":"none"},"outbounds":[{"tag":"proxy","protocol":"freedom","settings":{"firewall":[{"action":"block"}]}}]}"#)
         try await library.start(config: config, assets: bundle.appendingPathComponent("Contents/Resources/Backend/bin"), sessionID: id)
         do {
             let stale = await library.transportSample(for: UUID(), flags: 7)
