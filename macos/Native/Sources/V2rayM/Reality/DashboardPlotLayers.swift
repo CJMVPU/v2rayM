@@ -260,7 +260,8 @@ struct DashboardTrendPlot: NSViewRepresentable {
             }
             current.resize(bounds.size); old.resize(bounds.size)
         }
-        setScene(sceneOwner)
+        realityAnchor.frame = bounds
+        realityAnchor.configure(scene: sceneOwner, style: .init(shape: .panel(0), color: NSColor(DashboardTheme.background), depth: 0.1, level: 5, insidePage: true))
         updateRealityPlot()
     }
     func update(input: TrendLayerInput, date: Date, ceiling: Double, reveal: Double, opacity: Double,

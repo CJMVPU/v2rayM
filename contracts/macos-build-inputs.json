@@ -15,12 +15,12 @@
     }
   },
   "xrayLibraryPatches": {
-    "darwin-embedded-outbound-lifetime.patch": "62f16086ba00f9786fae2c4e3e5493c865ee575640d0d2beb9cb6f9c1de67ad6",
+    "darwin-embedded-outbound-lifetime.patch": "6f9ca47805a4a4aee9d1175cf04f40152f327dfd8af4244e4aa9e44ed4995246",
     "darwin-embedded-diagnostic-handlers.patch": "d727e51309e8df05833c64d01efbb4b46054f77c7c0a58ae3c6c5614517c0d4a",
     "darwin-embedded-feature-scopes.patch": "ca3c8111682981080c40c2d768ed1437d19ab3693abf7c90b0cdca6878b7c268",
-    "darwin-embedded-log-observer.patch": "6731e5f79c38d441d06d789093cb3e59b9d67cb4a1ebe9150ee5a1b54a008ad8",
-    "darwin-embedded-transport-recovery.patch": "a1f0ca0a1eac6de4347e205d3c9c681b7214afe65ae82d14c1c47f0c8a5cd9a1",
-    "darwin-embedded-wake-recovery.patch": "1f8438c0f26bba8f9962c1732dee05c2720614dc5704ec3b2107bf740d298e18",
-    "darwin-embedded-doh-isolation.patch": "c2adf6c67b5d2cd40dd76c100dbc1435e8b032e6b0e592e3af6edf4d1b659525"
+    "darwin-embedded-log-observer.patch": "9ec00a7ea0806f7c49c603c551d967e8fff569c0efa6d7c46104a227ebac2256",
+    "darwin-embedded-transport-recovery.patch": "e744ba6f89a7ce95e2409a8d0b81220b457f76a44e60f2f4f480b91aed6f039c",
+    "darwin-embedded-wake-recovery.patch": "56dd57ea615a7cab1a55a0f7ed84778a9617042f851e2f615a6b49f4a7d3a84f",
+    "darwin-embedded-doh-isolation.patch": "a0b2707c43c361b748ccc53f2886773a5a1fc79f0a5051b91ed75d02cf6be470"
   }
 }

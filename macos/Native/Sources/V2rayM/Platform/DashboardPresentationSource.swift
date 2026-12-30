@@ -66,7 +66,8 @@ struct DashboardSnapshot: Equatable, Sendable {
         frozenAt = nil
         receivedSamplesSinceResume = false
         refresh()
-        for publisher in [model.objectWillChange, model.telemetry.objectWillChange, model.dashboard.objectWillChange] {
+        for publisher in [model.objectWillChange, model.telemetry.objectWillChange,
+                          model.dashboard.objectWillChange, model.profileState.objectWillChange] {
             subscriptions.append(publisher.sink { [weak self] in self?.scheduleRefresh() })
         }
     }

@@ -1,5 +1,5 @@
 diff --git a/app/dns/nameserver_doh.go b/app/dns/nameserver_doh.go
-index 6aac41c..a9190e0 100644
+index 3e7c36c..dc3e68a 100644
 --- a/app/dns/nameserver_doh.go
 +++ b/app/dns/nameserver_doh.go
 @@ -32,13 +32,15 @@ import (
@@ -49,8 +49,8 @@ index 6aac41c..a9190e0 100644
 +	}
  	started := time.Now()
  	response, err := exchangeDOH(hc, req.WithContext(ctx))
- 	s.recordExchange(hc, started, err)
-@@ -273,14 +284,21 @@ func (s *DoHNameServer) recordExchange(hc *http.Client, started time.Time, err e
+ 	s.recordExchangeContext(ctx, hc, started, err)
+@@ -277,14 +288,21 @@ func (s *DoHNameServer) recordExchangeContext(ctx context.Context, hc *http.Clie
  		s.clientMu.Unlock()
  		return
  	}
@@ -73,8 +73,8 @@ index 6aac41c..a9190e0 100644
 +			s.rotateLocked()
  			s.clientMu.Unlock()
  			hc.CloseIdleConnections()
- 			errors.LogWarning(context.Background(), "renewing DoH transport after consecutive query timeouts: ", s.Name())
-@@ -309,3 +327,35 @@ func exchangeDOH(hc *http.Client, req *http.Request) ([]byte, error) {
+ 			errors.LogWarning(ctx, "renewing DoH transport after consecutive query timeouts: ", s.Name())
+@@ -313,3 +331,35 @@ func exchangeDOH(hc *http.Client, req *http.Request) ([]byte, error) {
  func (s *DoHNameServer) QueryIP(ctx context.Context, domain string, option dns_feature.IPOption) ([]net.IP, uint32, error) {
  	return queryIP(ctx, s, domain, option)
  }
@@ -303,7 +303,7 @@ index 0b55e23..d5a6e9c 100644
 +	w.cancel = nil
 +}
 diff --git a/transport/internet/splithttp/dialer.go b/transport/internet/splithttp/dialer.go
-index 9066824..de01e9c 100644
+index 9066824..3e6b71f 100644
 --- a/transport/internet/splithttp/dialer.go
 +++ b/transport/internet/splithttp/dialer.go
 @@ -24,6 +24,7 @@ import (
@@ -314,10 +314,23 @@ index 9066824..de01e9c 100644
  	"github.com/xtls/xray-core/transport/internet"
  	"github.com/xtls/xray-core/transport/internet/browser_dialer"
  	"github.com/xtls/xray-core/transport/internet/hysteria/congestion"
-@@ -47,15 +48,28 @@ type dialer struct {
+@@ -47,15 +48,43 @@ type dialer struct {
  	xmux   map[dialerConf]*XmuxManager
  }
  
++type diagnosticProbeKey struct{}
++
++// WithDiagnosticProbe marks transient diagnostic probe contexts so their XHTTP
++// dialers do not register into serving health metrics or wake-recovery drains.
++func WithDiagnosticProbe(ctx context.Context) context.Context {
++	return context.WithValue(ctx, diagnosticProbeKey{}, true)
++}
++
++func isDiagnosticProbe(ctx context.Context) bool {
++	v, _ := ctx.Value(diagnosticProbeKey{}).(bool)
++	return v
++}
++
 +var (
 +	activeDialersMu sync.Mutex
 +	activeDialers   = make(map[*dialer]struct{})
@@ -331,9 +344,11 @@ index 9066824..de01e9c 100644
  		xmux:     make(map[dialerConf]*XmuxManager),
 -	}, nil
 +	}
-+	activeDialersMu.Lock()
-+	activeDialers[d] = struct{}{}
-+	activeDialersMu.Unlock()
++	if !isDiagnosticProbe(ctx) {
++		activeDialersMu.Lock()
++		activeDialers[d] = struct{}{}
++		activeDialersMu.Unlock()
++	}
 +	return d, nil
  }
  
@@ -345,7 +360,7 @@ index 9066824..de01e9c 100644
  	d.mu.Lock()
  	d.closed = true
  	managers := d.xmux
-@@ -97,6 +111,7 @@ func (d *dialer) getHTTPClient(ctx context.Context, dest net.Destination, stream
+@@ -97,6 +126,7 @@ func (d *dialer) getHTTPClient(ctx context.Context, dest net.Destination, stream
  		}
  
  		var h2Config *http.HTTP2Config
@@ -353,11 +368,13 @@ index 9066824..de01e9c 100644
  		version := decideHTTPVersion(tls.ConfigFromStreamSettings(streamSettings), realityConfig)
  		if version == "2" || version == "auto" {
  			var err error
-@@ -104,11 +119,15 @@ func (d *dialer) getHTTPClient(ctx context.Context, dest net.Destination, stream
+@@ -104,11 +134,17 @@ func (d *dialer) getHTTPClient(ctx context.Context, dest net.Destination, stream
  			if err != nil {
  				return nil, nil, err
  			}
-+			health = &PoolHealth{owner: xruntime.FromContext(d.ctx)}
++			if !isDiagnosticProbe(d.ctx) {
++				health = &PoolHealth{owner: xruntime.FromContext(d.ctx)}
++			}
  		}
  
  		xmuxManager = NewXmuxManager(xmuxConfig, func() XmuxConn {
@@ -370,7 +387,7 @@ index 9066824..de01e9c 100644
  		d.xmux[key] = xmuxManager
  	}
  
-@@ -154,13 +173,24 @@ func createHTTPClient(parentCtx context.Context, dest net.Destination, streamSet
+@@ -154,13 +190,24 @@ func createHTTPClient(parentCtx context.Context, dest net.Destination, streamSet
  
  	transportConfig := streamSettings.ProtocolSettings.(*Config)
  
@@ -395,7 +412,7 @@ index 9066824..de01e9c 100644
  		if realityConfig != nil {
  			return reality.UClient(conn, realityConfig, ctxInner, dest)
  		}
-@@ -305,6 +335,10 @@ func createHTTPClient(parentCtx context.Context, dest net.Destination, streamSet
+@@ -305,6 +352,10 @@ func createHTTPClient(parentCtx context.Context, dest net.Destination, streamSet
  
  	client.client = &http.Client{Transport: transport}
  	if httpVersion == "2" || httpVersion == "auto" {
@@ -406,7 +423,7 @@ index 9066824..de01e9c 100644
  		client.responseHeaderTimeout = 30 * time.Second
  	}
  	return client
-@@ -609,3 +643,71 @@ func (w uploadWriter) Write(b []byte) (int, error) {
+@@ -609,3 +660,71 @@ func (w uploadWriter) Write(b []byte) (int, error) {
  	}
  	return writed, nil
  }

@@ -3,7 +3,8 @@
 set -u
 repo_root="$(cd -- "$(dirname -- "$0")/.." && pwd)"
 cd "$repo_root" || exit 1
-app_version="$(cat "$repo_root/VERSION")"
+app_version="$(cat "$repo_root/VERSION")" || exit 1
+[[ -n "$app_version" ]] || exit 1
 pin="$repo_root/contracts/macos-build-inputs.json"
 xray_version=$(plutil -extract xray.version raw "$pin") || exit 1
 marker=$(plutil -extract xray.buildMarker raw "$pin") || exit 1

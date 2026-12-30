@@ -2,4 +2,7 @@
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 export V2RAYM_PROJECT_ROOT="$repo"
+if [[ -n "${V2RAYM_PROJECT_TOOL_BIN:-}" && -x "$V2RAYM_PROJECT_TOOL_BIN" ]]; then
+  exec "$V2RAYM_PROJECT_TOOL_BIN" "$@"
+fi
 exec swift run --quiet --configuration release --package-path "$repo/scripts/ProjectTools" ProjectTool "$@"

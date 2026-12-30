@@ -91,121 +91,31 @@ struct NativeGeoAssets {
             guard let url = URL(string: pattern.replacingOccurrences(of: "{0}", with: name)),
                   ["https", "http"].contains(url.scheme?.lowercased()), url.host != nil else { throw ClientFailure("geo_source_invalid") }
             await progress(i, 0, nil)
-            let transfer = GeoFileDownload(destination: dir.appendingPathComponent(name + ".dat")) { received, total in
-                await progress(i, received, total)
+            let fileName = name + ".dat"
+            let failed: @Sendable (String) -> ClientFailure = { reason in
+                ClientFailure("geo_download_failed", "\(fileName)\(reason)")
             }
-            try await transfer.run(url: url, configuration: config)
+            let transfer = ChunkedHTTPDownload(
+                destination: .atomicFile(dir.appendingPathComponent(fileName)),
+                policy: .init(
+                    maximumBytes: Int64(HelperContract.resourceBytes),
+                    allowRedirects: true,
+                    requireNonEmpty: true,
+                    httpStatusError: { status in
+                        failed(status.map { " 下载失败（HTTP \($0)）。" } ?? " 的下载响应无效。")
+                    },
+                    tooLargeError: { failed(" 超过单个规则文件的大小上限。") },
+                    ioError: { failed(" 无法写入规则文件。") },
+                    emptyError: { failed(" 下载内容为空。") },
+                    networkError: { error in
+                        let code = (error as NSError).code
+                        return failed(code == NSURLErrorTimedOut ? " 下载超时。" : " 网络下载失败（错误码 \(code)）。")
+                    }
+                ),
+                progress: { received, total in await progress(i, received, total) }
+            )
+            _ = try await transfer.run(request: URLRequest(url: url), configuration: config)
             await progress(i + 1, 0, nil)
         }
-    }
-}
-
-private final class GeoFileDownload: NSObject, URLSessionDataDelegate, @unchecked Sendable {
-    private let destination: URL
-    private let publish: @Sendable (Int64, Int64?) async -> Void
-    // The session's serial delegate queue owns all mutable state, including cancellation.
-    private var completion: CheckedContinuation<Void, Error>?
-    private var cancelled = false
-    private var failure: ClientFailure?
-    private var output: FileHandle?
-    private var received: Int64 = 0
-    private var expected: Int64?
-    private var partial: URL { destination.appendingPathExtension("partial") }
-    private var lastProgress: TimeInterval = -.infinity
-
-    init(destination: URL, publish: @escaping @Sendable (Int64, Int64?) async -> Void) {
-        self.destination = destination
-        self.publish = publish
-    }
-
-    private func failed(_ reason: String) -> ClientFailure {
-        ClientFailure("geo_download_failed", "\(destination.lastPathComponent)\(reason)")
-    }
-
-    func run(url: URL, configuration: URLSessionConfiguration) async throws {
-        let queue = OperationQueue()
-        queue.maxConcurrentOperationCount = 1
-        let session = URLSession(configuration: configuration, delegate: self, delegateQueue: queue)
-        let task = session.dataTask(with: url)
-        defer { session.invalidateAndCancel() }
-        try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { (pending: CheckedContinuation<Void, Error>) in
-                queue.addOperation {
-                    guard !self.cancelled else { pending.resume(throwing: CancellationError()); return }
-                    self.completion = pending
-                    task.resume()
-                }
-            }
-        } onCancel: {
-            queue.addOperation {
-                self.cancelled = true
-                session.invalidateAndCancel()
-            }
-        }
-        try Task.checkCancellation()
-    }
-
-    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
-                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            let status = (response as? HTTPURLResponse)?.statusCode
-            failure = failed(status.map { " 下载失败（HTTP \($0)）。" } ?? " 的下载响应无效。")
-            completionHandler(.cancel)
-            return
-        }
-        guard response.expectedContentLength <= Int64(HelperContract.resourceBytes) else {
-            failure = failed(" 超过单个规则文件的大小上限。")
-            completionHandler(.cancel)
-            return
-        }
-        expected = response.expectedContentLength > 0 ? response.expectedContentLength : nil
-        guard FileManager.default.createFile(atPath: partial.path, contents: nil),
-              let handle = try? FileHandle(forWritingTo: partial) else {
-            failure = failed(" 无法写入规则文件。")
-            completionHandler(.cancel)
-            return
-        }
-        output = handle
-        lastProgress = ProcessInfo.processInfo.systemUptime
-        Task { [expected] in await publish(0, expected) }
-        completionHandler(.allow)
-    }
-
-    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-        guard !cancelled, failure == nil, let output else { return }
-        received += Int64(data.count)
-        guard received <= Int64(HelperContract.resourceBytes) else {
-            failure = failed(" 超过单个规则文件的大小上限。")
-            dataTask.cancel()
-            return
-        }
-        do { try output.write(contentsOf: data) } catch {
-            failure = failed(" 无法写入规则文件。")
-            dataTask.cancel()
-            return
-        }
-        let now = ProcessInfo.processInfo.systemUptime
-        guard now - lastProgress >= 0.08 else { return }
-        lastProgress = now
-        Task { [received, expected] in await publish(received, expected) }
-    }
-
-    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        guard let pending = completion else { return }
-        completion = nil
-        do {
-            try output?.close()
-            if !cancelled && failure == nil && error == nil {
-                if received == 0 { failure = failed(" 下载内容为空。") }
-                else { try FileManager.default.moveItem(at: partial, to: destination) }
-            }
-        } catch { failure = failed(" 无法写入规则文件。") }
-        try? FileManager.default.removeItem(at: partial)
-        if cancelled { pending.resume(throwing: CancellationError()) }
-        else if let failure { pending.resume(throwing: failure) }
-        else if let error {
-            let code = (error as NSError).code
-            pending.resume(throwing: failed(code == NSURLErrorTimedOut ? " 下载超时。" : " 网络下载失败（错误码 \(code)）。"))
-        } else { pending.resume() }
     }
 }

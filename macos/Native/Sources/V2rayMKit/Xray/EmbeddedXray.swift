@@ -185,16 +185,22 @@ public actor EmbeddedXray {
         if owner == id { try stop() }
     }
 
-    func measure(id: UUID, configuration: SettingsValue, assets: URL, request: SettingsValue) async throws -> SettingsValue {
-        let key = id.uuidString, input = try request.json()
+    nonisolated func measure(id: UUID, configuration: SettingsValue, assets: URL, request: SettingsValue) async throws -> SettingsValue {
+        let key = id.uuidString, input = try request.json(), configJSON = try configuration.json(), assetsPath = assets.path
         try Task.checkCancellation()
-        if let error = openProbe(key, try configuration.json(), assets.path) {
-            defer { release(error) }
-            throw ClientFailure("speedtest_invalid_profile", Self.safeDiagnostic(String(cString: error)))
+        // Run open/measure/close off the actor and cooperative pool so concurrent probes
+        // never stall live traffic counters or log draining.
+        let open = openProbe, measure = measureProbe, close = closeProbe, free = release
+        let openError: String? = await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .utility).async {
+                guard let error = open(key, configJSON, assetsPath) else { continuation.resume(returning: nil); return }
+                defer { free(error) }
+                continuation.resume(returning: Self.safeDiagnostic(String(cString: error)))
+            }
         }
-        // The Go call can block in a network read. Keep both the actor and Swift's
-        // cooperative executors available for mode switches and cancellation.
-        let measure = measureProbe, close = closeProbe, free = release
+        if let openError {
+            throw ClientFailure("speedtest_invalid_profile", openError)
+        }
         let output: String? = await withTaskCancellationHandler { @Sendable in
             await withCheckedContinuation { continuation in
                 DispatchQueue.global(qos: .utility).async {
@@ -207,9 +213,15 @@ public actor EmbeddedXray {
         } onCancel: {
             DispatchQueue.global(qos: .utility).async { if let error = close(key) { free(error) } }
         }
-        if let error = close(key) {
-            defer { free(error) }
-            throw ClientFailure("speedtest_stop_failed", String(cString: error))
+        let closeError: String? = await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .utility).async {
+                guard let error = close(key) else { continuation.resume(returning: nil); return }
+                defer { free(error) }
+                continuation.resume(returning: String(cString: error))
+            }
+        }
+        if let closeError {
+            throw ClientFailure("speedtest_stop_failed", closeError)
         }
         try Task.checkCancellation()
         guard let output else { return .object(["delay": .number(-1)]) }

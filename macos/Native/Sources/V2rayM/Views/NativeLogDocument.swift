@@ -61,7 +61,7 @@ import V2rayMKit
          canPresent: @escaping (NSWindow?) -> Bool = { _ in true }) {
         self.now = now; self.reduceMotion = reduceMotion; self.automaticallyTick = automaticallyTick
         self.canPresent = canPresent
-        let font = NSFont(name: "LXGWWenKaiMono-Medium", size: 11) ?? .monospacedSystemFont(ofSize: 11, weight: .medium)
+        let font = NSFont(name: AppFont.postScriptName, size: 11) ?? .monospacedSystemFont(ofSize: 11, weight: .medium)
         self.font = font
         let lineHeight = ceil(NSLayoutManager().defaultLineHeight(for: font)) + 3
         self.lineHeight = lineHeight
@@ -221,6 +221,7 @@ import V2rayMKit
     private var previousPosition: HistoryPosition?
     private var previous: [LogEntry] = []
     private var extents = ArraySlice<Extent>()
+    private var maxLineWidth: CGFloat = 0
     private var totalUTF16 = 0
     private lazy var measureAttributes: [NSAttributedString.Key: Any] = [.font: font]
     private lazy var asciiAdvance: CGFloat? = font.isFixedPitch ? ("0" as NSString).size(withAttributes: measureAttributes).width : nil
@@ -264,9 +265,11 @@ import V2rayMKit
         let cut = expired.reduce(0) { $0 + $1.characters }
         let removedLines = expired.reduce(0) { $0 + $1.lines }
         let removedHeight = CGFloat(removedLines) * lineHeight
+        let evictedMax = expired.contains { $0.width >= maxLineWidth && maxLineWidth > 0 }
         extents.removeFirst(removed)
         if extents.startIndex > max(1024, extents.count) { extents = ArraySlice(Array(extents)) }
         totalUTF16 -= cut
+        if evictedMax { maxLineWidth = extents.lazy.map(\.width).max() ?? 0 }
 
         var appendedLines: [LogDisplayLine] = []
         let addedSlice = entries.dropFirst(shared)
@@ -281,6 +284,7 @@ import V2rayMKit
                 appendedLines.append(LogDisplayLine(text: message, kind: kind, rawUTF16Start: totalUTF16, utf16Length: length, width: width))
                 totalUTF16 += length
                 extents.append(Extent(characters: length, lines: 1, width: width))
+                if width > maxLineWidth { maxLineWidth = width }
             } else {
                 let content = (message + "\n") as NSString
                 var offset = 0, widest: CGFloat = 0, lineCount = 0
@@ -297,6 +301,7 @@ import V2rayMKit
                     offset = next
                 }
                 extents.append(Extent(characters: content.length, lines: lineCount, width: widest))
+                if widest > maxLineWidth { maxLineWidth = widest }
             }
         }
         if shared == 0 && removed == previous.count {
@@ -308,7 +313,7 @@ import V2rayMKit
 
         let inset = textView.textContainerInset
         let contentHeight = CGFloat(textView.lineCount) * lineHeight + inset.height * 2
-        let contentWidth = ceil(extents.lazy.map(\.width).max() ?? 0) + inset.width * 2
+        let contentWidth = ceil(maxLineWidth) + inset.width * 2
         canvas.setDocumentSize(NSSize(width: contentWidth, height: contentHeight))
         let size = canvas.frame.size
         if removedHeight > 0 { logScrollView.wheel.compensateForRemovedHeight(removedHeight) }

@@ -91,4 +91,18 @@ final class SessionRecoveryStoreTests: XCTestCase {
         XCTAssertEqual(store.status(second).code, "session_cleanup_pending")
         XCTAssertEqual(store.status(first).code, "session_cleanup_unknown")
     }
+
+    func testCorruptReceiptArchiveIsQuarantinedInsteadOfBrickingStartup() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try SessionRecoveryStore(directory: root), token = UUID().uuidString
+        XCTAssertTrue(try store.begin(token))
+        try store.finish(token, confirmed: true)
+        let archive = root.appendingPathComponent("completed.json")
+        try Data("{truncated".utf8).write(to: archive)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: archive.path)
+        let recovered = try SessionRecoveryStore(directory: root)
+        XCTAssertEqual(recovered.status(token).code, "session_cleanup_unknown")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent("completed.json.corrupt").path))
+    }
 }

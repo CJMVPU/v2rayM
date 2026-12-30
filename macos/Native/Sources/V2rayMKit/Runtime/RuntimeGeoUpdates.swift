@@ -65,12 +65,17 @@ extension NativeRuntimeHost {
                     try? geoAssets.cleanUnused()
                 } catch {
                     let cause = error
-                    try await Task {
-                        if reconnect { try await self.disconnect() }
-                        try await self.store.recoverEdit(keepJournal: true)
-                        if reconnect, let old { try await self.launchSelected(id: old.id) }
-                        try await self.store.finishEdit()
-                    }.value
+                    do {
+                        try await Task {
+                            if reconnect { try await self.disconnect() }
+                            try await self.store.recoverEdit(keepJournal: true)
+                            if reconnect, let old { try await self.launchSelected(id: old.id) }
+                            try await self.store.finishEdit()
+                        }.value
+                    } catch let rollback {
+                        throw ClientFailure((cause as? ClientFailure)?.code ?? (rollback as? ClientFailure)?.code ?? "runtime_cleanup_failed",
+                                            cause.localizedDescription + " · " + rollback.localizedDescription)
+                    }
                     throw cause
                 }
             }
@@ -129,10 +134,15 @@ extension NativeRuntimeHost {
                 let cause = error
                 if let old {
                     publish("rolling-back")
-                    try await Task {
-                        try await self.disconnect()
-                        try await self.launchSelected(id: old.id)
-                    }.value
+                    do {
+                        try await Task {
+                            try await self.disconnect()
+                            try await self.launchSelected(id: old.id)
+                        }.value
+                    } catch let rollback {
+                        throw ClientFailure((cause as? ClientFailure)?.code ?? (rollback as? ClientFailure)?.code ?? "runtime_cleanup_failed",
+                                            cause.localizedDescription + " · " + rollback.localizedDescription)
+                    }
                 }
                 throw cause
             }

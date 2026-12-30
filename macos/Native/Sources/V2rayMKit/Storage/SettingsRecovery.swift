@@ -26,8 +26,7 @@ extension NativeConfigurationStore {
             let dns = regional == nil ? nil : try db.query("SELECT * FROM DNSItem ORDER BY rowid")
             return EditSnapshot(settings: try readSettings(), table: table, rows: rows, regional: regional, regionalDNS: dns)
         }
-        try JSONEncoder().encode(snapshot).write(to: editJournal, options: .atomic)
-        try FileManager.default.setAttributes([.posixPermissions:0o600], ofItemAtPath:editJournal.path)
+        try PrivateFileWriter.write(try JSONEncoder().encode(snapshot), to: editJournal)
     }
 
     func finishEdit() throws { try FileManager.default.removeItem(at: editJournal) }

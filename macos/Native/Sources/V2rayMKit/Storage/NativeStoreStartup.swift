@@ -11,8 +11,7 @@ extension NativeConfigurationStore {
         statusCache.settings = nil
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        try encoder.encode(settings).write(to: settingsURL, options: .atomic)
-        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: settingsURL.path)
+        try PrivateFileWriter.write(try encoder.encode(settings), to: settingsURL)
     }
 
     func builtin(_ name: String) throws -> SettingsValue {
@@ -92,7 +91,7 @@ extension NativeConfigurationStore {
             _ = try db.query("DELETE FROM ServerStatItem WHERE COALESCE(DateNow,0) < ?", [.integer(currentMonth.start)])
         }
         lastPrunedMonthStart = try Self.statisticsMonthBounds(Date()).start
-        try FileProfileImport.prune(databaseURL.deletingLastPathComponent(), db: db)
+        try FileProfileImport.prune(databaseURL.deletingLastPathComponent(), db: db, protected: protectedImportFiles)
         if !exists || settings != original { try writeSettings(settings) }
     }
 }

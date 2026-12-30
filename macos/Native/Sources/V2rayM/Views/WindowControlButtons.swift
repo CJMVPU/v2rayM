@@ -7,7 +7,7 @@ struct WindowControlButtons: NSViewRepresentable {
     static let diameter: CGFloat = 16
     func makeNSView(context: Context) -> ControlsView { ControlsView() }
     func updateNSView(_ view: ControlsView, context: Context) {
-        for button in view.subviews.compactMap({ $0 as? RoundButton }) {
+        for button in view.subviews.compactMap({ $0 as? RoundButton }) where button.sceneOwner !== scene {
             button.sceneOwner = scene
             button.updateSurface(animated: false)
         }
@@ -100,7 +100,7 @@ struct WindowControlButtons: NSViewRepresentable {
         override func updateTrackingAreas() {
             super.updateTrackingAreas()
             if let hoverTracking { removeTrackingArea(hoverTracking) }
-            let area = NSTrackingArea(rect: bounds, options: [.activeAlways, .mouseEnteredAndExited, .mouseMoved, .inVisibleRect], owner: self)
+            let area = NSTrackingArea(rect: bounds, options: [.activeAlways, .mouseEnteredAndExited, .inVisibleRect], owner: self)
             addTrackingArea(area); hoverTracking = area
             updateHoverFromPointer()
         }
@@ -134,7 +134,6 @@ struct WindowControlButtons: NSViewRepresentable {
             pressed = flag
             updateSurface(animated: false)
         }
-        override func mouseMoved(with event: NSEvent) { updateHoverFromPointer() }
         override func mouseEntered(with event: NSEvent) { setHovered(true) }
         override func mouseExited(with event: NSEvent) { setHovered(false) }
         override func draw(_ dirtyRect: NSRect) {}

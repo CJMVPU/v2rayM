@@ -1,5 +1,5 @@
 diff --git a/app/dns/dns.go b/app/dns/dns.go
-index 80fedd5..74d714b 100644
+index 80fedd5..9dc6b34 100644
 --- a/app/dns/dns.go
 +++ b/app/dns/dns.go
 @@ -8,6 +8,7 @@ import (
@@ -29,24 +29,21 @@ index 80fedd5..74d714b 100644
  
  		if len(ips) > 0 {
  			return ips, ttl, nil
-@@ -455,11 +461,12 @@ func (s *DNS) parallelQuery(ctx context.Context, domain string, option dns.IPOpt
- 	var errs []error
- 	clients := s.sortClients(domain)
+@@ -457,9 +463,11 @@ func (s *DNS) parallelQuery(ctx context.Context, domain string, option dns.IPOpt
  
--	queryCtx, cancel := context.WithCancel(ctx)
--	defer cancel()
+ 	queryCtx, cancel := context.WithCancel(ctx)
+ 	defer cancel()
 -	resultsChan := asyncQueryAll(domain, option, clients, queryCtx)
 -
-+	baseCtx := s.ctx
-+	if baseCtx == nil {
-+		baseCtx = ctx
-+	}
++	// Preserve caller context values (including dnsKey{}) while letting DoH losers
++	// finish timeout accounting independently of fast sibling cancellation.
++	dohBase := context.WithoutCancel(ctx)
  	groups, groupOf := makeGroups( /*s.ctx,*/ clients)
-+	resultsChan := s.asyncQueryAll(domain, option, clients, baseCtx, groups, groupOf)
++	resultsChan := s.asyncQueryAll(domain, option, clients, queryCtx, dohBase, groups, groupOf)
  	results := make([]*queryResult, len(clients))
  	pending := make([]int, len(groups))
  	for gi, g := range groups {
-@@ -519,17 +526,61 @@ type queryResult struct {
+@@ -519,30 +527,84 @@ type queryResult struct {
  	index int
  }
  
@@ -90,7 +87,7 @@ index 80fedd5..74d714b 100644
 +	}
 +}
 +
-+func (s *DNS) asyncQueryAll(domain string, option dns.IPOption, clients []*Client, ctx context.Context, groups []group, groupOf []int) chan queryResult {
++func (s *DNS) asyncQueryAll(domain string, option dns.IPOption, clients []*Client, ctx context.Context, dohBase context.Context, groups []group, groupOf []int) chan queryResult {
  	if len(clients) == 0 {
  		ch := make(chan queryResult)
  		close(ch)
@@ -109,7 +106,22 @@ index 80fedd5..74d714b 100644
  			ch <- queryResult{err: dns.ErrEmptyResponse, index: i}
  			continue
  		}
-@@ -542,7 +593,8 @@ func asyncQueryAll(domain string, option dns.IPOption, clients []*Client, ctx co
+ 
+ 		go func(i int, c *Client) {
+ 			qctx := ctx
++			if _, isDoH := c.server.(*DoHNameServer); isDoH {
++				var cancel context.CancelFunc
++				qctx, cancel = context.WithCancel(dohBase)
++				defer cancel()
++				if s.ctx != nil {
++					stop := context.AfterFunc(s.ctx, cancel)
++					defer stop()
++				}
++			}
+ 			if !c.server.IsDisableCache() {
+-				nctx, cancel := context.WithTimeout(ctx, c.timeoutMs*2)
++				nctx, cancel := context.WithTimeout(qctx, c.timeoutMs*2)
+ 				qctx = nctx
  				defer cancel()
  			}
  			ips, ttl, err := c.QueryIP(qctx, domain, option)
@@ -147,7 +159,7 @@ index d87ea6c..3bed4c0 100644
  	if ttl > 0 {
  		rTTL = uint32(ttl)
 diff --git a/app/dns/nameserver_doh.go b/app/dns/nameserver_doh.go
-index a9190e0..0f870de 100644
+index dc3e68a..1b2a0db 100644
 --- a/app/dns/nameserver_doh.go
 +++ b/app/dns/nameserver_doh.go
 @@ -10,6 +10,7 @@ import (
@@ -158,11 +170,12 @@ index a9190e0..0f870de 100644
  	"time"
  
  	dns_feature "github.com/xtls/xray-core/app/dns/types"
-@@ -32,9 +33,10 @@ import (
+@@ -32,9 +33,11 @@ import (
  // which is compatible with traditional dns over udp(RFC1035),
  // thus most of the DOH implementation is copied from udpns.go
  type DoHNameServer struct {
 +	pool               *dohPool
++	closed             bool
 +	joined, renewals   int64
  	cacheController    *CacheController
  	clientMu           sync.Mutex
@@ -170,11 +183,12 @@ index a9190e0..0f870de 100644
  	newHTTPClient      func() *http.Client
  	firstTimeout       time.Time
  	born               time.Time
-@@ -46,10 +48,13 @@ type DoHNameServer struct {
+@@ -46,10 +49,14 @@ type DoHNameServer struct {
  // Close implements common.Closable.
  func (s *DoHNameServer) Close() error {
  	s.clientMu.Lock()
 -	hc := s.httpClient
++	s.closed = true
 +	pool := s.pool
  	s.clientMu.Unlock()
 -	if hc != nil {
@@ -187,7 +201,7 @@ index a9190e0..0f870de 100644
  	}
  	return s.cacheController.Close()
  }
-@@ -69,7 +74,7 @@ func NewDoHNameServer(url *url.URL, dispatcher routing.Dispatcher, h2c bool, dis
+@@ -69,7 +76,7 @@ func NewDoHNameServer(url *url.URL, dispatcher routing.Dispatcher, h2c bool, dis
  	}
  	s.newHTTPClient = func() *http.Client { return s.makeHTTPClient(url.Hostname(), dispatcher, h2c) }
  	s.born = time.Now()
@@ -196,7 +210,7 @@ index a9190e0..0f870de 100644
  	return s
  }
  
-@@ -188,6 +193,11 @@ func (s *DoHNameServer) sendQuery(ctx context.Context, noResponseErrCh chan<- er
+@@ -188,6 +195,11 @@ func (s *DoHNameServer) sendQuery(ctx context.Context, noResponseErrCh chan<- er
  		return
  	}
  
@@ -208,7 +222,7 @@ index a9190e0..0f870de 100644
  	var deadline time.Time
  	if d, ok := ctx.Deadline(); ok {
  		deadline = d
-@@ -242,7 +252,9 @@ func (s *DoHNameServer) sendQuery(ctx context.Context, noResponseErrCh chan<- er
+@@ -242,7 +254,9 @@ func (s *DoHNameServer) sendQuery(ctx context.Context, noResponseErrCh chan<- er
  				}
  				return
  			}
@@ -219,7 +233,7 @@ index a9190e0..0f870de 100644
  		}(req)
  	}
  }
-@@ -259,19 +271,20 @@ func (s *DoHNameServer) dohHTTPSContext(ctx context.Context, b []byte) ([]byte,
+@@ -259,19 +273,20 @@ func (s *DoHNameServer) dohHTTPSContext(ctx context.Context, b []byte) ([]byte,
  	utils.TryDefaultHeadersWith(req.Header, "fetch")
  	req.Header.Set("X-Padding", utils.H2Base62Pad(crypto.RandBetween(100, 1000)))
  
@@ -247,24 +261,27 @@ index a9190e0..0f870de 100644
 +			f.timedOut.Store(true)
 +		}
 +	}
- 	s.recordExchange(hc, started, err)
+ 	s.recordExchangeContext(ctx, hc, started, err)
  	return response, err
  }
-@@ -280,7 +293,7 @@ func (s *DoHNameServer) dohHTTPSContext(ctx context.Context, b []byte) ([]byte,
- // must not retire a resolver. Late results from a drained pool are irrelevant.
- func (s *DoHNameServer) recordExchange(hc *http.Client, started time.Time, err error) {
+@@ -284,7 +299,7 @@ func (s *DoHNameServer) recordExchange(hc *http.Client, started time.Time, err e
+ 
+ func (s *DoHNameServer) recordExchangeContext(ctx context.Context, hc *http.Client, started time.Time, err error) {
  	s.clientMu.Lock()
 -	if hc != s.httpClient {
-+	if hc != s.pool.client {
++	if s.closed || hc != s.pool.client {
  		s.clientMu.Unlock()
  		return
  	}
-@@ -329,14 +342,150 @@ func (s *DoHNameServer) QueryIP(ctx context.Context, domain string, option dns_f
+@@ -333,14 +348,163 @@ func (s *DoHNameServer) QueryIP(ctx context.Context, domain string, option dns_f
  }
  
  func (s *DoHNameServer) rotateLocked() *http.Client {
 -	old := s.httpClient
 -	s.httpClient = s.newHTTPClient()
++	if s.closed {
++		return nil
++	}
 +	old := s.pool.client
 +	s.pool.cancel()
 +	s.pool = newDoHPool(s.newHTTPClient())
@@ -295,7 +312,7 @@ index a9190e0..0f870de 100644
 +	s.clientMu.Lock()
 +	now := time.Now()
 +	var old *http.Client
-+	if !s.born.IsZero() && now.Sub(s.born.Round(0))-now.Sub(s.born) > 5*time.Second {
++	if !s.closed && !s.born.IsZero() && now.Sub(s.born.Round(0))-now.Sub(s.born) > 5*time.Second {
 +		old = s.rotateLocked()
 +	}
 +	pool := s.pool
@@ -320,7 +337,7 @@ index a9190e0..0f870de 100644
 +func (s *DoHNameServer) joinFlight(ctx context.Context, pool *dohPool, key, fqdn string, option dns_feature.IPOption, previous *dohFlight) (*dohFlight, bool) {
 +	s.clientMu.Lock()
 +	defer s.clientMu.Unlock()
-+	if s.pool != pool || ctx.Err() != nil {
++	if s.closed || s.pool != pool || ctx.Err() != nil {
 +		return nil, false
 +	}
 +	if previous != nil && previous.retry != nil {
@@ -331,8 +348,18 @@ index a9190e0..0f870de 100644
 +	if !joined {
 +		f = &dohFlight{done: make(chan struct{})}
 +		pool.queries[key] = f
++		deadline, hasDeadline := ctx.Deadline()
 +		go func() {
-+			query, cancel := context.WithCancel(context.WithValue(context.WithValue(ctx, dohPoolKey{}, pool), dohFlightKey{}, f))
++			// Detach leader cancellation so canceling one caller does not abort concurrent
++			// followers, while preserving context values and bounded flight deadline.
++			base := context.WithValue(context.WithValue(context.WithoutCancel(ctx), dohPoolKey{}, pool), dohFlightKey{}, f)
++			var query context.Context
++			var cancel context.CancelFunc
++			if hasDeadline {
++				query, cancel = context.WithDeadline(base, deadline)
++			} else {
++				query, cancel = context.WithCancel(base)
++			}
 +			stop := context.AfterFunc(pool.ctx, cancel)
 +			defer stop()
 +			defer cancel()
@@ -413,7 +440,7 @@ index a9190e0..0f870de 100644
  func (d *DNS) SampleDoH(renew bool) (ok, failed, ms int64) {
  	for _, client := range d.clients {
  		s, isDoH := client.server.(*DoHNameServer)
-@@ -359,3 +508,18 @@ func (d *DNS) SampleDoH(renew bool) (ok, failed, ms int64) {
+@@ -363,3 +527,18 @@ func (d *DNS) SampleDoH(renew bool) (ok, failed, ms int64) {
  	}
  	return
  }

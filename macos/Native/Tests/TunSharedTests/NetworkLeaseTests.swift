@@ -110,12 +110,30 @@ final class NetworkLeaseTests: XCTestCase {
         func validate(_ address: String) throws {
             _ = try TunnelNetworkPlan(token: UUID(), mtu: 1500, gateway: address, routes: []).validated()
         }
-        for address in ["0.0.0.0/8", "127.0.0.1/8", "224.0.0.1/24", "172.18.0.3/30", "172.18.0.1/31"] {
+        for address in ["0.0.0.0/8", "0.0.0.1/24", "127.0.0.1/8", "169.254.0.1/16", "224.0.0.1/24", "172.18.0.0/30", "172.18.0.2/30", "172.18.0.3/30", "172.18.0.1/31"] {
             XCTAssertThrowsError(try validate(address), address)
         }
         for address in ["172.18.0.1/30", "10.0.0.0/31", "192.0.2.254/23"] {
             XCTAssertNoThrow(try validate(address), address)
         }
+        for badRoute in ["127.0.0.0/8", "0.0.0.0/8", "169.254.0.0/16", "224.0.0.0/4", "fe80::/10", "ff00::/8", "::1/128"] {
+            XCTAssertThrowsError(try TunnelNetworkPlan(token: UUID(), mtu: 1500, gateway: "172.18.0.1/30", routes: [badRoute]).validated(), badRoute)
+        }
+    }
+
+    func testDNSCleanupReopensSessionAfterConfigdRestart() throws {
+        var reopened = false
+        try TemporaryTunDNS.removeOwnedResolver(
+            remove: { false },
+            status: { Int32(kSCStatusNoStoreServer) },
+            reopenAndRemove: { reopened = true; return (false, Int32(kSCStatusNoKey)) }
+        )
+        XCTAssertTrue(reopened)
+        XCTAssertThrowsError(try TemporaryTunDNS.removeOwnedResolver(
+            remove: { false },
+            status: { Int32(kSCStatusNoStoreSession) },
+            reopenAndRemove: { (false, Int32(kSCStatusFailed)) }
+        ))
     }
 
     func testDNSCleanupRetriesConfigdErrorsUntilRemovedOrExplicitlyMissing() throws {
@@ -171,7 +189,7 @@ final class NetworkLeaseTests: XCTestCase {
         XCTAssertEqual(try local("fd12:3456::1/126"), try .init("fd12:3456::2/126"))
         XCTAssertEqual(try local("2001:db8::ff/64"), try .init("2001:db8::100/64"))
         XCTAssertEqual(try local("fd12::2/127"), try .init("fd12::3/127"))
-        for invalid in ["fd12::3/126", "fd12::1/128", "192.0.2.1/30", "::/64", "::1/64", "ff02::1/64"] {
+        for invalid in ["fd12::3/126", "fd12::1/128", "192.0.2.1/30", "::/64", "::1/64", "ff02::1/64", "fe80::1/64", "::ffff:192.0.2.1/96"] {
             XCTAssertThrowsError(try local(invalid), invalid)
         }
     }

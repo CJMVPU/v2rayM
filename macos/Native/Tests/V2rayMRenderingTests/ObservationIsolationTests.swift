@@ -60,4 +60,21 @@ import V2rayMKit
         XCTAssertEqual(model.moduleObservation.error, "暂时无法读取更新进度")
         withExtendedLifetime((rootSub, noticeSub, moduleSub)) {}
     }
+
+    func testProfileUpdatesDoNotInvalidateRootAppModel() throws {
+        let model = AppModel()
+        var rootChanges = 0, profileChanges = 0
+        let rootSub = model.objectWillChange.sink { rootChanges += 1 }
+        let profileSub = model.profileState.objectWillChange.sink { profileChanges += 1 }
+        let sample = try JSONDecoder().decode(Profile.self, from: Data("""
+        {"indexId":"p1","remarks":"Node","protocol":"vless","address":"example.com",
+         "port":443,"network":"xhttp","coreType":"xray","delay":20,"isCurrent":true,"canTest":true}
+        """.utf8))
+        model.profiles = [sample]
+        XCTAssertEqual(rootChanges, 0)
+        XCTAssertEqual(profileChanges, 1)
+        model.profiles = [sample]
+        XCTAssertEqual(profileChanges, 1)
+        withExtendedLifetime((rootSub, profileSub)) {}
+    }
 }

@@ -54,6 +54,7 @@ extension RuntimeDatabase {
                     }
                 }
             }
+            _ = try query("CREATE INDEX IF NOT EXISTS idx_profile_subid ON ProfileItem(Subid)")
         }
     }
 }

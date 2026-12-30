@@ -21,9 +21,13 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version: ${{ steps.toolchain.outputs.version }}
-          cache-dependency-path: scripts/loopback/go.mod
+          cache-dependency-path: contracts/macos-build-inputs.json
       - name: Check native product boundaries and helper contract
         run: |
+          swift build --package-path scripts/ProjectTools -c release --product ProjectTool
+          tool_bin="$(swift build --package-path scripts/ProjectTools -c release --show-bin-path)/ProjectTool"
+          export V2RAYM_PROJECT_TOOL_BIN="$tool_bin"
+          echo "V2RAYM_PROJECT_TOOL_BIN=$tool_bin" >> "$GITHUB_ENV"
           scripts/project-tool check-macos-product-boundaries
           scripts/project-tool check-ddd-boundaries
           swift test --package-path scripts/ProjectTools
@@ -60,7 +64,7 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version: ${{ steps.toolchain.outputs.version }}
-          cache-dependency-path: scripts/loopback/go.mod
+          cache-dependency-path: contracts/macos-build-inputs.json
       - name: Prepare pinned Xray Geo data
         shell: bash
         run: |

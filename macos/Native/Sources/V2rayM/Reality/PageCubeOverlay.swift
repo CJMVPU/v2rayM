@@ -98,11 +98,16 @@ enum PageCube {
     func startCursor(in host: NSView) {
         cursorHost = host
         advanceCursor()
-        let timer = Timer(timeInterval: 1/12, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.advanceCursor() }
+        let timer = Timer(timeInterval: 1/12, repeats: true) { [weak self] timer in
+            guard let self else { timer.invalidate(); return }
+            MainActor.assumeIsolated { self.advanceCursor() }
         }
         RunLoop.main.add(timer, forMode: .common)
         cursorTimer = timer
+    }
+    isolated deinit {
+        cursorTimer?.invalidate()
+        cursorTimer = nil
     }
     private func advanceCursor() {
         guard let host = cursorHost, let window = host.window, window.isKeyWindow,

@@ -61,15 +61,33 @@ enum NativeLatencyTest {
             default: break
             }
         }
+        final class ProbeState: @unchecked Sendable {
+            let connection: NWConnection
+            let timeout: DispatchWorkItem
+            let result: AsyncStream<Int>.Continuation
+            init(connection: NWConnection, timeout: DispatchWorkItem, result: AsyncStream<Int>.Continuation) {
+                self.connection = connection
+                self.timeout = timeout
+                self.result = result
+            }
+            func cancel() {
+                timeout.cancel()
+                connection.cancel()
+                result.finish()
+            }
+        }
+        let state = ProbeState(connection: connection, timeout: timeout, result: result)
         queue.asyncAfter(deadline: .now() + 5, execute: timeout)
         connection.start(queue: queue)
-        defer { timeout.cancel(); connection.cancel(); result.finish() }
-        for await value in stream {
-            try Task.checkCancellation()
-            return value
+        defer { state.cancel() }
+        let measured: Int? = await withTaskCancellationHandler {
+            var iterator = stream.makeAsyncIterator()
+            return await iterator.next()
+        } onCancel: {
+            state.cancel()
         }
         try Task.checkCancellation()
-        return -1
+        return measured ?? -1
     }
 }
 
@@ -78,10 +96,12 @@ struct NativeDiagnosticAttempt {
     let id = UUID()
     let configuration: SettingsValue?
     let dependsOnGraph: Bool
+    let graphGeneration: UInt64
 
     init(node: Profile, snapshot: XrayConfigurationSnapshot) {
         dependsOnGraph = NodeKind(canonicalName: node.protocol)?.dependsOnGraph == true
             || snapshot.configuration.subscriptions[node.subscriptionId ?? ""] != nil
+        graphGeneration = snapshot.graphGeneration
         configuration = try? snapshot.generate(nodeID: node.id, metricsPort: nil, diagnosticID: id)
     }
 }
@@ -90,28 +110,37 @@ extension NativeConfigurationStore {
     @discardableResult
     func recordLatency(_ delay: Int, for profile: Profile, speed: Double? = nil, ipInfo: String? = nil,
                        original: SettingsValue? = nil, attempt: NativeDiagnosticAttempt? = nil) throws -> Bool {
+        let beforeStamp = catalogStamp()
+        let graphUnchanged = attempt.map {
+            beforeStamp != nil && beforeStamp == graphStampCache.stamp && $0.graphGeneration == graphStampCache.generation
+        } ?? false
+        // If another write altered the DB/settings outside ProfileExItem/ServerStatItem,
+        // verify the graph snapshot before acquiring the SQLite write lock.
+        if let attempt, !graphUnchanged {
+            let db = try RuntimeDatabase(url: databaseURL)
+            guard let row = try db.query("SELECT * FROM ProfileItem WHERE IndexId=?", [.text(profile.id)]).first else { return false }
+            let current = Self.nodeDocument(from: row)
+            var checkGraph = attempt.dependsOnGraph
+            if !checkGraph, !current["subid"].text.isEmpty {
+                checkGraph = try !db.query("""
+                    SELECT Id FROM SubItem WHERE Id=? AND
+                    (COALESCE(PrevProfile,'') <> '' OR COALESCE(NextProfile,'') <> '')
+                    """, [.text(current["subid"].text)]).isEmpty
+            }
+            if checkGraph {
+                let snapshot = try configurationSnapshot()
+                let live = try? snapshot.generate(nodeID: profile.id, metricsPort: nil, diagnosticID: attempt.id)
+                guard live == attempt.configuration else { return false }
+            }
+        }
+        let stampBeforeWrite = catalogStamp()
         let db = try RuntimeDatabase(url: databaseURL, writable: true)
-        return try db.transaction { db in
+        let recorded = try db.transaction { db -> Bool in
             try Task.checkCancellation()
             guard let row = try db.query("SELECT * FROM ProfileItem WHERE IndexId=?", [.text(profile.id)]).first else { return false }
             let current = Self.nodeDocument(from: row)
             if let original, !current.matchesIgnoringCity(original) { return false }
             guard current["address"].text == profile.address, (Int(current["port"].text) ?? 0) == profile.port else { return false }
-            if let attempt {
-                // An ordinary subscription node can gain a chained hop during a probe.
-                var checkGraph = attempt.dependsOnGraph
-                if !checkGraph, !current["subid"].text.isEmpty {
-                    checkGraph = try !db.query("""
-                        SELECT Id FROM SubItem WHERE Id=? AND
-                        (COALESCE(PrevProfile,'') <> '' OR COALESCE(NextProfile,'') <> '')
-                        """, [.text(current["subid"].text)]).isEmpty
-                }
-                if checkGraph {
-                    let snapshot = try configurationSnapshot()
-                    let live = try? snapshot.generate(nodeID: profile.id, metricsPort: nil, diagnosticID: attempt.id)
-                    guard live == attempt.configuration else { return false }
-                }
-            }
             try Task.checkCancellation()
             _ = try db.query("""
                 INSERT INTO ProfileExItem(IndexId,Delay,Speed,IpInfo) VALUES (?,?,?,?)
@@ -121,5 +150,12 @@ extension NativeConfigurationStore {
                       ipInfo.map(RuntimeDatabase.Value.text) ?? .null])
             return true
         }
+        if recorded, let stampBeforeWrite, let afterStamp = catalogStamp(),
+           stampBeforeWrite.settings == afterStamp.settings,
+           stampBeforeWrite.database.inode == afterStamp.database.inode,
+           graphStampCache.stamp == stampBeforeWrite {
+            graphStampCache.stamp = afterStamp
+        }
+        return recorded
     }
 }

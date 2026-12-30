@@ -22,22 +22,32 @@ import RealityKit
         let metallic: Bool
     }
     private let surfaceMaterials = WindowResourceCache<MaterialKey, SimpleMaterial>(limit: 128)
+    private let flatMaterials = WindowResourceCache<NSColor, UnlitMaterial>(limit: 64)
+    private let faceMaterials = WindowResourceCache<ObjectIdentifier, (CGImage, UnlitMaterial)>(limit: 32)
+    private static let shadowMaterial: UnlitMaterial = {
+        var shadow = UnlitMaterial(color: .black)
+        shadow.blending = .transparent(opacity: .init(floatLiteral: 0.24))
+        return shadow
+    }()
     let numericGlyphs = WindowResourceCache<GlyphKey, RealityNumberFace.Glyph>(limit: 160)
     private let staticMeshes = WindowResourceCache<MeshKey, MeshResource>(limit: 128)
     var materialCacheCount: Int { surfaceMaterials.values.count }
 
-    func mesh(for style: RealitySurfaceStyle, size: CGSize) throws -> MeshResource {
-        // Each animated arc owns its visible index range.
+    func mesh(for style: RealitySurfaceStyle, size: CGSize, cache: Bool = true) throws -> MeshResource {
+        // Each animated arc owns its visible index range. Transient scroll-clipped sizes
+        // bypass the shared LRU cache so they never evict steady-state UI meshes.
         if case .ring = style.shape {
             return try RealityGeometry.mesh(shape: style.shape, size: size, depth: style.depth)
         }
-        let key = MeshKey(shape: style.shape, size: size, depth: style.depth)
-        return try staticMeshes.value(for: key) {
+        let build: () throws -> MeshResource = {
             if style.shape == .dashboard(.card) {
                 return try DashboardBodyAsset.card.mesh(cardSize: size)
             }
             return try RealityGeometry.mesh(shape: style.shape, size: size, depth: style.depth)
         }
+        guard cache else { return try build() }
+        let key = MeshKey(shape: style.shape, size: size, depth: style.depth)
+        return try staticMeshes.value(for: key, make: build)
     }
 
     final class WeakAnchor {
@@ -219,7 +229,7 @@ import RealityKit
         return ResolvedGeometry(frame: frame, clipped: clipped, localClip: localClip)
     }
 
-    private func applyGeometry(to entity: ModelEntity, size: CGSize, style: RealitySurfaceStyle) -> Bool {
+    private func applyGeometry(to entity: ModelEntity, size: CGSize, style: RealitySurfaceStyle, cacheMesh: Bool = true) -> Bool {
         if style.shape == .group {
             entity.model = nil
         } else if case .glyph(let asset) = style.shape {
@@ -256,7 +266,7 @@ import RealityKit
                 let shell: Entity
                 if body == .card {
                     guard let materials = DashboardBodyAsset.cardMaterials else { throw CocoaError(.fileReadCorruptFile) }
-                    shell = ModelEntity(mesh: try mesh(for: style, size: size), materials: materials)
+                    shell = ModelEntity(mesh: try mesh(for: style, size: size, cache: cacheMesh), materials: materials)
                 } else {
                     shell = try body.load()
                 }
@@ -270,7 +280,7 @@ import RealityKit
                 return false
             }
         } else {
-            guard let mesh = try? self.mesh(for: style, size: size) else {
+            guard let mesh = try? self.mesh(for: style, size: size, cache: cacheMesh) else {
                 entity.isEnabled = false
                 return false
             }
@@ -280,15 +290,13 @@ import RealityKit
                 pivot.model = ModelComponent(mesh: mesh, materials: [material(style)])
                 if pivot.parent == nil { entity.addChild(pivot) }
             } else if case .cardPanel = style.shape, let satin = DashboardBodyAsset.cardFace {
-                entity.model = ModelComponent(mesh: mesh, materials: [material(style), Self.cardFaceMaterial(for: style, fallback: satin)])
+                entity.model = ModelComponent(mesh: mesh, materials: [material(style), cardFaceMaterial(for: style, fallback: satin)])
             } else if case .well = style.shape {
-                entity.model = ModelComponent(mesh: mesh, materials: Self.wellMaterials(for: style))
+                entity.model = ModelComponent(mesh: mesh, materials: wellMaterials(for: style))
             } else if case .shadow = style.shape {
-                var shadow = UnlitMaterial(color: .black)
-                shadow.blending = .transparent(opacity: .init(floatLiteral: 0.24))
-                entity.model = ModelComponent(mesh: mesh, materials: [shadow])
+                entity.model = ModelComponent(mesh: mesh, materials: [Self.shadowMaterial])
             } else if style.level < 0 || style.shape == .panel(0) {
-                entity.model = ModelComponent(mesh: mesh, materials: [Self.flatMaterial(style.color)])
+                entity.model = ModelComponent(mesh: mesh, materials: [flatMaterial(style.color)])
             } else {
                 entity.model = ModelComponent(mesh: mesh, materials: [material(style)])
             }
@@ -301,9 +309,9 @@ import RealityKit
         if case .glyph(let asset) = style.shape {
             (entity.findEntity(named: asset.rawValue) as? ModelEntity)?.model?.materials = [material(style)]
         } else if case .cardPanel = style.shape, let satin = DashboardBodyAsset.cardFace {
-            entity.model?.materials = [material(style), Self.cardFaceMaterial(for: style, fallback: satin)]
+            entity.model?.materials = [material(style), cardFaceMaterial(for: style, fallback: satin)]
         } else if case .well = style.shape {
-            entity.model?.materials = Self.wellMaterials(for: style)
+            entity.model?.materials = wellMaterials(for: style)
         } else {
             entity.model?.materials = [material(style)]
         }
@@ -382,9 +390,10 @@ import RealityKit
     private func updateTitleBarFace(on entity: ModelEntity, style: RealitySurfaceStyle) {
         guard let shell = entity.findEntity(named: "dashboard-shell") else { return }
         let tone = style.selected ? DashboardTheme.selectedPanel : style.highlighted ? DashboardTheme.line : DashboardTheme.raised
+        let face = flatMaterial(NSColor(tone))
         func applyFace(_ part: Entity) {
             if let model = part as? ModelEntity, var component = model.model, component.materials.count >= 5 {
-                component.materials[4] = Self.flatMaterial(NSColor(tone))
+                component.materials[4] = face
                 model.model = component
             }
             for child in part.children { applyFace(child) }
@@ -427,7 +436,8 @@ import RealityKit
             return false
         }()
         if geometryChanged || (selectionChanged && style.shape.isNavigationSymbol) {
-            guard applyGeometry(to: entity, size: resolved.clipped.size, style: style) else { return }
+            let cacheMesh = resolved.clipped.size == resolved.frame.size
+            guard applyGeometry(to: entity, size: resolved.clipped.size, style: style, cacheMesh: cacheMesh) else { return }
         } else if previous?.style.color != style.color || previous?.style.highlighted != style.highlighted || previous?.style.enabled != style.enabled || cardPanelSelectionChanged {
             applySurfaceColor(to: entity, style: style)
         }
@@ -505,7 +515,7 @@ import RealityKit
             if item.entity.parent !== root { root.addChild(item.entity) }
         }
     }
-    private static func wellMaterials(for style: RealitySurfaceStyle) -> [UnlitMaterial] {
+    private func wellMaterials(for style: RealitySurfaceStyle) -> [UnlitMaterial] {
         if style.progress != nil {
             return [
                 flatMaterial(NSColor(srgbRed: 0.22, green: 0.24, blue: 0.27, alpha: 1)),
@@ -527,7 +537,7 @@ import RealityKit
         return [flatMaterial(rim), flatMaterial(floor)]
     }
 
-    private static func cardFaceMaterial(for style: RealitySurfaceStyle, fallback: any RealityKit.Material) -> any RealityKit.Material {
+    private func cardFaceMaterial(for style: RealitySurfaceStyle, fallback: any RealityKit.Material) -> any RealityKit.Material {
         if style.selected {
             return flatMaterial(InterfacePalette.primarySurface)
         }
@@ -537,10 +547,12 @@ import RealityKit
         return fallback
     }
 
-    private static func flatMaterial(_ color: NSColor) -> UnlitMaterial {
-        var material = UnlitMaterial(applyPostProcessToneMap: false)
-        material.color = .init(tint: color)
-        return material
+    private func flatMaterial(_ color: NSColor) -> UnlitMaterial {
+        flatMaterials.value(for: color) {
+            var material = UnlitMaterial(applyPostProcessToneMap: false)
+            material.color = .init(tint: color)
+            return material
+        }
     }
 
     static func makeMaterial(_ style: RealitySurfaceStyle) -> SimpleMaterial {
@@ -559,14 +571,27 @@ import RealityKit
 
     func setFace(_ image: CGImage, for id: UUID) {
         guard let item = items[id] else { return }
-        if faces[id]?.0 === image, faces[id]?.2 == item.frame.size { return }
-        guard let texture = try? TextureResource(image: image, options: .init(semantic: .color)) else { return }
-        var material = UnlitMaterial()
-        material.color = .init(tint: .white, texture: .init(texture))
-        material.blending = .transparent(opacity: .init(floatLiteral: 1))
-        let face = faces[id]?.1 ?? ModelEntity()
-        face.model = ModelComponent(mesh: .generatePlane(width: Float(item.frame.width) / 1000,
-                                                         height: Float(item.frame.height) / 1000), materials: [material])
+        let existing = faces[id]
+        if existing?.0 === image, existing?.2 == item.frame.size { return }
+        let key = ObjectIdentifier(image)
+        let material: UnlitMaterial
+        if let cached = faceMaterials.values[key], cached.0 === image {
+            material = faceMaterials.value(for: key) { cached }.1
+        } else {
+            guard let texture = try? TextureResource(image: image, options: .init(semantic: .color)) else { return }
+            var built = UnlitMaterial()
+            built.color = .init(tint: .white, texture: .init(texture))
+            built.blending = .transparent(opacity: .init(floatLiteral: 1))
+            faceMaterials.values.removeValue(forKey: key)
+            material = faceMaterials.value(for: key) { (image, built) }.1
+        }
+        let face = existing?.1 ?? ModelEntity()
+        if existing?.2 == item.frame.size, let mesh = face.model?.mesh {
+            face.model = ModelComponent(mesh: mesh, materials: [material])
+        } else {
+            face.model = ModelComponent(mesh: .generatePlane(width: Float(item.frame.width) / 1000,
+                                                             height: Float(item.frame.height) / 1000), materials: [material])
+        }
         face.position.z = item.style.depth / 2000 + 0.0001
         if face.parent == nil { (item.entity.findEntity(named: "row-pivot") ?? item.entity).addChild(face) }
         faces[id] = (image, face, item.frame.size)

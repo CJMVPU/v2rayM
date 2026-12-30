@@ -1,13 +1,18 @@
 diff --git a/proxy/tun/handler.go b/proxy/tun/handler.go
-index 2725d8b..6fa36f4 100644
+index 2725d8b..19792b5 100644
 --- a/proxy/tun/handler.go
 +++ b/proxy/tun/handler.go
-@@ -24,6 +24,41 @@ import (
+@@ -24,6 +24,51 @@ import (
  	"github.com/xtls/xray-core/transport/internet/stat"
  )
  
 +// Only one Xray instance serves the embedded host. Its process outlives every tunnel.
-+var embeddedOutbound atomic.Pointer[InterfaceUpdater]
++type embeddedOutboundState struct {
++	updater *InterfaceUpdater
++	ctx     context.Context
++}
++
++var embeddedOutbound atomic.Pointer[embeddedOutboundState]
 +
 +func init() {
 +	common.Must(internet.RegisterDialerController(bindEmbeddedOutbound))
@@ -15,24 +20,29 @@ index 2725d8b..6fa36f4 100644
 +
 +func bindEmbeddedOutbound(network, address string, c syscall.RawConn) error {
 +	active := embeddedOutbound.Load()
-+	if active == nil {
++	if active == nil || active.updater == nil {
 +		return nil
 +	}
-+	iface := active.Get()
++	// Skip loopback before querying the physical interface or entering c.Control.
++	if addrPort, err := netip.ParseAddrPort(address); err == nil && addrPort.Addr().IsLoopback() {
++		return nil
++	} else if strings.HasPrefix(strings.ToLower(address), "localhost:") {
++		return nil
++	}
++	iface := active.updater.Get()
 +	if iface == nil {
-+		errors.LogInfo(context.Background(), "[tun] falied to set interface > iface == nil")
++		logCtx := active.ctx
++		if logCtx == nil {
++			logCtx = context.Background()
++		}
++		errors.LogInfo(logCtx, "[tun] failed to set interface > iface == nil")
 +		return errors.New("iface not found")
 +	}
 +	var controlErr, sockErr error
 +	controlErr = c.Control(func(fd uintptr) {
-+		addrPort, _ := netip.ParseAddrPort(address)
-+		// skip loopback
-+		if addrPort.Addr().IsLoopback() || strings.HasPrefix(strings.ToLower(address), "localhost:") {
-+			return
-+		}
 +		err := setinterface(network, address, fd, iface)
 +		if err != nil {
-+			sockErr = errors.New("[tun] falied to set interface").Base(err)
++			sockErr = errors.New("[tun] failed to set interface").Base(err)
 +		}
 +	})
 +	if sockErr != nil {
@@ -44,7 +54,7 @@ index 2725d8b..6fa36f4 100644
  // FlowAdmission decides whether an incoming TUN flow may be dispatched.
  // Returning false closes the connection before routing.
  type FlowAdmission func(source, destination net.Destination) bool
-@@ -121,31 +156,10 @@ func (t *Handler) Start() error {
+@@ -121,31 +166,11 @@ func (t *Handler) Start() error {
  		if t.config.AutoOutboundsInterface == "auto" {
  			t.config.AutoOutboundsInterface = ""
  		}
@@ -76,15 +86,16 @@ index 2725d8b..6fa36f4 100644
 +		device := tunInterface.(*DarwinTun)
 +		device.outbound = &InterfaceUpdater{tunIndex: tunIndex, fixedName: t.config.AutoOutboundsInterface}
 +		device.outbound.Update()
-+		embeddedOutbound.Store(device.outbound)
++		device.outboundState = &embeddedOutboundState{updater: device.outbound, ctx: t.ctx}
++		embeddedOutbound.Store(device.outboundState)
  	}
  
  	errors.LogInfo(t.ctx, tunName, " created")
 diff --git a/proxy/tun/tun_darwin.go b/proxy/tun/tun_darwin.go
-index a005681..2cd0806 100644
+index a005681..565c7cd 100644
 --- a/proxy/tun/tun_darwin.go
 +++ b/proxy/tun/tun_darwin.go
-@@ -38,10 +38,11 @@ const (
+@@ -38,10 +38,12 @@ const (
  )
  
  type DarwinTun struct {
@@ -92,7 +103,8 @@ index a005681..2cd0806 100644
 -	options *Config
 -	tunFd   int
 -	ownsFd  bool // true for macOS (we created the fd), false for iOS (fd from system)
-+	outbound *InterfaceUpdater
++	outbound      *InterfaceUpdater
++	outboundState *embeddedOutboundState
 +	tunFile  *os.File
 +	options  *Config
 +	tunFd    int
@@ -100,7 +112,7 @@ index a005681..2cd0806 100644
  
  	// Genuinely blocks Wait() until tunFd is readable, instead of the
  	// previous procyield-only busy-spin (ReadPacket() reads and then calls
-@@ -204,20 +205,23 @@ func NewTun(options *Config) (Tun, error) {
+@@ -204,20 +206,23 @@ func NewTun(options *Config) (Tun, error) {
  }
  
  func (t *DarwinTun) Start() error {
@@ -131,17 +143,17 @@ index a005681..2cd0806 100644
  		t.routeMonitor = os.NewFile(uintptr(fd), "xray-route-monitor")
  		go t.monitorRouteChanges()
  	}
-@@ -225,6 +229,9 @@ func (t *DarwinTun) Start() error {
+@@ -225,6 +230,9 @@ func (t *DarwinTun) Start() error {
  }
  
  func (t *DarwinTun) Close() error {
-+	if t.outbound != nil {
-+		embeddedOutbound.CompareAndSwap(t.outbound, nil)
++	if t.outboundState != nil {
++		embeddedOutbound.CompareAndSwap(t.outboundState, nil)
 +	}
  	t.routeMonitorOnce.Do(func() {
  		if t.routeMonitor != nil {
  			_ = t.routeMonitor.Close()
-@@ -246,8 +253,8 @@ func (t *DarwinTun) monitorRouteChanges() {
+@@ -246,8 +254,8 @@ func (t *DarwinTun) monitorRouteChanges() {
  			}
  			return
  		}

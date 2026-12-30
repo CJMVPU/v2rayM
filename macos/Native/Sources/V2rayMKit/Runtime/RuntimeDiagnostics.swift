@@ -43,6 +43,7 @@ extension NativeRuntimeHost {
         let nodes = selected.filter { $0.canTest || (action != .tcping && NodeKind(canonicalName: $0.protocol)?.dependsOnGraph == true) }
         guard !nodes.isEmpty else { throw ClientFailure("speedtest_profile_selection_required") }
         let snapshot = action == .tcping ? nil : try await store.configurationSnapshot()
+        let tcpingOriginals: [String: SettingsValue]? = action == .tcping ? try await store.profileDocuments(ids: nodes.map(\.id)) : nil
         let settings: SettingsValue
         if let snapshot { settings = snapshot.configuration.settings } else { settings = try await store.readSettings() }
         let concurrency = action == .speedtest ? 1 : action == .mixedtest ? min(100, max(1, Int(settings["SpeedTestItem"]["MixedConcurrencyCount"].text) ?? 10)) : 10
@@ -56,7 +57,7 @@ extension NativeRuntimeHost {
                         group.addTask {
                             let original: SettingsValue?
                             if let snapshot { original = snapshot.original(node.id) }
-                            else { original = try? await self.store.profileDocument(id: node.id) }
+                            else { original = tcpingOriginals?[node.id] }
                             guard let original else { return }
                             try Task.checkCancellation()
                             let diagnostic = snapshot.map { NativeDiagnosticAttempt(node: node, snapshot: $0) }

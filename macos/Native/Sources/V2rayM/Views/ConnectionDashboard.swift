@@ -164,15 +164,14 @@ struct TrafficTrendView: View {
             .accessibilityLabel("近五分钟代理及直连流量趋势，每五秒采样，显示一分钟均速。最近一分钟峰值 " + peakLabel + "。\(trend.visible(at: now).count) 个有效采样点。" + (points.isEmpty ? emptyTitle : ""))
     }
     private func plot(points: [TrafficTrendSample], maximum: Double) -> some View {
-            GeometryReader { geometry in
-                let input = TrendLayerInput(points)
-                let retired = retirement.map { TrendLayerInput($0.samples) }
-                DashboardTrendPlot(configuration: TrendFrameConfiguration(
-                    input: input, retired: retired, now: now, maximum: maximum,
-                    animate: animate, presentationActive: presentationActive, reduceMotion: reduceMotion,
-                    catchUp: catchUp, retirement: retirement, scaleFrom: scaleFrom, scaleTo: scaleTo,
-                    scaleChanged: scaleChanged, sampleArrived: sampleArrived))
-            }.overlay {
+            let input = TrendLayerInput(points)
+            let retired = retirement.map { TrendLayerInput($0.samples) }
+            return DashboardTrendPlot(configuration: TrendFrameConfiguration(
+                input: input, retired: retired, now: now, maximum: maximum,
+                animate: animate, presentationActive: presentationActive, reduceMotion: reduceMotion,
+                catchUp: catchUp, retirement: retirement, scaleFrom: scaleFrom, scaleTo: scaleTo,
+                scaleChanged: scaleChanged, sampleArrived: sampleArrived))
+            .overlay {
                 if points.isEmpty && retirement == nil && (catchUp?.samples.isEmpty != false || resumedWithData == catchUp?.startedAt) {
                     if awaitingSample {
                         VStack {
@@ -185,7 +184,6 @@ struct TrafficTrendView: View {
                                 }
                             }
                         }.padding(.trailing, 2).padding(.bottom, 1)
-                            .transition(.opacity.combined(with: .scale(scale: 0.8, anchor: .bottomTrailing)))
                     } else {
                         Text(emptyTitle).font(AppFont.caption).foregroundStyle(DashboardTheme.muted)
                             .transition(.opacity)

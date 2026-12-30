@@ -15,6 +15,10 @@ struct SettingsWheelScroll: NSViewRepresentable {
             guard window != nil else { return }
             monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
                 guard let self, let window = self.window, window === event.window else { return event }
+                if !self.wheel.isMoving && (event.hasPreciseScrollingDeltas || !event.phase.isEmpty ||
+                    !event.momentumPhase.isEmpty || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) {
+                    return event
+                }
                 return self.consume(event, at: event.locationInWindow) ? nil : event
             }
         }
@@ -36,6 +40,7 @@ struct SettingsWheelScroll: NSViewRepresentable {
             monitor = nil
             wheel.cancel()
         }
+        isolated deinit { detach() }
     }
     func makeNSView(context: Context) -> Anchor { Anchor(frame: .zero) }
     func updateNSView(_ view: Anchor, context: Context) {}

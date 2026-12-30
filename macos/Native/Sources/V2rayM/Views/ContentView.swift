@@ -74,7 +74,8 @@ struct ContentView: View {
         case .home:
             HomeDashboard().environmentObject(model)
         case .profiles:
-            ProfilesPageView(editingLocked: $profilesEditing, confirmingDelete: $profilesDeleting,
+            ProfilesPageView(profileState: model.profileState, editingLocked: $profilesEditing,
+                             confirmingDelete: $profilesDeleting,
                              navigationRequest: editorNavigationRequest, parentExitRequest: editorParentExitRequest,
                              navigate: finishNavigation)
                 .environmentObject(model)
@@ -173,12 +174,15 @@ private struct TitleBarView: View {
                     .overlay {
                         if page != .home {
                             NavigationButton(label: "返回主页", enabled: !transitioning, action: onReturnHome)
-                                .onHover { homeHovered = $0 }
+                                .onHover { homeHovered = $0 && !transitioning }
                         }
                     }
             }
             .onChange(of: page) { _, new in
                 if new == .home { homeHovered = false }
+            }
+            .onChange(of: transitioning) { _, active in
+                if active { homeHovered = false }
             }
             .realitySurface(.init(shape: .dashboard(.titleBar), depth: 4, level: 50))
             .background {
@@ -208,6 +212,7 @@ private struct ServiceUnavailableView: View {
 
 private struct ProfilesPageView: View {
     @EnvironmentObject var model: AppModel
+    @ObservedObject var profileState: ProfileListObservation
     @Binding var editingLocked: Bool
     @Binding var confirmingDelete: Bool
     let navigationRequest: Int

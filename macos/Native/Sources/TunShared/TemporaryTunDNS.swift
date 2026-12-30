@@ -56,13 +56,31 @@ public final class TemporaryTunDNS: ManagedTunNetwork {
         store = session; key = path
     }
     static func removeOwnedResolver(remove: () -> Bool, status: () -> Int32) throws {
-        // A missing key confirms cleanup. A configd error leaves ownership pending for retry.
-        guard remove() || status() == kSCStatusNoKey else { throw HelperFailure("tun_dns_cleanup_failed") }
+        try removeOwnedResolver(remove: remove, status: status, reopenAndRemove: nil)
+    }
+
+    static func removeOwnedResolver(remove: () -> Bool, status: () -> Int32,
+                                    reopenAndRemove: (() -> (Bool, Int32))?) throws {
+        // A missing key confirms cleanup. If the original SC session died (e.g. configd
+        // restarted), verify removal over a fresh session rather than wedging retries.
+        if remove() { return }
+        let code = status()
+        if code == kSCStatusNoKey { return }
+        if let reopenAndRemove, code == kSCStatusNoStoreServer || code == kSCStatusNoStoreSession {
+            let (removed, freshStatus) = reopenAndRemove()
+            if removed || freshStatus == kSCStatusNoKey { return }
+        }
+        throw HelperFailure("tun_dns_cleanup_failed")
     }
 
     public func restore() throws {
         guard let store, let key else { return }
-        try Self.removeOwnedResolver(remove: { SCDynamicStoreRemoveValue(store, key) }, status: SCError)
+        try Self.removeOwnedResolver(remove: { SCDynamicStoreRemoveValue(store, key) }, status: SCError) {
+            guard let fresh = SCDynamicStoreCreate(nil, HelperIdentity.service as CFString, nil, nil) else {
+                return (false, SCError())
+            }
+            return (SCDynamicStoreRemoveValue(fresh, key), SCError())
+        }
         self.key = nil; self.store = nil
     }
     deinit {

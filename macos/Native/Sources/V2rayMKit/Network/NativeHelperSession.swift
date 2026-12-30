@@ -1,4 +1,5 @@
 import Foundation
+import os
 import TunShared
 
 /// Each XPC connection has its own helper session. Keep the starting connection alive
@@ -111,6 +112,7 @@ actor NativeHelperSession {
 
     private var channel: NativeHelperChannel?
     private var pendingToken: String?
+    private var preparing = false
     private var lastProbe: (date: Date, response: HelperResponse)?
 
     func status(fresh: Bool = false, requiresIPv6: Bool = false) async -> HelperResponse {
@@ -133,6 +135,9 @@ actor NativeHelperSession {
     }
 
     func prepare(config: SettingsValue, token: UUID, onDisconnect: @escaping @Sendable () -> Void) async throws -> (String, FileHandle) {
+        guard !preparing else { throw ClientFailure("operation_in_progress") }
+        preparing = true
+        defer { preparing = false }
         if pendingToken != nil { try await stop() }
         let tunnels = config["inbounds"].items.filter { $0["protocol"].text == "tun" }
         guard tunnels.count == 1, let settings = tunnels.first?["settings"], let mtu = Int(settings["MTU"].text),
@@ -141,18 +146,37 @@ actor NativeHelperSession {
         guard addresses.count <= 2 else { throw ClientFailure("invalid_tunnel_settings") }
         let plan = TunnelNetworkPlan(token: token, mtu: mtu, gateway: gateway, ipv6Gateway: addresses.dropFirst().first?.text, routes: settings["autoSystemRoutingTable"].items.map(\.text))
         _ = try plan.validated()
-        let owner = try makeChannel(onDisconnect)
-        let capability = try await owner.checkCapability()
-        guard capability.success else { throw ClientFailure(capability.code) }
-        try Self.checkIPv6Capability(capability, required: plan.ipv6Gateway != nil)
+        let disconnectArmed = OSAllocatedUnfairLock(initialState: false)
+        let owner = try makeChannel {
+            let shouldFire = disconnectArmed.withLock { armed -> Bool in
+                guard armed else { return false }
+                armed = false
+                return true
+            }
+            if shouldFire { onDisconnect() }
+        }
+        let capability: HelperResponse
+        do {
+            capability = try await owner.checkCapability()
+            guard capability.success else { throw ClientFailure(capability.code) }
+            try Self.checkIPv6Capability(capability, required: plan.ipv6Gateway != nil)
+        } catch {
+            owner.invalidate()
+            throw error
+        }
+        try Task.checkCancellation()
+        disconnectArmed.withLock { $0 = true }
         channel = owner
         pendingToken = token.uuidString
         do { return try await owner.open(plan) }
         catch let rejection as NativeHelperChannel.RejectedOpen {
             // An authenticated, definite refusal leaves no ownership to recover.
+            disconnectArmed.withLock { $0 = false }
             owner.invalidate()
-            channel = nil
-            pendingToken = nil
+            if pendingToken == token.uuidString {
+                channel = nil
+                pendingToken = nil
+            }
             throw rejection.reason
         }
     }
@@ -162,20 +186,20 @@ actor NativeHelperSession {
     }
 
     func activate(token: UUID) async throws {
-        guard channel != nil, pendingToken == token.uuidString else { throw ClientFailure("session_token_invalid") }
+        guard let active = channel, pendingToken == token.uuidString else { throw ClientFailure("session_token_invalid") }
         var request = HelperRequest(action: "activate-tunnel")
         request.sessionToken = token.uuidString
-        let response = try await channel?.call(request)
-        guard response?.success == true, response?.state == "running" else { throw ClientFailure(response?.code ?? "helper_unavailable") }
+        let response = try await active.call(request)
+        guard response.success == true, response.state == "running" else { throw ClientFailure(response.code) }
         lastProbe = nil
     }
 
     func stop() async throws {
         guard let token = pendingToken else { return }
-        if let channel {
-            _ = try? await channel.call(HelperRequest(action: "stop"))
-            channel.invalidate()
-            self.channel = nil
+        if let active = channel {
+            channel = nil
+            _ = try? await active.call(HelperRequest(action: "stop"))
+            active.invalidate()
         }
         lastProbe = nil
         let deadline = ContinuousClock.now + .seconds(12)

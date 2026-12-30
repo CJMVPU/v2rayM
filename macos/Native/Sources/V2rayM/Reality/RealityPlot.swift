@@ -59,37 +59,73 @@ enum RealityPlotGeometry {
     }
 
     @MainActor static func mesh(_ strokes: [RealityPlotStroke], size: CGSize, clipToViewport: Bool = true) throws -> MeshResource? {
-        var positions: [SIMD3<Float>] = [], indices: [UInt32] = [], materials: [UInt32] = []
+        var positions: [SIMD3<Float>] = [], indices: [UInt32] = []
+        var materials: [UInt32]? = strokes.count > 1 ? [] : nil
         for (index, stroke) in strokes.enumerated() {
-            for (a,b) in segments(stroke.path) {
-                var from = CGPoint(x: a.x + stroke.offset, y: a.y)
-                var to = CGPoint(x: b.x + stroke.offset, y: b.y)
-                if clipToViewport {
-                    guard let endpoints = clip(from, to, size: size) else { continue }
-                    (from, to) = endpoints
-                }
-                let delta = SIMD2<Float>(Float(to.x-from.x), Float(to.y-from.y))
-                let length = simd_length(delta)
-                guard length > 0.00001 else { continue }
-                let normal = SIMD2<Float>(-delta.y,delta.x) * Float(stroke.width / 2) / length
-                let p = SIMD2<Float>(Float(from.x-size.width/2),Float(size.height/2-from.y))
-                let q = SIMD2<Float>(Float(to.x-size.width/2),Float(size.height/2-to.y))
-                let n = SIMD2<Float>(normal.x,-normal.y)
-                let base = UInt32(positions.count)
-                // A shallow ridge retains the precise projected line width.
-                for (point,z): (SIMD2<Float>, Float) in [(p+n,0),(p,0.0003),(p-n,0),(q+n,0),(q,0.0003),(q-n,0)] {
-                    positions.append([point.x/1000, point.y/1000, z])
-                }
-                for index in [0,1,4,0,4,3,1,2,5,1,5,4] { indices.append(base + UInt32(index)) }
-                materials.append(contentsOf: Array(repeating: UInt32(index), count: 4))
+            appendStroke(segments: segments(stroke.path), width: stroke.width, offset: stroke.offset,
+                         size: size, clipToViewport: clipToViewport, materialIndex: UInt32(index),
+                         positions: &positions, indices: &indices, materials: &materials)
+        }
+        return try buildMesh(positions: positions, indices: indices, materials: materials)
+    }
+
+    @MainActor static func mesh(segments: [(CGPoint, CGPoint)], width: CGFloat, offset: CGFloat,
+                                size: CGSize, clipToViewport: Bool = true) throws -> MeshResource? {
+        var positions: [SIMD3<Float>] = [], indices: [UInt32] = []
+        var materials: [UInt32]? = nil
+        positions.reserveCapacity(segments.count * 6)
+        indices.reserveCapacity(segments.count * 12)
+        appendStroke(segments: segments, width: width, offset: offset, size: size,
+                     clipToViewport: clipToViewport, materialIndex: 0,
+                     positions: &positions, indices: &indices, materials: &materials)
+        return try buildMesh(positions: positions, indices: indices, materials: nil)
+    }
+
+    private static func appendStroke(segments: [(CGPoint, CGPoint)], width: CGFloat, offset: CGFloat,
+                                     size: CGSize, clipToViewport: Bool, materialIndex: UInt32,
+                                     positions: inout [SIMD3<Float>], indices: inout [UInt32],
+                                     materials: inout [UInt32]?) {
+        let halfWidth = Float(width / 2)
+        let halfW = size.width / 2, halfH = size.height / 2
+        for (a, b) in segments {
+            var from = CGPoint(x: a.x + offset, y: a.y)
+            var to = CGPoint(x: b.x + offset, y: b.y)
+            if clipToViewport {
+                guard let endpoints = clip(from, to, size: size) else { continue }
+                (from, to) = endpoints
+            }
+            let delta = SIMD2<Float>(Float(to.x - from.x), Float(to.y - from.y))
+            let length = simd_length(delta)
+            guard length > 0.00001 else { continue }
+            let normal = SIMD2<Float>(-delta.y, delta.x) * halfWidth / length
+            let p = SIMD2<Float>(Float(from.x - halfW), Float(halfH - from.y))
+            let q = SIMD2<Float>(Float(to.x - halfW), Float(halfH - to.y))
+            let n = SIMD2<Float>(normal.x, -normal.y)
+            let base = UInt32(positions.count)
+            // A shallow ridge retains the precise projected line width.
+            let pPlus = p + n, pMinus = p - n, qPlus = q + n, qMinus = q - n
+            positions.append([pPlus.x / 1000, pPlus.y / 1000, 0])
+            positions.append([p.x / 1000, p.y / 1000, 0.0003])
+            positions.append([pMinus.x / 1000, pMinus.y / 1000, 0])
+            positions.append([qPlus.x / 1000, qPlus.y / 1000, 0])
+            positions.append([q.x / 1000, q.y / 1000, 0.0003])
+            positions.append([qMinus.x / 1000, qMinus.y / 1000, 0])
+            indices.append(contentsOf: [base, base + 1, base + 4, base, base + 4, base + 3,
+                                        base + 1, base + 2, base + 5, base + 1, base + 5, base + 4])
+            if materials != nil {
+                materials?.append(contentsOf: [materialIndex, materialIndex, materialIndex, materialIndex])
             }
         }
+    }
+
+    @MainActor private static func buildMesh(positions: [SIMD3<Float>], indices: [UInt32],
+                                             materials: [UInt32]?) throws -> MeshResource? {
         guard !positions.isEmpty else { return nil }
         var descriptor = MeshDescriptor(name: "v2rayM-plot")
         descriptor.positions = .init(positions)
-        descriptor.normals = .init(Array(repeating: SIMD3<Float>(0,0,1), count: positions.count))
+        descriptor.normals = .init(Array(repeating: SIMD3<Float>(0, 0, 1), count: positions.count))
         descriptor.primitives = .triangles(indices)
-        descriptor.materials = .perFace(materials)
+        if let materials { descriptor.materials = .perFace(materials) }
         return try MeshResource.generate(from: [descriptor])
     }
 }
@@ -101,6 +137,8 @@ enum RealityPlotGeometry {
     @MainActor private struct Series {
         let entity = ModelEntity()
         var path: CGPath?
+        var cachedBounds: CGRect = .null
+        var cachedSegments: [(CGPoint, CGPoint)] = []
         var width: CGFloat = 0
         var origin: CGFloat = 0
         var material: UnlitMaterial?
@@ -127,11 +165,20 @@ enum RealityPlotGeometry {
         let viewport = CGRect(origin: .zero, size: size)
         for (index, stroke) in strokes.enumerated() {
             var item = series[index]
+            let pathChanged = item.path != stroke.path
+            if pathChanged {
+                item.path = stroke.path
+                item.cachedBounds = stroke.path.boundingBoxOfPath
+                item.cachedSegments = RealityPlotGeometry.segments(stroke.path)
+            }
             // On earlier systems, only paths crossing the viewport need CPU clipping.
-            let needsClip = !RealityViewportClip.supported && !viewport.contains(stroke.path.boundingBoxOfPath
+            let needsClip = !RealityViewportClip.supported && !viewport.contains(item.cachedBounds
                 .insetBy(dx: -stroke.width/2, dy: -stroke.width/2).offsetBy(dx: stroke.offset, dy: 0))
-            let rebuild = resized || item.path != stroke.path || item.width != stroke.width
-                || item.clipped != needsClip || (needsClip && stroke.offset != item.origin)
+            // Quantize steady-state clipped rebuilds to half-point (1 Retina px) steps;
+            // entity.position.x smoothly bridges subpixel translation in between.
+            let clipOffsetDrifted = needsClip && abs(stroke.offset - item.origin) >= 0.5
+            let rebuild = resized || pathChanged || item.width != stroke.width
+                || item.clipped != needsClip || clipOffsetDrifted
             let colorChanged = item.color != stroke.color
             if colorChanged {
                 let color = NSColor(cgColor: stroke.color) ?? .white
@@ -144,10 +191,10 @@ enum RealityPlotGeometry {
             if rebuild {
                 item.origin = stroke.offset
                 item.clipped = needsClip
-                item.path = stroke.path
                 item.width = stroke.width
                 if let material = item.material,
-                   let mesh = try? RealityPlotGeometry.mesh([stroke], size: size, clipToViewport: needsClip) {
+                   let mesh = try? RealityPlotGeometry.mesh(segments: item.cachedSegments, width: stroke.width,
+                                                            offset: stroke.offset, size: size, clipToViewport: needsClip) {
                     item.entity.model = ModelComponent(mesh: mesh, materials: [material])
                 } else { item.entity.model = nil }
             } else if colorChanged, let material = item.material {
@@ -158,7 +205,7 @@ enum RealityPlotGeometry {
                 else { item.entity.components.set(OpacityComponent(opacity: stroke.opacity)) }
                 item.opacity = stroke.opacity
             }
-            let x = Float(stroke.offset-item.origin)/1000
+            let x = Float(stroke.offset - item.origin) / 1000
             if item.entity.position.x != x { item.entity.position.x = x }
             series[index] = item
         }

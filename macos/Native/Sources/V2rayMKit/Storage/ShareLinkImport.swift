@@ -4,7 +4,8 @@ import Foundation
 /// Decode the share link into the existing SQLite representation before opening a write transaction.
 struct ShareLinkImport {
     static func decode(_ content: String, subscriptionName: String? = nil,
-                       maximumBytes: Int = .max, maximumNodes: Int = .max) throws -> [RuntimeDatabase.Row] {
+                       maximumBytes: Int = .max, maximumNodes: Int = .max,
+                       rekey: Bool = true) throws -> [RuntimeDatabase.Row] {
         let padding = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{FEFF}"))
         var text = content.trimmingCharacters(in: padding)
         if !text.contains("://"), let decoded = base64Text(text.components(separatedBy: .whitespacesAndNewlines).joined()) {
@@ -22,7 +23,7 @@ struct ShareLinkImport {
             rows.append(try decodeLink(link))
         }
         guard !rows.isEmpty else { throw ClientFailure("profile_import_empty") }
-        guard rows.contains(where: { $0["IndexId"] != nil || ProfileTransfer.isGroup($0) }) else { return rows }
+        guard rekey, rows.contains(where: { $0["IndexId"] != nil || ProfileTransfer.isGroup($0) }) else { return rows }
         return try ProfileTransfer.rekey(rows, ids: rows.map { _ in UUID().uuidString }, subscription: "self")
     }
 
@@ -34,7 +35,7 @@ struct ShareLinkImport {
     }
 
     private static func decodeLink(_ link: String) throws -> RuntimeDatabase.Row {
-        if link.lowercased().hasPrefix("vmess://"), !link.contains("@") {
+        if link.lowercased().hasPrefix("vmess://"), !link.prefix(while: { $0 != "#" && $0 != "?" }).contains("@") {
             return try vmessQR(String(link.dropFirst("vmess://".count)))
         }
         guard var url = URLComponents(string: link), let scheme = url.scheme?.lowercased() else { throw ClientFailure("profile_import_empty") }
@@ -150,14 +151,14 @@ extension NativeConfigurationStore {
         let group = groupID ?? settings["SubIndexId"].text
         let db = try RuntimeDatabase(url: databaseURL, writable: true)
         let directory = databaseURL.deletingLastPathComponent()
-        defer { try? FileProfileImport.prune(directory, db: db) }
+        defer { try? FileProfileImport.prune(directory, db: db, protected: protectedImportFiles) }
         return try db.transaction { db in
             let subscription: Subscription?
             if group.isEmpty { subscription = nil }
             else {
                 subscription = try Self.subscription(id: group, in: db)
             }
-            let rows = try ShareLinkImport.decode(content, subscriptionName: subscription?.remarks)
+            let rows = try ShareLinkImport.decode(content, subscriptionName: subscription?.remarks, rekey: false)
             for var row in try ProfileTransfer.rekey(rows, ids: rows.map { _ in UUID().uuidString }, subscription: group) {
                 if FileProfileImport.isFile(row) {
                     try FileProfileImport.materialize(&row, directory: directory)

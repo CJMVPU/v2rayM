@@ -66,7 +66,8 @@ func udpPacket(kind string) (string, string, []byte, func([]byte) bool) {
 
 func (p *diagnostic) udpProbe(target string) (probeResult, error) {
 	kind, address, _ := strings.Cut(target, ":")
-	host, port, packet, valid := udpPacket(strings.ToLower(kind))
+	normalizedKind := strings.ToLower(kind)
+	host, port, _, _ := udpPacket(normalizedKind)
 	if address != "" {
 		if h, n, err := net.SplitHostPort(address); err == nil {
 			host, port = h, n
@@ -94,6 +95,7 @@ func (p *diagnostic) udpProbe(target string) (probeResult, error) {
 	result := probeResult{Delay: -1}
 	reply := make([]byte, 65535)
 	for attempt := 0; attempt < 2; attempt++ {
+		_, _, packet, valid := udpPacket(normalizedKind)
 		t := time.Now()
 		if _, err = c.Write(packet); err != nil {
 			break

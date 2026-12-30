@@ -88,9 +88,10 @@ struct RealityStage: NSViewRepresentable {
         scrollDeadline = ProcessInfo.processInfo.systemUptime + 0.18
         if suspended { resume() }
         guard scrollIdleTimer == nil else { return }
-        let timer = Timer(timeInterval: 0.18, repeats: true) { [weak self] _ in
+        let timer = Timer(timeInterval: 0.18, repeats: true) { [weak self] timer in
+            guard let self else { timer.invalidate(); return }
             MainActor.assumeIsolated {
-                guard let self, ProcessInfo.processInfo.systemUptime >= self.scrollDeadline else { return }
+                guard ProcessInfo.processInfo.systemUptime >= self.scrollDeadline else { return }
                 self.scrollIdleTimer?.invalidate(); self.scrollIdleTimer = nil
                 if self.backgroundScrollAllowed { self.suspend() }
             }
@@ -127,17 +128,29 @@ struct RealityStage: NSViewRepresentable {
         }
     }
     func resume() {
+        let needsWake = suspended || freezeAfterFirstFrame || renderer.superview == nil
         freezeAfterFirstFrame = false
         suspensionGeneration += 1
         suspended = false
         if renderer.superview == nil { addSubview(renderer); renderer.frame = bounds }
-        synchronize()
-        owner.resumePausedRings()
+        if needsWake {
+            synchronize()
+            owner.resumePausedRings()
+        }
     }
     func stop() {
         initialDashboard?.detach(); initialDashboard = nil
         allowBackgroundScroll(false)
-        suspend(); owner.detach(self)
+        freezeAfterFirstFrame = false
+        suspended = true
+        suspensionGeneration += 1
+        owner.root.stopAllAnimations(recursive: true)
+        owner.cancelNavigationAnimations()
+        owner.detach(self)
         renderer.removeFromSuperview(); frozenImage.image = nil
+    }
+    isolated deinit {
+        scrollIdleTimer?.invalidate()
+        scrollIdleTimer = nil
     }
 }

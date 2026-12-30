@@ -7,6 +7,7 @@ public protocol RetainedLogEntry {
 /// The physical slots wrap independently of the logical head visible to TextKit.
 public struct BoundedLogHistory<Entry: RetainedLogEntry> {
     private var slots: [Entry?] = []
+    private var weights: [Int] = []
     public private(set) var count = 0
     public private(set) var headOffset = 0
     private var ids = Set<String>()
@@ -30,8 +31,9 @@ public struct BoundedLogHistory<Entry: RetainedLogEntry> {
         let index = headOffset % maximumLines
         if let entry = slots[index] {
             ids.remove(entry.id)
-            characters -= entry.message.utf16.count + entry.source.utf16.count
+            characters -= weights[index]
             slots[index] = nil
+            weights[index] = 0
         }
         headOffset += 1
         count -= 1
@@ -43,9 +45,16 @@ public struct BoundedLogHistory<Entry: RetainedLogEntry> {
             changed = true
             if count == maximumLines { evict() }
             let index = (headOffset + count) % maximumLines
-            if index == slots.count { slots.append(entry) } else { slots[index] = entry }
+            let weight = entry.message.utf16.count + entry.source.utf16.count
+            if index == slots.count {
+                slots.append(entry)
+                weights.append(weight)
+            } else {
+                slots[index] = entry
+                weights[index] = weight
+            }
             count += 1
-            characters += entry.message.utf16.count + entry.source.utf16.count
+            characters += weight
             while characters > maximumCharacters { evict() }
         }
         return changed

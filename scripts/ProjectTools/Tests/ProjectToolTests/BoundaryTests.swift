@@ -39,10 +39,12 @@ final class BoundaryTests: XCTestCase {
     }
 
     func testRetiredEnginesAndManagedProjects() throws {
-        for path in [".github/workflows/new.yml", ".github/workflows/test-release.yml", ".github/workflows/smoke-download.yaml", "scripts/xray/library/new.go", "contracts/new.json", "macos/TunHelper/Sources/New.swift", "scripts/new-download.sh", "scripts/ProjectTools/Sources/ProjectTool/New.swift"] {
+        for path in [".github/workflows/new.yml", ".github/workflows/test-release.yml", ".github/workflows/smoke-download.yaml", "scripts/xray/library/new.go", "contracts/new.json", "macos/TunHelper/Sources/New.swift", "macos/Resources/helper.plist", "patches/xray/new.patch", "scripts/new-download.sh", "scripts/assets/gen.swift", "scripts/ProjectTools/Sources/ProjectTool/New.swift"] {
             try write(path, "download mihomo and sing-box and rules.srs")
             XCTAssertTrue(try productBoundaries(root).contains { $0.contains(path) }, path)
         }
+        try write("scripts/ProjectTools/Sources/ProjectTool/Managed.swift", "let cmd = \"dotnet build\"")
+        XCTAssertTrue(try productBoundaries(root).contains { $0.contains("Managed.swift") && $0.contains("retired managed toolchain") })
         for (path, text) in [("macos/Other/ServiceLib.csproj", "<Project/>"), ("Legacy/Example.cs", "class Example {}"), (".github/workflows/new.yml", "uses: actions/setup-dotnet@v5"), ("scripts/build.sh", "dotnet publish Project")] {
             try write(path, text)
             XCTAssertTrue(try productBoundaries(root).contains { $0.contains(path) }, path)

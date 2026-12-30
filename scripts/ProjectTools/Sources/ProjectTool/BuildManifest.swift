@@ -13,7 +13,7 @@ func sourceSnapshot(_ root: URL) throws -> Object {
     var files = [String: String]()
     for name in Set(try gitFiles(["--cached", "--others", "--exclude-standard"])) {
         let file = root.appendingPathComponent(name)
-        if FileManager.default.fileExists(atPath: file.path) { files[name] = try fileDigest(file) }
+        if (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true { files[name] = try fileDigest(file) }
     }
     let groups = ["xray": ["scripts/xray/library/", "patches/xray/", "contracts/macos-build-inputs.json"],
                   "native": ["macos/Native/"],

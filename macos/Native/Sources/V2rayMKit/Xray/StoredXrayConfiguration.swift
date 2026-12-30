@@ -12,6 +12,7 @@ extension NativeConfigurationStore {
 
     func configurationSnapshot() throws -> XrayConfigurationSnapshot {
         let directory = databaseURL.deletingLastPathComponent()
+        let beforeStamp = catalogStamp()
         let settings = try readSettings()
         let db = try RuntimeDatabase(url: databaseURL)
         let snapshot = try db.transaction(writable: false) { db in
@@ -51,9 +52,23 @@ extension NativeConfigurationStore {
         let source = XrayClientConfiguration(settings: settings, route: document(snapshot.route), customDNS: dns,
                                              template: document(snapshot.template), systemHosts: hosts, nodes: snapshot.nodes,
                                              subscriptions: snapshot.subscriptions, profileDirectory: directory)
+        let afterStamp = catalogStamp()
+        let generation: UInt64
+        if let beforeStamp, beforeStamp == afterStamp {
+            if graphStampCache.stamp != beforeStamp {
+                graphStampCache.generation &+= 1
+                graphStampCache.stamp = beforeStamp
+            }
+            generation = graphStampCache.generation
+        } else {
+            graphStampCache.generation &+= 1
+            graphStampCache.stamp = nil
+            generation = graphStampCache.generation
+        }
         return XrayConfigurationSnapshot(configuration: source,
             nodesByID: Dictionary(snapshot.nodes.map { ($0["indexId"].text, $0) }, uniquingKeysWith: { first, _ in first }),
-            legacyOriginals: snapshot.originals, logDirectory: directory.deletingLastPathComponent().appendingPathComponent("guiLogs"))
+            legacyOriginals: snapshot.originals, logDirectory: directory.deletingLastPathComponent().appendingPathComponent("guiLogs"),
+            graphGeneration: generation)
     }
 
     static func profileWithLegacyGroup(_ row: RuntimeDatabase.Row, db: RuntimeDatabase) throws -> RuntimeDatabase.Row {
@@ -94,6 +109,7 @@ struct XrayConfigurationSnapshot {
     private(set) var nodesByID: [String: SettingsValue]
     private(set) var legacyOriginals: [String: SettingsValue]
     let logDirectory: URL
+    let graphGeneration: UInt64
 
     func original(_ id: String) -> SettingsValue? { legacyOriginals[id] ?? nodesByID[id] }
 

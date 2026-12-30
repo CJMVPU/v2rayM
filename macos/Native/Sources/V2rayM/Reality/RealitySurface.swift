@@ -190,9 +190,6 @@ struct RealityWindow<Content: View>: View {
                     if phase.rendersMotion { scene.stage?.resume() }
                 }
             }
-            .onChange(of: visibility.phase) { _, phase in
-                if phase.rendersMotion { scene.stage?.resume() }
-            }
             .onDisappear { visibility.stagePhaseChanged = nil; visibility.stop() }
     }
 }

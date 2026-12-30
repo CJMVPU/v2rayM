@@ -43,6 +43,7 @@ type rollingFile struct {
 	file       *os.File
 	size       int64
 	users      int
+	buf        []byte
 }
 
 func (s *logStore) prune(now time.Time, reserve int64) error {
@@ -192,8 +193,8 @@ func (w *rollingFile) Write(line string) error {
 	return w.writeAt(time.Now(), line)
 }
 func (w *rollingFile) writeAt(now time.Time, line string) error {
-	stamp := now.Format("2006/01/02 15:04:05.000000 ")
-	length := int64(len(stamp) + len(line))
+	w.buf = now.AppendFormat(w.buf[:0], "2006/01/02 15:04:05.000000 ")
+	length := int64(len(w.buf) + len(line))
 	if length > logFileLimit {
 		return io.ErrShortBuffer
 	}
@@ -205,7 +206,8 @@ func (w *rollingFile) writeAt(now time.Time, line string) error {
 			return err
 		}
 	}
-	n, err := w.file.WriteString(stamp + line)
+	w.buf = append(w.buf, line...)
+	n, err := w.file.Write(w.buf)
 	w.size += int64(n)
 	w.store.total += int64(n)
 	return err

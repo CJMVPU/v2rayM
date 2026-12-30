@@ -46,13 +46,18 @@ extension NativeRuntimeHost {
                 return result
             } catch {
                 let cause = error
-                try await Task {
-                    try await self.store.recoverEdit()
-                    if let running, disconnected {
-                        try await self.disconnect()
-                        try await self.launchSelected(id: running.id)
-                    }
-                }.value
+                do {
+                    try await Task {
+                        try await self.store.recoverEdit()
+                        if let running, disconnected {
+                            try await self.disconnect()
+                            try await self.launchSelected(id: running.id)
+                        }
+                    }.value
+                } catch let rollback {
+                    throw ClientFailure((cause as? ClientFailure)?.code ?? (rollback as? ClientFailure)?.code ?? "runtime_cleanup_failed",
+                                        cause.localizedDescription + " · " + rollback.localizedDescription)
+                }
                 throw cause
             }
         }

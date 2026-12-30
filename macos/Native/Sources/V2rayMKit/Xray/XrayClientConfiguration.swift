@@ -70,10 +70,10 @@ struct XrayClientConfiguration {
         }
         var log: SettingsValue = .object(["loglevel": basic["Loglevel"]])
         if basic["LogEnabled"].flag {
-            let formatter = DateFormatter()
-            formatter.locale = Locale(identifier: "en_US_POSIX")
-            formatter.dateFormat = "yyyy-MM-dd"
-            let day = formatter.string(from: date)
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = .current
+            let parts = calendar.dateComponents([.year, .month, .day], from: date)
+            let day = String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
             log["access"] = .string(logDirectory.appendingPathComponent("Vaccess_" + day + ".txt").path)
             log["error"] = .string(logDirectory.appendingPathComponent("Verror_" + day + ".txt").path)
         }
@@ -130,8 +130,9 @@ struct XrayClientConfiguration {
         var config: SettingsValue = .object(["log": log, "routing": routing, "inbounds": .array(inbounds), "outbounds": .array(outbounds)])
         for (key, value) in groupRouting.probes { config[key] = value }
         var domains: [String] = []
+        var seenDomains = Set<String>()
         func protect(_ host: String) {
-            if XrayDNS.isDomain(host) && !domains.contains(host) { domains.append(host) }
+            if XrayDNS.isDomain(host) && seenDomains.insert(host).inserted { domains.append(host) }
         }
         for item in registeredNodes {
             if item["configType"].text != "outbound" { protect(item["address"].text) }

@@ -40,12 +40,17 @@ extension NativeRuntimeHost {
         } catch {
             let cause = error
             if journalWritten {
-                try await Task {
-                    if oldStopped && self.serving != nil { try await self.disconnect() }
-                    try restore.undoSwap(intent)
-                    if oldStopped, let id = intent.runningNode { try await self.launchSelected(id: id) }
-                    try restore.finish()
-                }.value
+                do {
+                    try await Task {
+                        if oldStopped && self.serving != nil { try await self.disconnect() }
+                        try restore.undoSwap(intent)
+                        if oldStopped, let id = intent.runningNode { try await self.launchSelected(id: id) }
+                        try restore.finish()
+                    }.value
+                } catch let rollback {
+                    throw ClientFailure((cause as? ClientFailure)?.code ?? (rollback as? ClientFailure)?.code ?? "runtime_cleanup_failed",
+                                        cause.localizedDescription + " · " + rollback.localizedDescription)
+                }
             } else { try? restore.cleanup() }
             throw cause
         }

@@ -24,6 +24,7 @@ import (
 	"github.com/xtls/xray-core/common/platform"
 	"github.com/xtls/xray-core/common/session"
 	"github.com/xtls/xray-core/core"
+	"github.com/xtls/xray-core/transport/internet/splithttp"
 )
 
 type privateManager interface {
@@ -43,14 +44,48 @@ type diagnostic struct {
 }
 
 // engine.Mutex guards membership and all transitions between serving and diagnostic-only use.
-var probes = make(map[string]*diagnostic)
-var diagnosticOnly bool
+var (
+	probes        = make(map[string]*diagnostic)
+	diagnosticOnly bool
+	closingProbes sync.WaitGroup
+	activeClosers int
+)
 
-func finishProbesLocked() {
-	for id, probe := range probes {
-		probe.cancel()
-		probe.close()
-		delete(probes, id)
+// Must be called with engine.Mutex held; returns with engine.Mutex held after
+// all active and concurrently-closing probes have completely detached.
+func drainProbesUnlocked() {
+	for {
+		var batch []*diagnostic
+		for id, probe := range probes {
+			probe.cancel()
+			delete(probes, id)
+			batch = append(batch, probe)
+		}
+		if len(batch) == 0 && activeClosers == 0 {
+			return
+		}
+		if len(batch) > 0 {
+			activeClosers += len(batch)
+			closingProbes.Add(len(batch))
+		}
+		engine.Unlock()
+		if len(batch) > 0 {
+			var wg sync.WaitGroup
+			for _, probe := range batch {
+				wg.Add(1)
+				go func(p *diagnostic) {
+					defer wg.Done()
+					p.close()
+					engine.Lock()
+					activeClosers--
+					engine.Unlock()
+					closingProbes.Done()
+				}(probe)
+			}
+			wg.Wait()
+		}
+		closingProbes.Wait()
+		engine.Lock()
 	}
 }
 
@@ -64,7 +99,7 @@ func (p *diagnostic) close() {
 }
 
 func closeIdleCoreLocked() error {
-	if diagnosticOnly && len(probes) == 0 {
+	if diagnosticOnly && len(probes) == 0 && activeClosers == 0 {
 		var closeErr error
 		if engine.instance != nil {
 			closeErr = engine.instance.Close()
@@ -82,7 +117,7 @@ func closeIdleCoreLocked() error {
 func openDiagnostic(id, config, assets string) error {
 	engine.Lock()
 	defer engine.Unlock()
-	if len(id) != 36 || strings.ContainsAny(id, "/\x00") || !filepath.IsAbs(assets) || probes[id] != nil {
+	if engine.stopping || len(id) != 36 || strings.ContainsAny(id, "/\x00") || !filepath.IsAbs(assets) || probes[id] != nil {
 		return fmt.Errorf("invalid diagnostic input")
 	}
 	if engine.instance == nil {
@@ -114,14 +149,15 @@ func openDiagnostic(id, config, assets string) error {
 			}
 		}
 	}()
+	probeCtx := splithttp.WithDiagnosticProbe(engine.instance.Ctx)
 	for _, item := range configuration.Outbound {
 		tag := item.Tag
 		if !strings.HasPrefix(tag, id+"/") || handlers[tag] != nil {
 			return fmt.Errorf("invalid diagnostic tag")
 		}
-		// Keep transient counters out of the serving profile's statistics.
+		// Keep transient counters out of the serving profile's statistics and health pools.
 		item.Tag = ""
-		handler, err := proxymanoutbound.NewHandler(engine.instance.Ctx, item, engine.instance.Policy, engine.instance.Stats, core.NewOutboundProxy)
+		handler, err := proxymanoutbound.NewHandler(probeCtx, item, engine.instance.Policy, engine.instance.Stats, core.NewOutboundProxy)
 		if err != nil {
 			return err
 		}
@@ -152,6 +188,9 @@ func openDiagnostic(id, config, assets string) error {
 
 //export V2rayMCoreOpenProbe
 func V2rayMCoreOpenProbe(id, configuration, assets *C.char) *C.char {
+	if id == nil || configuration == nil || assets == nil {
+		return C.CString("invalid diagnostic input")
+	}
 	if err := openDiagnostic(C.GoString(id), C.GoString(configuration), C.GoString(assets)); err != nil {
 		return C.CString(err.Error())
 	}
@@ -160,18 +199,27 @@ func V2rayMCoreOpenProbe(id, configuration, assets *C.char) *C.char {
 
 //export V2rayMCoreCloseProbe
 func V2rayMCoreCloseProbe(identifier *C.char) *C.char {
+	if identifier == nil {
+		return C.CString("invalid diagnostic input")
+	}
 	id := C.GoString(identifier)
 	engine.Lock()
 	p := probes[id]
 	if p != nil {
 		delete(probes, id)
 		p.cancel()
+		activeClosers++
+		closingProbes.Add(1)
 	}
 	engine.Unlock()
 	if p != nil {
 		p.close()
+		engine.Lock()
+		activeClosers--
+		closingProbes.Done()
+	} else {
+		engine.Lock()
 	}
-	engine.Lock()
 	defer engine.Unlock()
 	if err := closeIdleCoreLocked(); err != nil {
 		return C.CString(err.Error())
@@ -219,12 +267,12 @@ func (p *diagnostic) httpProbe(request probeRequest, fixedTag string) (probeResu
 	}
 	ctx, cancel := context.WithTimeout(p.ctx, timeout)
 	defer cancel()
-	transport := &http.Transport{DialContext: func(_ context.Context, _, addr string) (net.Conn, error) {
+	transport := &http.Transport{DialContext: func(dialCtx context.Context, _, addr string) (net.Conn, error) {
 		dest, err := xnet.ParseDestination("tcp:" + addr)
 		if err != nil {
 			return nil, err
 		}
-		return p.dial(ctx, dest, fixedTag)
+		return p.dial(dialCtx, dest, fixedTag)
 	}}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport}
@@ -326,6 +374,9 @@ func (p *diagnostic) httpProbe(request probeRequest, fixedTag string) (probeResu
 
 //export V2rayMCoreMeasureProbe
 func V2rayMCoreMeasureProbe(identifier, raw *C.char) *C.char {
+	if identifier == nil || raw == nil {
+		return nil
+	}
 	engine.Lock()
 	p := probes[C.GoString(identifier)]
 	if p != nil {

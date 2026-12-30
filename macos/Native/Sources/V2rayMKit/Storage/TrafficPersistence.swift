@@ -97,8 +97,9 @@ extension NativeConfigurationStore {
                     _ = try db.query("DELETE FROM ServerStatItem WHERE COALESCE(DateNow,0) < ?", [.integer(currentMonth.start)])
                     prunedCurrentMonth = true
                 }
+                let incrementStmt = try db.prepare(Self.incrementSQL)
                 for entry in entries {
-                    let row = try Self.increment(entry, db: db)
+                    let row = try Self.increment(entry, statement: incrementStmt)
                     if track,
                        case .integer(let up) = row?["TotalUp"],
                        case .integer(let down) = row?["TotalDown"],
@@ -121,39 +122,42 @@ extension NativeConfigurationStore {
             }
             catalogCache.stamp = after
             catalogCache.monthStart = currentMonth.start
+            if graphStampCache.stamp == stamp { graphStampCache.stamp = after }
         }
     }
 
-    private static func increment(_ entry: TrafficBatch.Entry, db: RuntimeDatabase) throws -> RuntimeDatabase.Row? {
+    private static let incrementSQL = """
+        INSERT INTO ServerStatItem (IndexId, TotalUp, TotalDown, TodayUp, TodayDown, DateNow)
+        SELECT IndexId, ?, ?, ?, ?, ? FROM ProfileItem WHERE IndexId=?
+        ON CONFLICT(IndexId) DO UPDATE SET
+            TotalUp=CASE
+                WHEN COALESCE(DateNow,0) >= ? THEN TotalUp
+                WHEN COALESCE(DateNow,0) >= ? THEN COALESCE(TotalUp,0)+excluded.TotalUp
+                ELSE excluded.TotalUp END,
+            TotalDown=CASE
+                WHEN COALESCE(DateNow,0) >= ? THEN TotalDown
+                WHEN COALESCE(DateNow,0) >= ? THEN COALESCE(TotalDown,0)+excluded.TotalDown
+                ELSE excluded.TotalDown END,
+            TodayUp=CASE
+                WHEN COALESCE(DateNow,0) > excluded.DateNow THEN TodayUp
+                WHEN COALESCE(DateNow,0) = excluded.DateNow THEN COALESCE(TodayUp,0)+excluded.TodayUp
+                ELSE excluded.TodayUp END,
+            TodayDown=CASE
+                WHEN COALESCE(DateNow,0) > excluded.DateNow THEN TodayDown
+                WHEN COALESCE(DateNow,0) = excluded.DateNow THEN COALESCE(TodayDown,0)+excluded.TodayDown
+                ELSE excluded.TodayDown END,
+            DateNow=MAX(COALESCE(DateNow,0),excluded.DateNow)
+        RETURNING TotalUp, TotalDown, DateNow
+        """
+
+    private static func increment(_ entry: TrafficBatch.Entry, statement: RuntimeDatabase.PreparedStatement) throws -> RuntimeDatabase.Row? {
         let up = entry.up, down = entry.down
         let month = try Self.statisticsMonthBounds(forDayTicks: entry.day)
-        return try db.query("""
-            INSERT INTO ServerStatItem (IndexId, TotalUp, TotalDown, TodayUp, TodayDown, DateNow)
-            SELECT IndexId, ?, ?, ?, ?, ? FROM ProfileItem WHERE IndexId=?
-            ON CONFLICT(IndexId) DO UPDATE SET
-                TotalUp=CASE
-                    WHEN COALESCE(DateNow,0) >= ? THEN TotalUp
-                    WHEN COALESCE(DateNow,0) >= ? THEN COALESCE(TotalUp,0)+excluded.TotalUp
-                    ELSE excluded.TotalUp END,
-                TotalDown=CASE
-                    WHEN COALESCE(DateNow,0) >= ? THEN TotalDown
-                    WHEN COALESCE(DateNow,0) >= ? THEN COALESCE(TotalDown,0)+excluded.TotalDown
-                    ELSE excluded.TotalDown END,
-                TodayUp=CASE
-                    WHEN COALESCE(DateNow,0) > excluded.DateNow THEN TodayUp
-                    WHEN COALESCE(DateNow,0) = excluded.DateNow THEN COALESCE(TodayUp,0)+excluded.TodayUp
-                    ELSE excluded.TodayUp END,
-                TodayDown=CASE
-                    WHEN COALESCE(DateNow,0) > excluded.DateNow THEN TodayDown
-                    WHEN COALESCE(DateNow,0) = excluded.DateNow THEN COALESCE(TodayDown,0)+excluded.TodayDown
-                    ELSE excluded.TodayDown END,
-                DateNow=MAX(COALESCE(DateNow,0),excluded.DateNow)
-            RETURNING TotalUp, TotalDown, DateNow
-            """, [
-                .integer(up), .integer(down), .integer(up), .integer(down), .integer(entry.day), .text(entry.node),
-                .integer(month.end), .integer(month.start),
-                .integer(month.end), .integer(month.start)
-            ]).first
+        return try statement.execute([
+            .integer(up), .integer(down), .integer(up), .integer(down), .integer(entry.day), .text(entry.node),
+            .integer(month.end), .integer(month.start),
+            .integer(month.end), .integer(month.start)
+        ]).first
     }
 
     func clearTraffic() throws {

@@ -36,8 +36,11 @@ struct LoginItemSettings: View {
         updating = true
         Task { @MainActor in
             do {
-                if enabled { try SMAppService.mainApp.register() }
-                else { try await SMAppService.mainApp.unregister() }
+                if enabled {
+                    try await Task.detached(priority: .userInitiated) { try SMAppService.mainApp.register() }.value
+                } else {
+                    try await SMAppService.mainApp.unregister()
+                }
             } catch {
                 model.error = "无法修改开机启动：" + error.localizedDescription
             }

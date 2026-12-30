@@ -50,13 +50,42 @@ public struct TunnelNetworkPlan: Codable {
         }
     }
 
+    private static func isRestrictedIPv6Address(_ bytes: [UInt8]) -> Bool {
+        if bytes[0] == 0xff { return true }
+        if bytes[0] == 0xfe && (bytes[1] & 0xc0) == 0x80 { return true }
+        if bytes.dropLast().allSatisfy({ $0 == 0 }) && bytes[15] <= 1 { return true }
+        if bytes[0..<10].allSatisfy({ $0 == 0 }) && bytes[10] == 0xff && bytes[11] == 0xff { return true }
+        return false
+    }
+
+    private static func isRestrictedExplicitRoute(_ prefix: Prefix) -> Bool {
+        guard prefix.bits > 0 else { return false }
+        if prefix.address.contains(":") {
+            var bytes = [UInt8](repeating: 0, count: 16)
+            guard inet_pton(AF_INET6, prefix.address, &bytes) == 1 else { return true }
+            if bytes[0] == 0xff && prefix.bits >= 8 { return true }
+            if bytes[0] == 0xfe && (bytes[1] & 0xc0) == 0x80 && prefix.bits >= 10 { return true }
+            if prefix.bits == 128 && bytes.dropLast().allSatisfy({ $0 == 0 }) && bytes[15] <= 1 { return true }
+            return false
+        } else {
+            var v4 = in_addr()
+            guard inet_pton(AF_INET, prefix.address, &v4) == 1 else { return true }
+            let ip = UInt32(bigEndian: v4.s_addr)
+            if (ip >> 24) == 0 && prefix.bits >= 8 { return true }
+            if (ip >> 24) == 127 && prefix.bits >= 8 { return true }
+            if (ip >> 16) == 0xA9FE && prefix.bits >= 16 { return true }
+            if (ip >> 28) >= 14 && prefix.bits >= 4 { return true }
+            return false
+        }
+    }
+
     /// The utun local address follows its configured gateway within the same prefix, as for IPv4.
     private func localIPv6() throws -> Prefix? {
         guard let ipv6Gateway else { return nil }
         let gateway = try Prefix(ipv6Gateway)
         var bytes = [UInt8](repeating: 0, count: 16)
         guard (1...127).contains(gateway.bits), inet_pton(AF_INET6, gateway.address, &bytes) == 1,
-              bytes[0] != 0xff, !(bytes.dropLast().allSatisfy { $0 == 0 } && bytes[15] <= 1) else {
+              !Self.isRestrictedIPv6Address(bytes) else {
             throw HelperFailure("invalid_tunnel_gateway")
         }
         // A carry past the first host bit would place the local address outside the configured subnet.
@@ -65,6 +94,7 @@ public struct TunnelNetworkPlan: Codable {
             let mask: UInt8 = 1 << (7 - bit % 8)
             bytes[bit / 8] ^= mask
             if bytes[bit / 8] & mask != 0 {
+                guard !Self.isRestrictedIPv6Address(bytes) else { break }
                 var text = [CChar](repeating: 0, count: Int(INET6_ADDRSTRLEN))
                 guard inet_ntop(AF_INET6, &bytes, &text, socklen_t(text.count)) != nil else { break }
                 return try Prefix(String(cString: text) + "/" + String(gateway.bits))
@@ -88,7 +118,11 @@ public struct TunnelNetworkPlan: Codable {
         guard inet_pton(AF_INET, gateway.address, &v4) == 1 else { throw HelperFailure("invalid_tunnel_gateway") }
         let peer = UInt32(bigEndian: v4.s_addr)
         let mask = UInt32.max << (32 - gateway.bits)
-        guard peer != 0, peer >> 24 != 127, peer >> 28 < 14, (peer + 1) & mask == peer & mask else {
+        let network = peer & mask
+        let broadcast = network | ~mask
+        guard peer >> 24 != 0, peer >> 24 != 127, peer >> 16 != 0xA9FE, peer >> 28 < 14,
+              (peer + 1) & mask == network,
+              gateway.bits == 31 || (peer != network && (peer + 1) != broadcast) else {
             throw HelperFailure("invalid_tunnel_gateway")
         }
         var result = [Prefix]()
@@ -102,7 +136,10 @@ public struct TunnelNetworkPlan: Codable {
                     let route = try Prefix(value + "/" + String(8-i))
                     if seen.insert(route).inserted { result.append(route) }
                 }
-            } else if seen.insert(prefix).inserted { result.append(prefix) }
+            } else {
+                guard !Self.isRestrictedExplicitRoute(prefix) else { throw HelperFailure("invalid_tunnel_prefix") }
+                if seen.insert(prefix).inserted { result.append(prefix) }
+            }
         }
         return (gateway, result, try localIPv6())
     }

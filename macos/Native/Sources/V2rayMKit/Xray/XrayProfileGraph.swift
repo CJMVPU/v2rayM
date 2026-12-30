@@ -139,8 +139,12 @@ enum XrayFileProfile {
         let path = node["address"].text
         guard !path.isEmpty, let directory else { throw ClientFailure("profile_config_file_missing") }
         let url = URL(fileURLWithPath: path, relativeTo: directory.appendingPathComponent("", isDirectory: true)).standardizedFileURL
-        guard (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else {
+        guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+              values.isRegularFile == true else {
             throw ClientFailure("profile_config_file_missing")
+        }
+        guard (values.fileSize ?? 0) <= 16 * 1024 * 1024 else {
+            throw ClientFailure("profile_config_file_invalid")
         }
         let decoder = JSONDecoder()
         decoder.allowsJSON5 = true

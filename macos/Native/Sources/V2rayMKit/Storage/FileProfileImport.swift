@@ -127,17 +127,20 @@ enum FileProfileImport {
 
     /// A failed transaction may have created files just before SQLite rolled back. Check
     /// reachability under the same writer lock as import before removing any generated file.
-    static func prune(_ directory: URL, db: RuntimeDatabase) throws {
+    static func prune(_ directory: URL, db: RuntimeDatabase, protected: Set<String> = []) throws {
         try db.transaction { db in
             let fm = FileManager.default
             let files = try fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isSymbolicLinkKey, .isRegularFileKey])
             let candidates = files.filter { $0.lastPathComponent.wholeMatch(of: #/v2raym-import-[0-9a-f]{64}\.json/#) != nil }
             guard !candidates.isEmpty else { return }
             let names = try db.query("SELECT DISTINCT Address FROM ProfileItem WHERE ConfigType IN (2,13)")
-            let referenced = Set(names.compactMap { row -> String? in
+            var referenced = Set(names.compactMap { row -> String? in
                 guard case .text(let name) = row["Address"], !name.isEmpty else { return nil }
                 return URL(fileURLWithPath: name, relativeTo: directory.appendingPathComponent("", isDirectory: true)).standardizedFileURL.resolvingSymlinksInPath().path
             })
+            for name in protected where !name.isEmpty {
+                referenced.insert(URL(fileURLWithPath: name, relativeTo: directory.appendingPathComponent("", isDirectory: true)).standardizedFileURL.resolvingSymlinksInPath().path)
+            }
             for file in candidates where !referenced.contains(file.resolvingSymlinksInPath().path) {
                 let info = try file.resourceValues(forKeys: [.isSymbolicLinkKey, .isRegularFileKey])
                 guard info.isSymbolicLink != true, info.isRegularFile == true else { continue }

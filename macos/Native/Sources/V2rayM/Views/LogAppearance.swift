@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 import V2rayMKit
 
-public enum LogKind: Equatable {
+public enum LogKind: Equatable, Sendable {
     case error, warning, lifecycle, debug, info, normal
     public static func classify(_ entry: LogEntry) -> Self {
         let source = entry.source.lowercased()
@@ -26,20 +26,39 @@ public enum LogKind: Equatable {
         if level(["info", "information"]) { return .info }
         return .normal
     }
-    public var color: NSColor {
+    private static let lightError = NSColor(srgbRed: 0.72, green: 0.10, blue: 0.14, alpha: 1)
+    private static let lightWarning = NSColor(srgbRed: 0.49, green: 0.28, blue: 0, alpha: 1)
+    private static let lightLifecycle = NSColor(srgbRed: 0.04, green: 0.40, blue: 0.25, alpha: 1)
+    private static let lightDebug = NSColor(srgbRed: 0.43, green: 0.32, blue: 0.56, alpha: 1)
+    private static let lightInfo = NSColor(srgbRed: 0.08, green: 0.35, blue: 0.62, alpha: 1)
+    private static let lightNormal = NSColor(srgbRed: 0.12, green: 0.12, blue: 0.12, alpha: 1)
+
+    private static let adaptiveColors: [LogKind: NSColor] = [
+        .error: adaptive("error", light: lightError, dark: InterfacePalette.error),
+        .warning: adaptive("warning", light: lightWarning, dark: InterfacePalette.directDownload),
+        .lifecycle: adaptive("lifecycle", light: lightLifecycle, dark: InterfacePalette.directUpload),
+        .debug: adaptive("debug", light: lightDebug, dark: InterfacePalette.proxyDownload),
+        .info: adaptive("info", light: lightInfo, dark: InterfacePalette.proxyUpload),
+        .normal: adaptive("normal", light: lightNormal, dark: InterfacePalette.text),
+    ]
+
+    public func resolvedColor(dark: Bool) -> NSColor {
         switch self {
-        case .error: return Self.adaptive("error", light: (0.72, 0.10, 0.14), dark: InterfacePalette.error)
-        case .warning: return Self.adaptive("warning", light: (0.49, 0.28, 0), dark: InterfacePalette.directDownload)
-        case .lifecycle: return Self.adaptive("lifecycle", light: (0.04, 0.40, 0.25), dark: InterfacePalette.directUpload)
-        case .debug: return Self.adaptive("debug", light: (0.43, 0.32, 0.56), dark: InterfacePalette.proxyDownload)
-        case .info: return Self.adaptive("info", light: (0.08, 0.35, 0.62), dark: InterfacePalette.proxyUpload)
-        case .normal: return Self.adaptive("normal", light: (0.12, 0.12, 0.12), dark: InterfacePalette.text)
+        case .error: return dark ? InterfacePalette.error : Self.lightError
+        case .warning: return dark ? InterfacePalette.directDownload : Self.lightWarning
+        case .lifecycle: return dark ? InterfacePalette.directUpload : Self.lightLifecycle
+        case .debug: return dark ? InterfacePalette.proxyDownload : Self.lightDebug
+        case .info: return dark ? InterfacePalette.proxyUpload : Self.lightInfo
+        case .normal: return dark ? InterfacePalette.text : Self.lightNormal
         }
     }
-    private static func adaptive(_ name: String, light: (Double, Double, Double), dark: NSColor) -> NSColor {
+
+    public var color: NSColor { Self.adaptiveColors[self] ?? Self.lightNormal }
+
+    private static func adaptive(_ name: String, light: NSColor, dark: NSColor) -> NSColor {
         NSColor(name: NSColor.Name("v2rayM.log." + name)) { appearance in
             if appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua { return dark }
-            return NSColor(srgbRed: light.0, green: light.1, blue: light.2, alpha: 1)
+            return light
         }
     }
 }

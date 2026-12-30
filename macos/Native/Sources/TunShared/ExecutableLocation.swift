@@ -6,10 +6,12 @@ public enum ExecutableLocation {
     public static func current() throws -> URL {
         var size: UInt32 = 0
         _NSGetExecutablePath(nil, &size)
-        var buffer = [CChar](repeating: 0, count: Int(size))
+        guard size > 0 else { throw HelperFailure("executable_path_unavailable") }
+        var buffer = [CChar](repeating: 0, count: Int(size) + 1)
         guard _NSGetExecutablePath(&buffer, &size) == 0 else {
             throw HelperFailure("executable_path_unavailable")
         }
+        buffer[buffer.count - 1] = 0
         return URL(fileURLWithPath: String(cString: buffer)).resolvingSymlinksInPath()
     }
 }

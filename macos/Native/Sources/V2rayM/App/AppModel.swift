@@ -21,7 +21,11 @@ import V2rayMKit
         }
     }
     var trafficTrend: TrafficTrend { telemetry.trend }
-    @Published var profiles: [Profile] = []
+    let profileState = ProfileListObservation()
+    var profiles: [Profile] {
+        get { profileState.profiles }
+        set { if profileState.profiles != newValue { profileState.profiles = newValue } }
+    }
     let logState = LogObservation()
     var logs: [LogEntry] { get { logState.snapshot().0 } set { logState.entries = newValue } }
     @Published var routes: [RoutingProfile] = []
@@ -193,27 +197,38 @@ import V2rayMKit
     func toggleTun(_ enabled: Bool) { setProxyMode(enabled ? .tun : .off) }
     func authorizeTun() {
         run({ [self] api in
-            let service = SMAppService.daemon(plistName: "io.github.CJMVPU.v2rayM.tun-helper.plist")
+            let plistName = "io.github.CJMVPU.v2rayM.tun-helper.plist"
+            @Sendable func daemonStatus() async -> SMAppService.Status {
+                await Task.detached(priority: .userInitiated) {
+                    SMAppService.daemon(plistName: plistName).status
+                }.value
+            }
+            @Sendable func registerDaemon() async throws {
+                try await Task.detached(priority: .userInitiated) {
+                    try SMAppService.daemon(plistName: plistName).register()
+                }.value
+            }
             func verify() async throws -> MacTunStatus {
                 try await api.tunStatus(.verifyHelper)
             }
-            if service.status == .enabled {
+            if await daemonStatus() == .enabled {
                 let current = try await verify()
                 tun = current
                 if current.helperAvailable { return }
                 guard current.helperCode == "helper_protocol_mismatch" else { throw ClientFailure(current.helperCode) }
                 try await checkTunnel()
-                try await service.unregister()
+                try await SMAppService.daemon(plistName: plistName).unregister()
             }
-            if service.status != .requiresApproval {
-                do { try service.register() }
-                catch { guard service.status == .requiresApproval else { throw error } }
+            if await daemonStatus() != .requiresApproval {
+                do { try await registerDaemon() }
+                catch { guard await daemonStatus() == .requiresApproval else { throw error } }
             }
-            if service.status == .requiresApproval {
+            let currentStatus = await daemonStatus()
+            if currentStatus == .requiresApproval {
                 SMAppService.openSystemSettingsLoginItems()
                 throw ClientFailure("tun_approval_required")
             }
-            guard service.status == .enabled else { throw ClientFailure("mac_tun_helper_unavailable") }
+            guard currentStatus == .enabled else { throw ClientFailure("mac_tun_helper_unavailable") }
             let current = try await verify()
             tun = current
             guard current.helperAvailable else { throw ClientFailure(current.helperCode) }

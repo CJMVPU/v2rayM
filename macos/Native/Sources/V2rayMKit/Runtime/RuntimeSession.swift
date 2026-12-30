@@ -67,13 +67,18 @@ extension NativeRuntimeHost {
             if connect { try await launchSelected() }
         } catch {
             let first = error
-            try await Task {
-                try await store.writeSettings(original)
-                if connect, let previous {
-                    try await disconnect()
-                    try await launchSelected(id: previous.id)
-                }
-            }.value
+            do {
+                try await Task {
+                    try await store.writeSettings(original)
+                    if connect, let previous {
+                        try await disconnect()
+                        try await launchSelected(id: previous.id)
+                    }
+                }.value
+            } catch let rollback {
+                throw ClientFailure((first as? ClientFailure)?.code ?? (rollback as? ClientFailure)?.code ?? "runtime_cleanup_failed",
+                                    first.localizedDescription + " · " + rollback.localizedDescription)
+            }
             throw first
         }
     }
@@ -227,11 +232,18 @@ extension NativeRuntimeHost {
         var interfaces: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&interfaces) == 0 else { return false }
         defer { freeifaddrs(interfaces) }
+        let requiredFlags = UInt32(IFF_UP | IFF_RUNNING)
         var cursor = interfaces
         while let entry = cursor?.pointee {
             cursor = entry.ifa_next
             guard let address = entry.ifa_addr, address.pointee.sa_family == AF_INET6,
-                  entry.ifa_flags & UInt32(IFF_UP) != 0 else { continue }
+                  (entry.ifa_flags & requiredFlags) == requiredFlags else { continue }
+            if let rawName = entry.ifa_name {
+                let name = String(cString: rawName)
+                if name.hasPrefix("utun") || name.hasPrefix("awdl") || name.hasPrefix("llw") || name.hasPrefix("lo") {
+                    continue
+                }
+            }
             let inet = UnsafeRawPointer(address).assumingMemoryBound(to: sockaddr_in6.self).pointee.sin6_addr
             if withUnsafeBytes(of: inet, { ($0.first ?? 0) & 0xe0 == 0x20 }) { return true }
         }

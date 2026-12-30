@@ -41,11 +41,12 @@ extension NativeConfigurationStore {
         try db.transaction { db in
             try Self.checkGroup(group, db)
             var found = false
+            let stmt = try db.prepare("""
+                UPDATE ProfileItem SET IsSub=CASE WHEN COALESCE(Subid,'')=? THEN IsSub ELSE 0 END, Subid=?
+                WHERE IndexId=? RETURNING IndexId
+                """)
             for id in Set(ids) {
-                let updated = try db.query("""
-                    UPDATE ProfileItem SET IsSub=CASE WHEN COALESCE(Subid,'')=? THEN IsSub ELSE 0 END, Subid=?
-                    WHERE IndexId=? RETURNING IndexId
-                    """, [.text(group), .text(group), .text(id)])
+                let updated = try stmt.execute([.text(group), .text(group), .text(id)])
                 if !updated.isEmpty { found = true }
             }
             guard found else { throw ClientFailure("profile_not_found") }
@@ -117,9 +118,9 @@ extension NativeConfigurationStore {
     }
 
     private static func applyOrder(_ keys: [RuntimeDatabase.Value], _ db: RuntimeDatabase) throws {
+        let stmt = try db.prepare("INSERT INTO ProfileExItem (IndexId,Sort) VALUES (?,?) ON CONFLICT(IndexId) DO UPDATE SET Sort=excluded.Sort")
         for (index, key) in keys.enumerated() {
-            _ = try db.query("INSERT INTO ProfileExItem (IndexId,Sort) VALUES (?,?) ON CONFLICT(IndexId) DO UPDATE SET Sort=excluded.Sort",
-                             [key, .integer(Int64(index + 1) * 10)])
+            _ = try stmt.execute([key, .integer(Int64(index + 1) * 10)])
         }
     }
 }

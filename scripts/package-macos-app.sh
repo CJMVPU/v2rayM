@@ -7,7 +7,9 @@ if [[ ! "$APP_VERSION" =~ ^[0-9]\.[0-9]\.[0-9]$ || "$APP_BUILD" != "$APP_VERSION
   echo 'Use three single-digit version components; APP_BUILD must equal APP_VERSION.' >&2
   exit 1
 fi
-"$repo_root/scripts/project-tool" check-macos-product-boundaries
+if [[ "${V2RAYM_BOUNDARIES_CHECKED:-0}" != "1" ]]; then
+  "$repo_root/scripts/project-tool" check-macos-product-boundaries
+fi
 core_bin="${1:?Usage: package-macos-app.sh <verified-core-bin> <new-output.app> <source-snapshot.json>}"
 app="${2:?Specify a new output .app directory}"
 snapshot="${3:?Specify the pre-build source snapshot}"

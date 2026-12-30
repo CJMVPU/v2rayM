@@ -167,10 +167,11 @@ public actor NativeRuntimeHost: NativeBackend, NativeAPI, TransportMaintenance {
         guard !closing else { throw ClientFailure("operation_in_progress") }
         closing = true
         defer { closing = false }
+        for waiter in operationWaiters.values { waiter.yield(()); waiter.finish() }
+        operationWaiters.removeAll()
         await tasks.cancelAndDrain()
         tasks = RuntimeTasks()
         subscriptionRetry.removeAll()
-        for waiter in operationWaiters.values { waiter.yield(()) }
         try await waitForIdleOperation(stopOnClosing: false)
         try await disconnect()
         initialized = false
@@ -208,8 +209,12 @@ public actor NativeRuntimeHost: NativeBackend, NativeAPI, TransportMaintenance {
             signal.finish()
             operationWaiters.removeValue(forKey: id)
         }
-        for await _ in changes {
-            if operation == nil || (stopOnClosing && closing) { break }
+        await withTaskCancellationHandler {
+            for await _ in changes {
+                if operation == nil || (stopOnClosing && closing) { break }
+            }
+        } onCancel: {
+            signal.finish()
         }
         try Task.checkCancellation()
     }

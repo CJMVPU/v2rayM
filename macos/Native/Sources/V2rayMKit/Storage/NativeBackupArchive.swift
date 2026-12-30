@@ -49,10 +49,15 @@ enum NativeBackupArchive {
             let kind = archive_entry_filetype(entry)
             if kind == S_IFDIR && size == 0 { continue }
             guard kind == S_IFREG, parts.count >= 2, parts.dropLast().last == "guiConfigs",
-                  let name = parts.last, names.insert(name.lowercased()).inserted else { throw invalid }
+                  let rawName = parts.last, names.insert(rawName.lowercased()).inserted else { throw invalid }
+            let name: String
+            if rawName.caseInsensitiveCompare(settings) == .orderedSame { name = settings }
+            else if rawName.caseInsensitiveCompare(database) == .orderedSame { name = database }
+            else if rawName.caseInsensitiveCompare(database + "-wal") == .orderedSame { name = database + "-wal" }
+            else { name = rawName }
             let destination = directory.appendingPathComponent(name)
             // SQLite can rebuild SHM, but committed transactions may exist only in a WAL.
-            let keep = !excluded(name) || name.caseInsensitiveCompare(database + "-wal") == .orderedSame
+            let keep = !excluded(name) || name == database + "-wal"
             var output: FileHandle?
             if keep {
                 let fd = open(destination.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)

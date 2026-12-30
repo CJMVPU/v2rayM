@@ -29,7 +29,7 @@ mkdir -p "$(dirname "$destination")"
 destination=$(cd "$(dirname "$destination")" && pwd)/$(basename "$destination")
 if [[ -z "$source_archive" ]]; then
   source_archive="$workspace/source.tar.gz"
-  curl -fsSL --retry 3 "https://api.github.com/repos/XTLS/Xray-core/tarball/$revision" -o "$source_archive"
+  curl -fsSL --connect-timeout 30 --max-time 300 --retry 3 "https://api.github.com/repos/XTLS/Xray-core/tarball/$revision" -o "$source_archive"
 fi
 actual=$(shasum -a 256 < "$source_archive")
 [[ "${actual%% *}" == "$checksum" ]] || { echo "Pinned source archive checksum mismatch" >&2; exit 1; }

@@ -83,29 +83,29 @@ func productBoundaries(_ root: URL) throws -> [String] {
         }
         let guardFixtures = ["scripts/ProjectTools/Sources/ProjectTool/Boundaries.swift",
                              "scripts/ProjectTools/Tests/ProjectToolTests/BoundaryTests.swift"]
-        let activeSource = ["macos/", ".github/", "scripts/"].contains(where: path.hasPrefix)
+        let activeSource = ["macos/", ".github/", "scripts/", "patches/xray/"].contains(where: path.hasPrefix)
         var source: String?
         if activeSource, !guardFixtures.contains(path),
-           ["swift", "go", "sh", "command", "yml", "yaml", "c", "h", ""].contains(ext) {
+           ["swift", "go", "sh", "command", "yml", "yaml", "c", "h", "patch", ""].contains(ext) {
             source = String(data: try Data(contentsOf: file), encoding: .utf8)
             if let source, matches(interpreter, in: source) {
                 errors.append("\(path): retired interpreter invocation")
             }
         }
         guard !path.split(separator: "/").contains(where: { ignored.contains(String($0)) }), name != "pac" else { return }
-        let native = path.hasPrefix("macos/Native/Sources/")
+        let native = path.hasPrefix("macos/Native/Sources/") || path == "macos/Native/Package.swift" || path.hasPrefix("macos/Resources/")
         let helper = path.hasPrefix("macos/TunHelper/Sources/")
-        let bridge = path.hasPrefix("scripts/xray/library/") || path.hasPrefix("contracts/")
+        let bridge = path.hasPrefix("scripts/xray/library/") || path.hasPrefix("contracts/") || path.hasPrefix("patches/xray/")
         let isTool = path.hasPrefix("scripts/ProjectTools/Sources/")
         let script = path.hasPrefix("scripts/") && !["test-", "test_", "smoke-"].contains(where: name.hasPrefix)
         let workflow = path.hasPrefix(".github/workflows/")
-        let sources = ["go", "swift", "json", "py", "sh", "ps1", "yml", "yaml", ""]
+        let sources = ["go", "swift", "json", "py", "sh", "ps1", "yml", "yaml", "c", "h", "plist", "patch", ""]
         // The guard contains the forbidden examples as patterns.
         if path == "scripts/ProjectTools/Sources/ProjectTool/Boundaries.swift" { return }
         guard ((native || helper || bridge) && sources.contains(ext)) ||
-                ((script || workflow) && ["sh", "command", "py", "ps1", "yml", "yaml", ""].contains(ext)) ||
+                ((script || workflow) && ["sh", "command", "py", "ps1", "yml", "yaml", "swift", ""].contains(ext)) ||
                 (isTool && ext == "swift") else { return }
-        let build = bridge || script || workflow
+        let build = bridge || script || workflow || isTool
         let pattern = build ? packaging : engine
         if matches(pattern, in: path) { errors.append("\(path): retired engine file") }
         guard let text = try source ?? String(data: Data(contentsOf: file), encoding: .utf8) else { return }

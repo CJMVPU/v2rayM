@@ -28,7 +28,10 @@ struct RealityNavigationIcon: View {
             }
             .onHover { inside in
                 if inside && !hovered && enabled && !locked && !reduced { flipToken += 1 }
-                hovered = inside && enabled
+                hovered = inside && enabled && !locked
+            }
+            .onChange(of: enabled && !locked) { _, interactive in
+                if !interactive { hovered = false }
             }
     }
 }

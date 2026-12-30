@@ -38,8 +38,11 @@ struct WindowTracker: NSViewRepresentable {
             if window.minSize != size { window.minSize = size }
             if window.maxSize != size { window.maxSize = size }
             if window.frame.size != size {
-                var frame = window.frame; frame.size = size
-                window.setFrame(frame, display: false)
+                DispatchQueue.main.async { [weak window] in
+                    guard let window, window.frame.size != size else { return }
+                    var frame = window.frame; frame.size = size
+                    window.setFrame(frame, display: false)
+                }
             }
         }
     }

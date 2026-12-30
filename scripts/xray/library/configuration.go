@@ -85,6 +85,9 @@ func (s *embeddedConfiguration) build(expectsTunnel, showLogs bool) (*core.Insta
 			}
 		}
 		for _, balancer := range routing.Balancers {
+			if strings.Contains(balancer.FallbackTag, "-proxy-") {
+				s.routedProxyTags[balancer.FallbackTag] = true
+			}
 			for _, selector := range balancer.Selectors {
 				if !strings.Contains(selector, "-proxy-") {
 					continue

@@ -34,6 +34,7 @@ import QuartzCore
     func thaw() { lifecycleBlocked = false }
     func freeze() { lifecycleBlocked = true; stop() }
     func stop() { link?.invalidate(); link = nil; target = nil; window = nil; requestedMaximum = nil }
+    isolated deinit { stop() }
     private func frame(at date: Date) {
         self.date = date
         onFrame?(date)
@@ -42,7 +43,8 @@ import QuartzCore
         weak var owner: DashboardDisplayClock?
         init(owner: DashboardDisplayClock) { self.owner = owner }
         @objc func tick(_ sender: CADisplayLink) {
-            guard let owner, owner.link === sender, !owner.lifecycleBlocked else { return }
+            guard let owner else { sender.invalidate(); return }
+            guard owner.link === sender, !owner.lifecycleBlocked else { return }
             owner.frame(at: Date())
         }
     }

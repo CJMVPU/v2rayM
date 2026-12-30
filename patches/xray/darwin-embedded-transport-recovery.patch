@@ -1,5 +1,5 @@
 diff --git a/app/dns/nameserver_doh.go b/app/dns/nameserver_doh.go
-index f9ec5ae..6aac41c 100644
+index f9ec5ae..3e7c36c 100644
 --- a/app/dns/nameserver_doh.go
 +++ b/app/dns/nameserver_doh.go
 @@ -4,10 +4,12 @@ import (
@@ -98,7 +98,7 @@ index f9ec5ae..6aac41c 100644
  }
  
  // Name implements Server.
-@@ -239,9 +256,42 @@ func (s *DoHNameServer) dohHTTPSContext(ctx context.Context, b []byte) ([]byte,
+@@ -239,9 +256,46 @@ func (s *DoHNameServer) dohHTTPSContext(ctx context.Context, b []byte) ([]byte,
  	utils.TryDefaultHeadersWith(req.Header, "fetch")
  	req.Header.Set("X-Padding", utils.H2Base62Pad(crypto.RandBetween(100, 1000)))
  
@@ -107,13 +107,17 @@ index f9ec5ae..6aac41c 100644
 +	s.clientMu.Unlock()
 +	started := time.Now()
 +	response, err := exchangeDOH(hc, req.WithContext(ctx))
-+	s.recordExchange(hc, started, err)
++	s.recordExchangeContext(ctx, hc, started, err)
 +	return response, err
 +}
 +
 +// Count independent failures. Parallel A/AAAA queries from a single burst
 +// must not retire a resolver. Late results from a drained pool are irrelevant.
 +func (s *DoHNameServer) recordExchange(hc *http.Client, started time.Time, err error) {
++	s.recordExchangeContext(context.Background(), hc, started, err)
++}
++
++func (s *DoHNameServer) recordExchangeContext(ctx context.Context, hc *http.Client, started time.Time, err error) {
 +	s.clientMu.Lock()
 +	if hc != s.httpClient {
 +		s.clientMu.Unlock()
@@ -129,7 +133,7 @@ index f9ec5ae..6aac41c 100644
 +			s.firstTimeout = time.Time{}
 +			s.clientMu.Unlock()
 +			hc.CloseIdleConnections()
-+			errors.LogWarning(context.Background(), "renewing DoH transport after consecutive query timeouts: ", s.Name())
++			errors.LogWarning(ctx, "renewing DoH transport after consecutive query timeouts: ", s.Name())
 +			return
 +		}
 +	}

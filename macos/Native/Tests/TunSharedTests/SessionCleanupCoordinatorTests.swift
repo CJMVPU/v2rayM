@@ -46,5 +46,10 @@ final class SessionCleanupCoordinatorTests: XCTestCase {
         XCTAssertFalse(limiter.acquire(second))
         limiter.release(first)
         XCTAssertTrue(limiter.acquire(second))
+
+        let multi = SlotLimiter(capacity: 2)
+        XCTAssertTrue(multi.acquire(first))
+        XCTAssertFalse(multi.acquire(first))
+        XCTAssertTrue(multi.acquire(second))
     }
 }

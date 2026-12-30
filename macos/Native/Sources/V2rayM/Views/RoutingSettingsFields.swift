@@ -144,7 +144,7 @@ struct RoutingSettingsFields: SettingsFields {
 
     private func outboundChoice(_ rule: Binding<SettingsValue>) -> some View {
         let targets = profiles.filter { $0.coreType.lowercased() == "xray" && $0.protocol.lowercased() != "custom" }
-        let byID = Dictionary(uniqueKeysWithValues: targets.map { ($0.id, $0) })
+        let byID = Dictionary(targets.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let standard = ["proxy", "direct", "block"]
         let value = rule.wrappedValue
         let id = value["outboundProfileId"].text

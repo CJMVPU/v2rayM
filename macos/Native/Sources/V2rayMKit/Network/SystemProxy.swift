@@ -141,8 +141,7 @@ public actor SystemProxyController {
             ProxyRecord(id: before.id, original: try Self.encode(before.configuration), applied: try Self.encode(after.configuration))
         }
         do {
-            try PropertyListEncoder().encode(records + added).write(to: journalURL, options: .atomic)
-            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: journalURL.path)
+            try PrivateFileWriter.write(try PropertyListEncoder().encode(records + added), to: journalURL)
             try store.apply(changed)
         } catch { ownedEndpoints = nil; throw error }
     }
@@ -157,7 +156,7 @@ public actor SystemProxyController {
         let store = try makeStore()
         let records = try loadJournal()
         let services = try store.services()
-        let current = Dictionary(uniqueKeysWithValues: services.map { ($0.id, $0.configuration) })
+        let current = Dictionary(services.map { ($0.id, $0.configuration) }, uniquingKeysWith: { first, _ in first })
         let drifted = try records.contains { record in
             guard let settings = current[record.id] else { return false }
             return !Self.fieldsEqual(settings, try Self.decode(record.applied), keys: Self.managedKeys)

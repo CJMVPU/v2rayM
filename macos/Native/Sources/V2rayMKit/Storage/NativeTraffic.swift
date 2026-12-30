@@ -81,9 +81,15 @@ actor NativeTrafficSampler {
             try await Task.sleep(for: readTimeout)
             result.finish()
         }
-        defer { read.cancel(); deadline.cancel() }
-        var iterator = values.makeAsyncIterator()
-        return await iterator.next()
+        defer { read.cancel(); deadline.cancel(); result.finish() }
+        return await withTaskCancellationHandler {
+            var iterator = values.makeAsyncIterator()
+            return await iterator.next()
+        } onCancel: {
+            read.cancel()
+            deadline.cancel()
+            result.finish()
+        }
     }
 
     @discardableResult private func sample() async -> Bool {

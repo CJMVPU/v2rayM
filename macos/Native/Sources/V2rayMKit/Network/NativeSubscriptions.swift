@@ -21,12 +21,78 @@ extension NativeConfigurationStore {
     }
 
     static func subscription(_ row: RuntimeDatabase.Row) throws -> Subscription {
-        var value = nodeDocument(from: row)
-        for key in ["remarks", "url", "userAgent"] where value[key] == .null { value[key] = .string("") }
-        for key in ["sort", "autoUpdateInterval", "updateTime"] where value[key] == .null { value[key] = .number(0) }
-        value["enabled"] = .bool(row["Enabled"] != .integer(0))
-        if case .integer(let code) = row["CustomCoreType"] { value["customCoreType"] = .string(code == 2 ? "xray" : String(code)) }
-        return try JSONDecoder().decode(Subscription.self, from: JSONEncoder().encode(value))
+        func mismatch(_ type: Any.Type, _ column: String) -> DecodingError {
+            .typeMismatch(type, .init(codingPath: [], debugDescription: "Invalid \(column) value in SubItem"))
+        }
+        func requireString(_ column: String, default fallback: String? = nil) throws -> String {
+            switch row[column] {
+            case .text(let value): return value
+            case .none, .null:
+                if let fallback { return fallback }
+                throw DecodingError.valueNotFound(String.self, .init(codingPath: [], debugDescription: "Missing \(column)"))
+            default: throw mismatch(String.self, column)
+            }
+        }
+        func optionalString(_ column: String) throws -> String? {
+            switch row[column] {
+            case .none, .null, .blob: return nil
+            case .text(let value): return value
+            default: throw mismatch(String.self, column)
+            }
+        }
+        func requireInt64(_ column: String) throws -> Int64 {
+            switch row[column] {
+            case .none, .null: return 0
+            case .integer(let value): return value
+            case .real(let value) where value.rounded() == value:
+                guard let exact = Int64(exactly: value) else { throw mismatch(Int64.self, column) }
+                return exact
+            default: throw mismatch(Int64.self, column)
+            }
+        }
+        func requireInt(_ column: String) throws -> Int {
+            let value = try requireInt64(column)
+            guard let exact = Int(exactly: value) else { throw mismatch(Int.self, column) }
+            return exact
+        }
+        func optionalInt(_ column: String) throws -> Int? {
+            switch row[column] {
+            case .none, .null: return nil
+            case .integer(let value):
+                guard let exact = Int(exactly: value) else { throw mismatch(Int.self, column) }
+                return exact
+            case .real(let value) where value.rounded() == value:
+                guard let exact = Int(exactly: value) else { throw mismatch(Int.self, column) }
+                return exact
+            default: throw mismatch(Int.self, column)
+            }
+        }
+        let customCoreType: String?
+        switch row["CustomCoreType"] {
+        case .none, .null, .blob: customCoreType = nil
+        case .integer(let code): customCoreType = code == 2 ? "xray" : String(code)
+        case .text(let text): customCoreType = text
+        default: throw mismatch(String.self, "CustomCoreType")
+        }
+        return Subscription(
+            id: try requireString("Id"),
+            remarks: try requireString("Remarks", default: ""),
+            url: try requireString("Url", default: ""),
+            enabled: row["Enabled"] != .integer(0),
+            moreUrl: try optionalString("MoreUrl"),
+            filter: try optionalString("Filter"),
+            autoUpdateInterval: try requireInt("AutoUpdateInterval"),
+            updateTime: try requireInt64("UpdateTime"),
+            userAgent: try requireString("UserAgent", default: ""),
+            requestHeaders: try optionalString("RequestHeaders"),
+            convertTarget: try optionalString("ConvertTarget"),
+            memo: try optionalString("Memo"),
+            sort: try requireInt("Sort"),
+            prevProfile: try optionalString("PrevProfile"),
+            nextProfile: try optionalString("NextProfile"),
+            preSocksPort: try optionalInt("PreSocksPort"),
+            customCoreType: customCoreType
+        )
     }
 
     func saveSubscription(_ input: SettingsValue, id: String?) throws -> Subscription {
@@ -202,9 +268,18 @@ extension NativeConfigurationStore {
         try Task.checkCancellation()
         let settings = try readSettings()
         let directory = databaseURL.deletingLastPathComponent()
-        let db = try RuntimeDatabase(url: databaseURL, writable: true)
-        defer { try? FileProfileImport.prune(directory, db: db) }
-        let previous = try subscriptionRows(subscription, db: db)
+        let previous: [RuntimeDatabase.Row]
+        do {
+            let db = try RuntimeDatabase(url: databaseURL)
+            previous = try subscriptionRows(subscription, db: db)
+        }
+        var materialized = [String]()
+        defer {
+            for name in materialized { protectedImportFiles.remove(name) }
+            if let db = try? RuntimeDatabase(url: databaseURL, writable: true) {
+                try? FileProfileImport.prune(directory, db: db, protected: protectedImportFiles)
+            }
+        }
         let index = SubscriptionMatchIndex(previous: previous, incoming: rows)
         let ids = index.matches.map { existing -> String in
             if case .text(let id) = existing?["IndexId"] { return id }
@@ -217,6 +292,10 @@ extension NativeConfigurationStore {
             var item = imported[i]
             if FileProfileImport.isFile(item) {
                 try FileProfileImport.materialize(&item, directory: directory)
+                if case .text(let name) = item["Address"], !name.isEmpty {
+                    materialized.append(name)
+                    protectedImportFiles.insert(name)
+                }
                 if item["ConfigType"] == .integer(2) { item["PreSocksPort"] = subscription.preSocksPort.map { .integer(Int64($0)) } ?? .null }
             } else if !ProfileTransfer.isGroup(item) {
                 _ = try XrayOutbound(node: Self.nodeDocument(from: item), config: settings).build()

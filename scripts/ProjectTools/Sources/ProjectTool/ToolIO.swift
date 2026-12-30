@@ -1,5 +1,10 @@
 import CryptoKit
+import Darwin
 import Foundation
+
+private let ignoreSIGPIPE: Void = {
+    _ = signal(SIGPIPE, SIG_IGN)
+}()
 
 typealias Object = [String: Any]
 
@@ -36,6 +41,7 @@ func fileDigest(_ url: URL) throws -> String {
 }
 
 func output(_ args: [String], at directory: URL? = nil, input: Data? = nil) throws -> Data {
+    _ = ignoreSIGPIPE
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
     process.arguments = args
@@ -45,7 +51,16 @@ func output(_ args: [String], at directory: URL? = nil, input: Data? = nil) thro
     defer { try? stdout.fileHandleForReading.close() }
     let stdin = input == nil ? nil : Pipe()
     if let stdin { process.standardInput = stdin }
-    try process.run()
+    do {
+        try process.run()
+    } catch {
+        try? stdout.fileHandleForWriting.close()
+        try? stdin?.fileHandleForReading.close()
+        try? stdin?.fileHandleForWriting.close()
+        throw error
+    }
+    try? stdout.fileHandleForWriting.close()
+    try? stdin?.fileHandleForReading.close()
     if let input, let stdin {
         DispatchQueue.global().async {
             try? stdin.fileHandleForWriting.write(contentsOf: input)

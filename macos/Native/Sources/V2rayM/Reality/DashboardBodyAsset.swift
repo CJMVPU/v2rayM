@@ -107,6 +107,7 @@ enum DashboardBodyAsset: String, CaseIterable {
         return try MeshResource.generate(from: [mesh])
     }
 
+    #if !SWIFT_PACKAGE
     @MainActor func build() throws -> ModelEntity {
         let tones: [CGFloat]
         switch self {
@@ -142,6 +143,7 @@ enum DashboardBodyAsset: String, CaseIterable {
         }
         return ModelEntity(mesh: try mesh(), materials: materials)
     }
+    #endif
 
     #if SWIFT_PACKAGE
     @MainActor private static var templates: [Self: Entity] = [:]

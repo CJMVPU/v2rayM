@@ -32,6 +32,7 @@ import (
 
 var engine struct {
 	sync.Mutex
+	stopping        bool
 	instance        *core.Instance
 	custom          *core.Instance
 	routedProxyTags map[string]bool
@@ -261,13 +262,20 @@ func V2rayMCoreStartLogged(configuration, custom, assets *C.char, tunnelFD, show
 
 func startSession(configuration, custom, assets *C.char, tunnelFD C.int, showLogs bool) *C.char {
 	engine.Lock()
-	defer engine.Unlock()
+	if engine.stopping {
+		engine.Unlock()
+		return C.CString("core_already_running")
+	}
 	if diagnosticOnly {
-		finishProbesLocked()
+		engine.stopping = true
+		drainProbesUnlocked()
+		engine.stopping = false
 		if err := closeIdleCoreLocked(); err != nil {
+			engine.Unlock()
 			return C.CString(err.Error())
 		}
 	}
+	defer engine.Unlock()
 	if engine.instance != nil || engine.custom != nil {
 		return C.CString("core_already_running")
 	}
@@ -365,10 +373,19 @@ func start(document, assets string, tunnelFD int, custom string, showLogs bool) 
 //export V2rayMCoreStop
 func V2rayMCoreStop() *C.char {
 	engine.Lock()
-	defer engine.Unlock()
-	stopServingCheck()
+	engine.stopping = true
+	check := detachServingCheckLocked()
+	if check != nil {
+		engine.Unlock()
+		<-check.result
+		engine.Lock()
+	}
 	totals = healthTotals{}
-	finishProbesLocked()
+	drainProbesUnlocked()
+	defer func() {
+		engine.stopping = false
+		engine.Unlock()
+	}()
 	var stopErr error
 	if diagnosticOnly {
 		stopErr = errors.Join(stopErr, closeIdleCoreLocked())

@@ -169,7 +169,7 @@ import AppKit
         XCTAssertEqual(model.profiles.filter(\.isCurrent).map(\.id), ["first"])
         XCTAssertEqual(model.profiles.first?.delay, 10)
         var publications = 0
-        let subscription = model.$profiles.dropFirst().sink { _ in publications += 1 }
+        let subscription = model.profileState.$profiles.dropFirst().sink { _ in publications += 1 }
         defer { subscription.cancel() }
         clock.advance(6)
         try await model.refresh(forceMetadata: false)

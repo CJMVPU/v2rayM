@@ -27,18 +27,43 @@ extension ShareLinkImport {
             "VmessSecurity": .string(qr["scy"].text.isEmpty ? "auto" : qr["scy"].text)])
         var row: RuntimeDatabase.Row = ["ConfigType": .integer(1), "Port": .integer(port), "Network": .text(network),
                                         "ProtoExtra": .text(try proto.json()), "TransportExtra": .text(try SettingsValue.object(transport).json())]
-        for (key, column) in [("id","Password"), ("ps","Remarks"), ("add","Address"), ("tls","StreamSecurity"),
+        for (key, column) in [("id","Password"), ("add","Address"), ("tls","StreamSecurity"),
                               ("sni","Sni"), ("fp","Fingerprint"), ("alpn","Alpn"), ("vcn","VerifyPeerCertByName"), ("pcs","CertSha")] {
             row[column] = .text(qr[key].text)
         }
+        let remarks = qr["ps"].text.trimmingCharacters(in: .whitespacesAndNewlines)
+        row["Remarks"] = .text(remarks.isEmpty ? qr["add"].text : qr["ps"].text)
         if qr["insecure"].text == "1" { row["AllowInsecure"] = .text("true") }
         return row
+    }
+
+    private static func splitSIP003Tokens(_ plugin: String) -> [String] {
+        var tokens: [String] = []
+        var current = ""
+        var escaped = false
+        for char in plugin {
+            if escaped {
+                current.append("\\")
+                current.append(char)
+                escaped = false
+            } else if char == "\\" {
+                escaped = true
+            } else if char == ";" {
+                tokens.append(current)
+                current = ""
+            } else {
+                current.append(char)
+            }
+        }
+        if escaped { current.append("\\") }
+        tokens.append(current)
+        return tokens
     }
 
     static func applyShadowsocksPlugin(_ plugin: String, to row: inout RuntimeDatabase.Row,
                                        transport: inout [String: SettingsValue], network: inout String,
                                        security: inout String) throws {
-        let tokens = plugin.split(separator: ";").map(String.init)
+        let tokens = splitSIP003Tokens(plugin)
         var parameters: [String: String] = [:]
         for token in tokens.dropFirst() {
             let pair = token.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
@@ -62,7 +87,8 @@ extension ShareLinkImport {
                 row["Sni"] = .text(host)
             }
             if let path = parameters["path"] {
-                transport["Path"] = .string(path.replacingOccurrences(of: "\\=", with: "=")
+                transport["Path"] = .string(path.replacingOccurrences(of: "\\;", with: ";")
+                    .replacingOccurrences(of: "\\=", with: "=")
                     .replacingOccurrences(of: "\\,", with: ",").replacingOccurrences(of: "\\\\", with: "\\"))
             }
             if tokens.contains("tls") {

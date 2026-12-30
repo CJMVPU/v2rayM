@@ -6,7 +6,7 @@ name=$1
 seconds=$2
 shift 2
 [[ "$name" =~ ^[a-z-]+$ && "$seconds" =~ ^[1-9][0-9]*$ && $# -gt 0 ]]
-directory="$RUNNER_TEMP/test-diagnostics/$name"
+directory="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/test-diagnostics/$name"
 mkdir -p "$directory"
 log="$directory/output.log"
 
@@ -40,8 +40,12 @@ while kill -0 "$stage" 2>/dev/null; do
 done
 status=0
 wait "$stage" || status=$?
+if (( status != 0 )); then
+    cleanup
+    trap - EXIT
+    exit "$status"
+fi
 trap - EXIT
-if (( status != 0 )); then exit "$status"; fi
 case "$name" in
     helper|logic|windows)
         grep -q 'Test Case .* passed ' "$log" || { echo "::error::No passing tests in $name"; exit 1; }

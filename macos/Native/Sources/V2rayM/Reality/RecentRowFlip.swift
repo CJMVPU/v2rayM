@@ -164,7 +164,16 @@ struct CachedRecentRow: NSViewRepresentable {
         addSubview(surface)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) unavailable") }
+    private static let rowFont = NSFont(name: AppFont.postScriptName, size: 11) ?? NSFont.monospacedSystemFont(ofSize: 11, weight: .medium)
+    private static let darkAppearance = NSAppearance(named: .darkAqua)
+    private static let hostParagraph: NSParagraphStyle = {
+        let style = NSMutableParagraphStyle()
+        style.lineBreakMode = .byTruncatingMiddle
+        return style
+    }()
+
     func setScene(_ scene: RealityWindowScene?, parent: UUID? = nil, offset: CGFloat = 0, verticalShift: CGFloat = 0) {
+        guard sceneOwner !== scene || parentID != parent || rowOffset != offset || rowVerticalShift != verticalShift else { return }
         rowOffset = offset
         rowVerticalShift = verticalShift
         sceneOwner = scene; parentID = parent; synchronizeSurface()
@@ -261,8 +270,8 @@ struct CachedRecentRow: NSViewRepresentable {
             let context = NSGraphicsContext(bitmapImageRep: bitmap) else { return nil }
         NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = context
         context.cgContext.scaleBy(x: scale, y: scale)
-        NSAppearance(named: .darkAqua)?.performAsCurrentDrawingAppearance {
-            let font = NSFont(name: AppFont.postScriptName, size: 11) ?? NSFont.monospacedSystemFont(ofSize: 11, weight: .medium)
+        Self.darkAppearance?.performAsCurrentDrawingAppearance {
+            let font = Self.rowFont
             let textHeight = ceil(font.ascender - font.descender + font.leading)
             let y = (bounds.height - textHeight) / 2
             let routeAttributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: face.color]
@@ -274,9 +283,8 @@ struct CachedRecentRow: NSViewRepresentable {
             face.color.withAlphaComponent(0.14).setFill()
             NSBezierPath(roundedRect: pillRect, xRadius: 3, yRadius: 3).fill()
             (face.title as NSString).draw(in: CGRect(x: pillRect.minX + 4, y: y, width: routeWidth, height: textHeight), withAttributes: routeAttributes)
-            let paragraph = NSMutableParagraphStyle(); paragraph.lineBreakMode = .byTruncatingMiddle
             (face.host as NSString).draw(in: CGRect(x: 8, y: y, width: max(0, bounds.width - 24 - pillWidth), height: textHeight),
-                withAttributes: [.font: font, .foregroundColor: NSColor(DashboardTheme.text), .paragraphStyle: paragraph])
+                withAttributes: [.font: font, .foregroundColor: NSColor(DashboardTheme.text), .paragraphStyle: Self.hostParagraph])
         }
         NSGraphicsContext.restoreGraphicsState()
         guard let result = bitmap.cgImage else { return nil }

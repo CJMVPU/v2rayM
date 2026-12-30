@@ -127,6 +127,12 @@ private struct NativeNumericText: NSViewRepresentable {
             if rolling || crossfade { transitionCount += 1 }
         } else { replace(previous: previous, rolling: rolling, crossfade: crossfade) }
     }
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        guard let raw = lastRawColor, !text.isEmpty else { return }
+        update(text, size: fontSize, color: raw, animate: false)
+    }
+
     override func layout() {
         super.layout()
         guard bounds.size != layoutSize else { return }
@@ -234,11 +240,12 @@ private struct NativeNumericText: NSViewRepresentable {
         string.draw(at: CGPoint(x: pad, y: pad), withAttributes: attrs)
         NSGraphicsContext.restoreGraphicsState()
         guard let image = bitmap.cgImage else { return nil }
-        let images = [image] + [0.65, 1.3, 2.0].map { radius in
-            Self.gaussianBlur(bitmap, radius: radius * scale) ?? image
-        }
+        let images = character.isNumber
+            ? [image] + [0.65, 1.3, 2.0].map { radius in Self.gaussianBlur(bitmap, radius: radius * scale) ?? image }
+            : [image]
         let result = Glyph(images: images, width: width, height: height)
-        cache[character] = result; glyphBuilds += 1
+        if scene == nil { cache[character] = result }
+        glyphBuilds += 1
         return result
     }
     /// Tiny glyph buffers do not need a Metal render/texture readback. A

@@ -15,6 +15,9 @@ import V2rayMKit
     @Published var message: String?
     @Published var error: String?
 }
+@MainActor final class ProfileListObservation: ObservableObject {
+    @Published var profiles: [Profile] = []
+}
 
 @MainActor final class LogObservation: ObservableObject {
     @Published var entries: [LogEntry] = [] { didSet { position = nil } }

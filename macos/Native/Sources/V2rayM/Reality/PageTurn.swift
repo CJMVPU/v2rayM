@@ -22,6 +22,7 @@ import RealityKit
 
     func snapshot() async -> CGImage? {
         guard let stage = scene?.stage, window != nil, !bounds.isEmpty else { return nil }
+        if stage.suspended || stage.renderer.superview == nil { stage.resume() }
         window?.contentView?.layoutSubtreeIfNeeded()
         hosting.layoutSubtreeIfNeeded()
         stage.synchronize()
@@ -29,7 +30,7 @@ import RealityKit
         let image: NSImage? = await withCheckedContinuation { continuation in
             var tick: (any Cancellable)?
             var pending = true
-            func finish(_ image: NSImage?) {
+            @MainActor func finish(_ image: NSImage?) {
                 guard pending else { return }
                 pending = false
                 tick?.cancel()
@@ -40,7 +41,9 @@ import RealityKit
                 tick?.cancel()
                 tick = nil
                 DispatchQueue.main.async {
-                    stage.renderer.snapshot(saveToHDR: false) { finish($0) }
+                    stage.renderer.snapshot(saveToHDR: false) { image in
+                        DispatchQueue.main.async { finish(image) }
+                    }
                 }
             }
             // A minimized window may never produce a frame.

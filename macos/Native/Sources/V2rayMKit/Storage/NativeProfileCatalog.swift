@@ -23,26 +23,35 @@ extension NativeConfigurationStore {
             """
         var parameters: [RuntimeDatabase.Value] = statistics ? try Self.datedTrafficParameters(at: Date()) : []
         if !group.isEmpty { parameters.append(.text(group)) }
-        let rows = try db.query(sql, parameters).map { row in
-            let value = Self.nodeDocument(from: row)
-            let kind = value["configType"].text, port = Int(value["port"].text) ?? 0
-            let configuredNetwork = value["network"].text
-            let networks = ["raw", "kcp", "ws", "httpupgrade", "xhttp", "grpc"]
-            let id = value["indexId"].text
-            return Profile(indexId: id, remarks: value["remarks"].text, protocol: kind,
-                           address: value["address"].text, port: port,
+        let networks: Set<String> = ["raw", "kcp", "ws", "httpupgrade", "xhttp", "grpc"]
+        let currentID = settings["IndexId"].text
+        let rows = try db.query(sql, parameters).map { row -> Profile in
+            let kind: String
+            if case .integer(let code) = row["ConfigType"], let name = NodeKind(rawValue: code)?.canonicalName { kind = name }
+            else { kind = row.string("ConfigType") }
+            let coreType: String
+            switch row["CoreType"] {
+            case .none, .null: coreType = "xray"
+            case .integer(2): coreType = "xray"
+            default: coreType = row.string("CoreType")
+            }
+            let port = row.int("Port")
+            let configuredNetwork = row.string("Network")
+            let id = row.string("IndexId")
+            return Profile(indexId: id, remarks: row.string("Remarks"), protocol: kind,
+                           address: row.string("Address"), port: port,
                            network: networks.contains(configuredNetwork) ? configuredNetwork : "raw",
-                           streamSecurity: value["streamSecurity"].text, subscriptionId: value["subid"].text,
-                           subscriptionName: value["groupName"] == .null ? nil : value["groupName"].text,
-                           coreType: value["coreType"] == .null ? "xray" : value["coreType"].text,
-                           delay: Int(value["delay"].text) ?? 0, isCurrent: id == settings["IndexId"].text,
-                           totalUp: Double(value["totalUp"].text) ?? 0, totalDown: Double(value["totalDown"].text) ?? 0,
+                           streamSecurity: row.string("StreamSecurity"), subscriptionId: row.string("Subid"),
+                           subscriptionName: row.optionalString("GroupName"),
+                           coreType: coreType,
+                           delay: row.int("Delay"), isCurrent: id == currentID,
+                           totalUp: row.double("TotalUp"), totalDown: row.double("TotalDown"),
                            canTest: (NodeKind(canonicalName: kind)?.supportsDirectLatencyTest ?? true) && port > 0,
-                           sort: Int(value["sort"].text) ?? 0, speed: Double(value["speed"].text) ?? 0,
-                           ipInfo: value["ipInfo"] == .null ? nil : value["ipInfo"].text,
-                           todayUp: Double(value["todayUp"].text) ?? 0, todayDown: Double(value["todayDown"].text) ?? 0,
-                           city: value["city"] == .null ? nil : value["city"].text,
-                           alpn: value["alpn"] == .null ? nil : value["alpn"].text)
+                           sort: row.int("Sort"), speed: row.double("Speed"),
+                           ipInfo: row.optionalString("IpInfo"),
+                           todayUp: row.double("TodayUp"), todayDown: row.double("TodayDown"),
+                           city: row.optionalString("City"),
+                           alpn: row.optionalString("Alpn"))
         }
         if cacheable { catalogCache.metadata = rows }
         return RuntimeSearch.filter(rows, pattern: search?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -78,9 +87,8 @@ extension NativeConfigurationStore {
             """ : "SELECT IndexId, Delay, 0 AS TotalUp, 0 AS TotalDown FROM ProfileExItem"
         let parameters: [RuntimeDatabase.Value] = enabled ? [.integer(month.start), .integer(month.end)] : []
         let rows = try db.query(query, parameters).map { row in
-            let value = Self.nodeDocument(from: row)
-            return ProfileObservation(indexId: value["indexId"].text, delay: Int(value["delay"].text) ?? 0,
-                                      totalUp: Double(value["totalUp"].text) ?? 0, totalDown: Double(value["totalDown"].text) ?? 0)
+            ProfileObservation(indexId: row.string("IndexId"), delay: row.int("Delay"),
+                               totalUp: row.double("TotalUp"), totalDown: row.double("TotalDown"))
         }
         catalogCache.observations = rows
         catalogCache.observationIndex = Dictionary(rows.indices.map { (rows[$0].indexId, $0) }, uniquingKeysWith: { a, _ in a })

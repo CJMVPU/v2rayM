@@ -32,7 +32,12 @@ cd "$repo"
 export CORE_BIN_DIR="$core_bin" APP_VERSION="$(cat VERSION)"
 export APP_BUILD="$APP_VERSION" NATIVE_SCRATCH_PATH="$output/native-build"
 export SWIFTPM_MODULECACHE_OVERRIDE="$output/module-cache"
+if [[ -z "${V2RAYM_PROJECT_TOOL_BIN:-}" || ! -x "${V2RAYM_PROJECT_TOOL_BIN:-}" ]]; then
+  swift build --package-path scripts/ProjectTools -c release --product ProjectTool
+  export V2RAYM_PROJECT_TOOL_BIN="$(swift build --package-path scripts/ProjectTools -c release --show-bin-path)/ProjectTool"
+fi
 "$tool" check-macos-product-boundaries
+export V2RAYM_BOUNDARIES_CHECKED=1
 "$tool" check-ddd-boundaries
 "$tool" generate-helper-contract --check
 snapshot="$output/source-snapshot.json"
@@ -71,7 +76,7 @@ if (( smoke )); then
   build=(swift build --disable-sandbox --package-path macos/Native --scratch-path "$NATIVE_SCRATCH_PATH" -c release)
   "${build[@]}" --product V2rayMCheck
   checker=$("${build[@]}" --show-bin-path)/V2rayMCheck
-  tool_bin=$(swift build --package-path scripts/ProjectTools -c release --show-bin-path)/ProjectTool
+  tool_bin="$V2RAYM_PROJECT_TOOL_BIN"
   shipped="$app/Contents/Frameworks/libV2rayMXray.dylib"
   "$network" custom-pair "$tool_bin" "$shipped"
   "$network" embedded "$checker" "$shipped"

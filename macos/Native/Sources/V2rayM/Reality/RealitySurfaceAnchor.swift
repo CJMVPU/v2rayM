@@ -10,7 +10,14 @@ import RealityKit
     weak var owner: RealityWindowScene?
     var style = RealitySurfaceStyle()
     var drawing: Entity?
-    var textureImage: CGImage? { didSet { synchronize() } }
+    var textureImage: CGImage? {
+        didSet {
+            guard oldValue !== textureImage else { return }
+            if let textureImage, let owner, owner.isRegistered(self) {
+                owner.setFace(textureImage, for: surfaceID)
+            }
+        }
+    }
     private var observedClipIDs: [ObjectIdentifier] = []
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }

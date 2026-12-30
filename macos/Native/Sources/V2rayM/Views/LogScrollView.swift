@@ -248,20 +248,7 @@ struct LogDisplayLine {
         if let idx = lineCacheIndex[key] {
             return lineCache[idx].1
         }
-        let color: NSColor
-        if dark {
-            var resolved = line.kind.color
-            NSAppearance(named: .darkAqua)?.performAsCurrentDrawingAppearance {
-                resolved = line.kind.color
-            }
-            color = resolved
-        } else {
-            var resolved = line.kind.color
-            NSAppearance(named: .aqua)?.performAsCurrentDrawingAppearance {
-                resolved = line.kind.color
-            }
-            color = resolved
-        }
+        let color = line.kind.resolvedColor(dark: dark)
         let attributed = NSAttributedString(string: line.text, attributes: [.font: font, .foregroundColor: color])
         let built = CTLineCreateWithAttributedString(attributed)
         if lineCache.count >= 160 {

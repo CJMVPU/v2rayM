@@ -1,12 +1,16 @@
 diff --git a/app/log/log.go b/app/log/log.go
-index cfafea8..1bcaa1e 100644
+index cfafea8..ea6cafe 100644
 --- a/app/log/log.go
 +++ b/app/log/log.go
-@@ -14,7 +14,15 @@ import (
+@@ -14,7 +14,19 @@ import (
  )
  
  // Instance is a log.Handler that handles logs.
 +type observerKey struct{}
++
++type cachedLogMessage string
++
++func (m cachedLogMessage) String() string { return string(m) }
 +
 +// WithObserver mirrors accepted messages after severity and address masking are applied.
 +func WithObserver(ctx context.Context, sink log.Handler) context.Context {
@@ -18,7 +22,7 @@ index cfafea8..1bcaa1e 100644
  	sync.RWMutex
  	config       *Config
  	accessLogger log.Handler
-@@ -39,6 +47,7 @@ func New(ctx context.Context, config *Config) (*Instance, error) {
+@@ -39,6 +51,7 @@ func New(ctx context.Context, config *Config) (*Instance, error) {
  		mask4:  m4,
  		mask6:  m6,
  	}
@@ -26,26 +30,39 @@ index cfafea8..1bcaa1e 100644
  	log.RegisterContextHandler(ctx, g)
  
  	// start logger now,
-@@ -122,14 +131,23 @@ func (g *Instance) Handle(msg log.Message) {
+@@ -121,15 +134,33 @@ func (g *Instance) Handle(msg log.Message) {
+ 	switch msg := msg.(type) {
  	case *log.AccessMessage:
  		if g.accessLogger != nil {
- 			g.accessLogger.Handle(Msg)
+-			g.accessLogger.Handle(Msg)
 +			if g.observer != nil {
++				Msg = cachedLogMessage(Msg.String())
++				g.accessLogger.Handle(Msg)
 +				g.observer.Handle(Msg)
++			} else {
++				g.accessLogger.Handle(Msg)
 +			}
  		}
  	case *log.DNSLog:
  		if g.dns && g.accessLogger != nil {
- 			g.accessLogger.Handle(Msg)
+-			g.accessLogger.Handle(Msg)
 +			if g.observer != nil {
++				Msg = cachedLogMessage(Msg.String())
++				g.accessLogger.Handle(Msg)
 +				g.observer.Handle(Msg)
++			} else {
++				g.accessLogger.Handle(Msg)
 +			}
  		}
  	case *log.GeneralMessage:
  		if g.errorLogger != nil && msg.Severity <= g.config.ErrorLogLevel {
- 			g.errorLogger.Handle(Msg)
+-			g.errorLogger.Handle(Msg)
 +			if g.observer != nil {
++				Msg = cachedLogMessage(Msg.String())
++				g.errorLogger.Handle(Msg)
 +				g.observer.Handle(Msg)
++			} else {
++				g.errorLogger.Handle(Msg)
 +			}
  		}
  	default:
