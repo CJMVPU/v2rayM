@@ -188,8 +188,8 @@ struct CachedRecentRow: NSViewRepresentable {
         surface.configure(scene: sceneOwner, style: .init(shape: .panel(5),
             color: NSColor(DashboardTheme.well), depth: 1.4, level: 30, parentID: parentID,
             rowOffset: rowOffset, rowVerticalShift: rowVerticalShift, insidePage: true))
-        if !turning && !recovering, let displayed {
-            surface.textureImage = displayed.isEmpty ? nil : image(displayed)
+        if !turning && !recovering, let displayed, let bitmap = image(displayed) {
+            surface.textureImage = bitmap
         }
     }
     override func layout() {
@@ -222,7 +222,7 @@ struct CachedRecentRow: NSViewRepresentable {
         worker = Task { @MainActor [weak self] in
             do { try await Task.sleep(for: .seconds(duration / 2)) } catch { return }
             guard let self, self.token == ticket, !self.frozen else { return }
-            self.surface.textureImage = nextImage
+            if let nextImage { self.surface.textureImage = nextImage }
             self.sceneOwner?.turn(self.surface.surfaceID, degrees: -90, duration: 0)
             self.sceneOwner?.turn(self.surface.surfaceID, degrees: 0, duration: duration / 2)
             do { try await Task.sleep(for: .seconds(duration / 2)) } catch { return }
@@ -238,7 +238,7 @@ struct CachedRecentRow: NSViewRepresentable {
         stopAnimation()
         guard animated, changed else {
             displayed = latest
-            surface.textureImage = latest.isEmpty ? nil : image(latest)
+            if let bitmap = image(latest) { surface.textureImage = bitmap }
             sceneOwner?.turn(surface.surfaceID, degrees: 0, duration: 0)
             return
         }
@@ -260,7 +260,7 @@ struct CachedRecentRow: NSViewRepresentable {
             self.sceneOwner?.turn(self.surface.surfaceID, degrees: 90, duration: flipDuration / 2)
             do { try await Task.sleep(for: .seconds(flipDuration / 2)) } catch { return }
             guard self.token == ticket, !self.frozen else { return }
-            self.surface.textureImage = nextImage
+            if let nextImage { self.surface.textureImage = nextImage }
             self.sceneOwner?.turn(self.surface.surfaceID, degrees: -90, duration: 0)
             self.sceneOwner?.turn(self.surface.surfaceID, degrees: 0, duration: flipDuration / 2)
             do { try await Task.sleep(for: .seconds(flipDuration / 2)) } catch { return }
@@ -289,7 +289,7 @@ struct CachedRecentRow: NSViewRepresentable {
     }
     func stop() { freeze(); surface.detach(); cache.removeAll() }
     private func image(_ face: RecentRowFace) -> CGImage? {
-        guard !face.isEmpty, bounds.width > 0, bounds.height > 0 else { return nil }
+        guard bounds.width > 0, bounds.height > 0 else { return nil }
         let scale = window?.backingScaleFactor ?? 2
         let key = CacheKey(face: face, size: bounds.size, scale: scale)
         if let cached = cache.first(where: { $0.0 == key }) { return cached.1 }
@@ -304,7 +304,20 @@ struct CachedRecentRow: NSViewRepresentable {
             let context = NSGraphicsContext(bitmapImageRep: bitmap) else { return nil }
         NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = context
         context.cgContext.scaleBy(x: scale, y: scale)
-        if !face.isEmpty {
+        if face.isEmpty {
+            Self.darkAppearance?.performAsCurrentDrawingAppearance {
+                let font = Self.rowFont
+                let textHeight = ceil(font.ascender - font.descender + font.leading)
+                let y = (bounds.height - textHeight) / 2
+                let attrs: [NSAttributedString.Key: Any] = [
+                    .font: font,
+                    .foregroundColor: NSColor(DashboardTheme.muted).withAlphaComponent(0.46)
+                ]
+                let label = "waiting" as NSString
+                let width = ceil(label.size(withAttributes: attrs).width)
+                label.draw(in: CGRect(x: (bounds.width - width) / 2, y: y, width: width, height: textHeight), withAttributes: attrs)
+            }
+        } else {
             Self.darkAppearance?.performAsCurrentDrawingAppearance {
                 let font = Self.rowFont
                 let textHeight = ceil(font.ascender - font.descender + font.leading)

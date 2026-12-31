@@ -57,6 +57,7 @@ import QuartzCore
 struct DashboardRing: View {
     let fraction: Double
     let color: Color
+    var active = true
     let animate: Bool
     var paused = false
     var body: some View {
@@ -64,7 +65,7 @@ struct DashboardRing: View {
             .background { RealitySurface(style: .init(shape: .ringTrack, color: NSColor(DashboardTheme.line), depth: 5, level: 16), attachesToSceneRoot: true) }
             .background {
                 RealitySurface(style: .init(shape: .ring(fraction), color: NSColor(color),
-                                            depth: 5, level: 20, animatesRing: animate, pausesRing: paused), attachesToSceneRoot: true)
+                                            depth: 5, level: 20, animatesRing: animate, pausesRing: paused, ringActive: active), attachesToSceneRoot: true)
             }
     }
 }

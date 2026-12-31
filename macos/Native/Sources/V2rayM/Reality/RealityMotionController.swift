@@ -24,6 +24,8 @@ extension RealityWindowScene {
             if let item = items[id] {
                 item.entity.orientation = Self.orientation(item.style)
                 item.entity.scale = SIMD3(repeating: Float(item.style.faceScale))
+                RealityRingMesh.updateDecorations(on: item.entity, size: item.frame.size, fraction: stopped,
+                                                  color: item.style.color, active: item.style.ringActive, moving: false)
             }
         }
         for (id, item) in items {
@@ -112,17 +114,23 @@ extension RealityWindowScene {
                 if let item = items[id] {
                     item.entity.orientation = Self.orientation(item.style)
                     item.entity.scale = SIMD3(repeating: Float(item.style.faceScale))
+                    RealityRingMesh.updateDecorations(on: item.entity, size: item.frame.size, fraction: ring.to,
+                                                      color: item.style.color, active: item.style.ringActive, moving: false)
                 }
                 rings.removeValue(forKey: id)
             } else {
-                if ring.fromResume, let item = items[id] {
-                    let t = Float(min(1, max(0, ring.elapsed / 1.2)))
-                    let env = sin(.pi * t) * Float(min(1, abs(ring.to - ring.from) * 2.5))
-                    let warpAngle = env * 0.055 * sin(t * .pi * 2)
-                    let baseScale = Float(item.style.faceScale)
-                    let breathe = 1 + env * 0.016 * sin(t * .pi * 1.5)
-                    item.entity.orientation = Self.orientation(item.style) * simd_quatf(angle: warpAngle, axis: simd_normalize([0.75, -0.45, 0.45]))
-                    item.entity.scale = [baseScale * breathe, baseScale * (2 - breathe), baseScale]
+                if let item = items[id] {
+                    RealityRingMesh.updateDecorations(on: item.entity, size: item.frame.size, fraction: value,
+                                                      color: item.style.color, active: item.style.ringActive, moving: true)
+                    if ring.fromResume {
+                        let t = Float(min(1, max(0, ring.elapsed / 1.2)))
+                        let env = sin(.pi * t) * Float(min(1, abs(ring.to - ring.from) * 2.5))
+                        let warpAngle = env * 0.055 * sin(t * .pi * 2)
+                        let baseScale = Float(item.style.faceScale)
+                        let breathe = 1 + env * 0.016 * sin(t * .pi * 1.5)
+                        item.entity.orientation = Self.orientation(item.style) * simd_quatf(angle: warpAngle, axis: simd_normalize([0.75, -0.45, 0.45]))
+                        item.entity.scale = [baseScale * breathe, baseScale * (2 - breathe), baseScale]
+                    }
                 }
                 rings[id] = ring
             }

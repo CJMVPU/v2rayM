@@ -45,7 +45,7 @@ final class LogAppearanceTests: XCTestCase {
         let directory = URL(fileURLWithPath: output)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let font = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("Sources/V2rayM/Resources/Fonts/LXGWWenKaiMono-Medium.ttf")
+            .appendingPathComponent("Sources/V2rayM/Resources/Fonts/QingYuFangsong-Medium.ttf")
         CTFontManagerRegisterFontsForURL(font as CFURL, .process, nil)
         let document = NativeLogDocument()
         let view = document.scrollView

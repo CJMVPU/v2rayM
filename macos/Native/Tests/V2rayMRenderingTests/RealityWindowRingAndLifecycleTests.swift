@@ -110,6 +110,45 @@ extension RealityWindowTests {
         numberView.stop()
     }
 
+    func testRingRoundedCapsSeedBeadAndTrackAnchorTick() throws {
+        let scene = RealityWindowScene(), trackID = UUID(), ringID = UUID()
+        let stage = RealityStageView(owner: scene)
+        defer { stage.stop() }
+        let frame = CGRect(x: 0, y: 0, width: 260, height: 260)
+        scene.update(trackID, frame: frame, visible: frame, style: .init(shape: .ringTrack, depth: 5, level: 16))
+        let track = try XCTUnwrap(scene.root.findEntity(named: "surface-" + trackID.uuidString))
+        XCTAssertNotNil(track.findEntity(named: "ring-track-anchor"), "Track should display 6 o'clock micro anchor tick")
+
+        // Running with zero traffic shows the resting 6 o'clock seed bead without an end cap.
+        scene.update(ringID, frame: frame, visible: frame,
+                     style: .init(shape: .ring(0), color: .green, animatesRing: false, ringActive: true))
+        let ring = try XCTUnwrap(scene.root.findEntity(named: "surface-" + ringID.uuidString))
+        let startCap = try XCTUnwrap(ring.findEntity(named: "ring-start-cap"))
+        let endCap = try XCTUnwrap(ring.findEntity(named: "ring-end-cap"))
+        let glow = try XCTUnwrap(ring.findEntity(named: "ring-leading-glow"))
+        XCTAssertTrue(startCap.isEnabled)
+        XCTAssertFalse(endCap.isEnabled)
+        XCTAssertTrue(glow.isEnabled)
+
+        // Stopped proxy hides all ring caps and glow.
+        scene.update(ringID, frame: frame, visible: frame,
+                     style: .init(shape: .ring(0), color: .green, animatesRing: false, ringActive: false))
+        XCTAssertFalse(startCap.isEnabled)
+        XCTAssertFalse(endCap.isEnabled)
+        XCTAssertFalse(glow.isEnabled)
+
+        // Half circle places start cap at 6 o'clock (-radius) and end cap at 12 o'clock (+radius).
+        scene.update(ringID, frame: frame, visible: frame,
+                     style: .init(shape: .ring(0.5), color: .green, animatesRing: false, ringActive: true))
+        let (radius, _) = RealityRingMesh.metrics(for: frame.size)
+        XCTAssertTrue(startCap.isEnabled)
+        XCTAssertTrue(endCap.isEnabled)
+        XCTAssertTrue(glow.isEnabled)
+        XCTAssertEqual(startCap.position.y, -radius, accuracy: 0.0001)
+        XCTAssertEqual(endCap.position.y, radius, accuracy: 0.0001)
+        XCTAssertEqual(endCap.position.x, 0, accuracy: 0.0001)
+    }
+
     func testReturnPreparesTwoTexturedCubeFacesAndKeepsTitleStill() async throws {
         let model = AppModel(dataDirectory: FileManager.default.temporaryDirectory)
         model.ready = true

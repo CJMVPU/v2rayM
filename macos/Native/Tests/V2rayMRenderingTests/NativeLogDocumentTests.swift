@@ -355,9 +355,16 @@ final class NativeLogDocumentTests: XCTestCase {
             }
         }
 
+        func portClickX(for line: Int) -> CGFloat {
+            let attrs: [NSAttributedString.Key: Any] = [.font: text.font]
+            let prefix = ("from tcp:172.18.0.2:" as NSString).size(withAttributes: attrs).width
+            let token = ("\(63000 + line)" as NSString).size(withAttributes: attrs).width
+            return text.textContainerInset.width + prefix + token / 2
+        }
+
         // 1. Double-clicking a middle line at the tail selects that exact word, never the last line.
-        let tailPoint = NSPoint(x: 135, y: 180)
-        let expectedTailLine = Int(floor((scroll.contentView.bounds.minY + tailPoint.y - text.textContainerInset.height) / lineHeight))
+        let expectedTailLine = Int(floor((scroll.contentView.bounds.minY + 180 - text.textContainerInset.height) / lineHeight))
+        let tailPoint = NSPoint(x: portClickX(for: expectedTailLine), y: 180)
         try sendClicks(2, at: tailPoint)
         XCTAssertEqual(text.selectedSubstring(), "\(63000 + expectedTailLine)")
 
@@ -403,8 +410,8 @@ final class NativeLogDocumentTests: XCTestCase {
         scroll.contentView.scroll(to: NSPoint(x: 0, y: 2000))
         scroll.reflectScrolledClipView(scroll.contentView)
         scroll.layoutSubtreeIfNeeded()
-        let historyPoint = NSPoint(x: 135, y: 180)
-        let expectedHistoryLine = Int(floor((scroll.contentView.bounds.minY + historyPoint.y - text.textContainerInset.height) / lineHeight))
+        let expectedHistoryLine = Int(floor((scroll.contentView.bounds.minY + 180 - text.textContainerInset.height) / lineHeight))
+        let historyPoint = NSPoint(x: portClickX(for: expectedHistoryLine), y: 180)
         try sendClicks(2, at: historyPoint)
         let hitLine = value.substring(with: value.lineRange(for: NSRange(location: text.selectedRange().location, length: 0)))
         XCTAssertTrue(hitLine.contains(":\(63000 + expectedHistoryLine) "))

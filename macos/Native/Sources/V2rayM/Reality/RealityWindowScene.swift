@@ -298,6 +298,11 @@ import RealityKit
                 entity.model = ModelComponent(mesh: mesh, materials: wellMaterials(for: style))
             } else if case .shadow = style.shape {
                 entity.model = ModelComponent(mesh: mesh, materials: [Self.shadowMaterial])
+            } else if case .ring = style.shape {
+                entity.model = ModelComponent(mesh: mesh, materials: [RingVisualResources.ringMaterial(for: style.color)])
+            } else if style.shape == .ringTrack {
+                entity.model = ModelComponent(mesh: mesh, materials: [material(style)])
+                RealityRingMesh.attachTrackAnchor(to: entity, size: size)
             } else if style.level < 0 || style.shape == .panel(0) {
                 entity.model = ModelComponent(mesh: mesh, materials: [flatMaterial(style.color)])
             } else {
@@ -315,12 +320,14 @@ import RealityKit
             entity.model?.materials = [material(style), cardFaceMaterial(for: style, fallback: satin)]
         } else if case .well = style.shape {
             entity.model?.materials = wellMaterials(for: style)
+        } else if case .ring = style.shape {
+            entity.model?.materials = [RingVisualResources.ringMaterial(for: style.color)]
         } else {
             entity.model?.materials = [material(style)]
         }
     }
 
-    private func updateRingMotion(id: UUID, mesh: MeshResource, fraction: Double,
+    private func updateRingMotion(id: UUID, entity: ModelEntity, mesh: MeshResource, size: CGSize, fraction: Double,
                                   previous: Item?, geometryChanged: Bool, style: RealitySurfaceStyle) {
         let suspended = stage?.suspended == true || style.pausesRing
         if suspended {
@@ -338,12 +345,14 @@ import RealityKit
             ringDisplayedFractions[id] = held
             ringResumedIDs.insert(id)
             RealityRingMesh.reveal(held, on: mesh)
+            RealityRingMesh.updateDecorations(on: entity, size: size, fraction: held, color: style.color, active: style.ringActive, moving: false)
             retireClockIfIdle()
         } else if !style.animatesRing || stage == nil {
             rings.removeValue(forKey: id)
             ringResumedIDs.remove(id)
             ringDisplayedFractions[id] = fraction
             RealityRingMesh.reveal(fraction, on: mesh)
+            RealityRingMesh.updateDecorations(on: entity, size: size, fraction: fraction, color: style.color, active: style.ringActive, moving: false)
             retireClockIfIdle()
         } else if previous == nil {
             ringResumedIDs.remove(id)
@@ -353,11 +362,13 @@ import RealityKit
                 rings[id] = RingMotion(mesh: mesh, from: 0, to: fraction)
                 ringDisplayedFractions[id] = 0
                 RealityRingMesh.reveal(0, on: mesh)
+                RealityRingMesh.updateDecorations(on: entity, size: size, fraction: 0, color: style.color, active: style.ringActive, moving: true)
                 startMotionClock()
             } else {
                 rings.removeValue(forKey: id)
                 ringDisplayedFractions[id] = 0
                 RealityRingMesh.reveal(0, on: mesh)
+                RealityRingMesh.updateDecorations(on: entity, size: size, fraction: 0, color: style.color, active: style.ringActive, moving: false)
                 retireClockIfIdle()
             }
         } else if geometryChanged {
@@ -367,11 +378,13 @@ import RealityKit
                 rings[id] = RingMotion(mesh: mesh, from: current, to: fraction, fromResume: fromResume)
                 ringDisplayedFractions[id] = current
                 RealityRingMesh.reveal(current, on: mesh)
+                RealityRingMesh.updateDecorations(on: entity, size: size, fraction: current, color: style.color, active: style.ringActive, moving: true)
                 startMotionClock()
             } else {
                 rings.removeValue(forKey: id)
                 ringDisplayedFractions[id] = fraction
                 RealityRingMesh.reveal(fraction, on: mesh)
+                RealityRingMesh.updateDecorations(on: entity, size: size, fraction: fraction, color: style.color, active: style.ringActive, moving: false)
                 retireClockIfIdle()
             }
         } else {
@@ -383,14 +396,17 @@ import RealityKit
             if abs(current - fraction) > 1e-6 {
                 rings[id] = RingMotion(mesh: mesh, from: current, to: fraction, fromResume: fromResume)
                 ringDisplayedFractions[id] = current
+                RealityRingMesh.updateDecorations(on: entity, size: size, fraction: current, color: style.color, active: style.ringActive, moving: true)
                 startMotionClock()
             } else if rings[id] != nil {
                 rings.removeValue(forKey: id)
                 ringDisplayedFractions[id] = fraction
                 RealityRingMesh.reveal(fraction, on: mesh)
+                RealityRingMesh.updateDecorations(on: entity, size: size, fraction: fraction, color: style.color, active: style.ringActive, moving: false)
                 retireClockIfIdle()
             } else {
                 ringDisplayedFractions[id] = fraction
+                RealityRingMesh.updateDecorations(on: entity, size: size, fraction: fraction, color: style.color, active: style.ringActive, moving: false)
             }
         }
     }
@@ -450,7 +466,7 @@ import RealityKit
             applySurfaceColor(to: entity, style: style)
         }
         if case .ring(let fraction) = style.shape, let mesh = entity.model?.mesh {
-            updateRingMotion(id: id, mesh: mesh, fraction: fraction, previous: previous, geometryChanged: geometryChanged, style: style)
+            updateRingMotion(id: id, entity: entity, mesh: mesh, size: resolved.clipped.size, fraction: fraction, previous: previous, geometryChanged: geometryChanged, style: style)
         }
         if style.shape == .dashboard(.titleBar),
            geometryChanged || selectionChanged || previous?.style.highlighted != style.highlighted {

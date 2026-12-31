@@ -40,11 +40,11 @@ import XCTest
         }
         func target(_ page: Page) throws -> NavigationButton.Button { try XCTUnwrap(findTarget(page)) }
         let limit = ContinuousClock.now + .seconds(3)
-        while (window.alphaValue == 0 || anchors().filter { $0.style.rowOffset != nil && $0.textureImage != nil }.count != 2 ||
+        while (window.alphaValue == 0 || anchors().filter { $0.style.rowOffset != nil && $0.textureImage != nil }.count != 7 ||
                findTarget(.profiles) == nil) && ContinuousClock.now < limit { try await Task.sleep(for: .milliseconds(20)) }
         let face = try XCTUnwrap(all(host).compactMap { $0 as? PageFaceView }.first)
         let rows = anchors().filter { $0.style.rowOffset != nil && $0.textureImage != nil }
-        XCTAssertEqual(rows.count, 2)
+        XCTAssertEqual(rows.count, 7)
         let rowImages = rows.map(\.textureImage)
         let solids = anchors().filter { $0.style.shape == .dashboard(.dial) || $0.style.shape == .dashboard(.card) }
         XCTAssertEqual(solids.count, 4)

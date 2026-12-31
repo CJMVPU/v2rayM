@@ -2,7 +2,7 @@ import SwiftUI
 import CoreText
 
 enum AppFont {
-    static let postScriptName = "LXGWWenKaiMono-Medium"
+    static let postScriptName = "QingYuFangsong-Medium"
 
     static func register() {
         guard let url = Bundle.module.url(forResource: postScriptName, withExtension: "ttf", subdirectory: "Fonts") else {

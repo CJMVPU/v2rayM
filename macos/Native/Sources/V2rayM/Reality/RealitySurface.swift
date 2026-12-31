@@ -54,6 +54,7 @@ struct SurfaceControlState: Equatable {
 struct SurfaceRingBehavior: Equatable {
     var animates = false
     var pauses = false
+    var active = true
 }
 
 struct RealitySurfaceStyle: Equatable {
@@ -89,6 +90,7 @@ struct RealitySurfaceStyle: Equatable {
     var progressAnimated: Bool { get { control.progressAnimated } set { control.progressAnimated = newValue } }
     var animatesRing: Bool { get { ring.animates } set { ring.animates = newValue } }
     var pausesRing: Bool { get { ring.pauses } set { ring.pauses = newValue } }
+    var ringActive: Bool { get { ring.active } set { ring.active = newValue } }
 
     init(shape: RealityShape = .panel(10),
          color: NSColor = NSColor(DashboardTheme.panel),
@@ -116,7 +118,8 @@ struct RealitySurfaceStyle: Equatable {
          progressColor: NSColor? = nil,
          progressAnimated: Bool = true,
          animatesRing: Bool = false,
-         pausesRing: Bool = false) {
+         pausesRing: Bool = false,
+         ringActive: Bool = true) {
         self.shape = shape
         self.color = color
         self.depth = depth
@@ -131,7 +134,7 @@ struct RealitySurfaceStyle: Equatable {
         self.control = SurfaceControlState(flipToken: flipToken, allowsFlip: allowsFlip, switchOn: switchOn,
                                            progress: progress, progressIndeterminate: progressIndeterminate,
                                            progressColor: progressColor, progressAnimated: progressAnimated)
-        self.ring = SurfaceRingBehavior(animates: animatesRing, pauses: pausesRing)
+        self.ring = SurfaceRingBehavior(animates: animatesRing, pauses: pausesRing, active: ringActive)
     }
 }
 
