@@ -1,5 +1,5 @@
 diff --git a/app/dns/nameserver_doh.go b/app/dns/nameserver_doh.go
-index 3e7c36c..dc3e68a 100644
+index 328f6e1..612eef1 100644
 --- a/app/dns/nameserver_doh.go
 +++ b/app/dns/nameserver_doh.go
 @@ -32,13 +32,15 @@ import (
@@ -33,7 +33,7 @@ index 3e7c36c..dc3e68a 100644
  	s.httpClient = s.newHTTPClient()
  	return s
  }
-@@ -257,8 +260,16 @@ func (s *DoHNameServer) dohHTTPSContext(ctx context.Context, b []byte) ([]byte,
+@@ -256,8 +259,16 @@ func (s *DoHNameServer) dohHTTPSContext(ctx context.Context, b []byte) ([]byte,
  	req.Header.Set("X-Padding", utils.H2Base62Pad(crypto.RandBetween(100, 1000)))
  
  	s.clientMu.Lock()
@@ -50,7 +50,7 @@ index 3e7c36c..dc3e68a 100644
  	started := time.Now()
  	response, err := exchangeDOH(hc, req.WithContext(ctx))
  	s.recordExchangeContext(ctx, hc, started, err)
-@@ -277,14 +288,21 @@ func (s *DoHNameServer) recordExchangeContext(ctx context.Context, hc *http.Clie
+@@ -276,14 +287,21 @@ func (s *DoHNameServer) recordExchangeContext(ctx context.Context, hc *http.Clie
  		s.clientMu.Unlock()
  		return
  	}
@@ -74,7 +74,7 @@ index 3e7c36c..dc3e68a 100644
  			s.clientMu.Unlock()
  			hc.CloseIdleConnections()
  			errors.LogWarning(ctx, "renewing DoH transport after consecutive query timeouts: ", s.Name())
-@@ -313,3 +331,35 @@ func exchangeDOH(hc *http.Client, req *http.Request) ([]byte, error) {
+@@ -312,3 +330,35 @@ func exchangeDOH(hc *http.Client, req *http.Request) ([]byte, error) {
  func (s *DoHNameServer) QueryIP(ctx context.Context, domain string, option dns_feature.IPOption) ([]net.IP, uint32, error) {
  	return queryIP(ctx, s, domain, option)
  }
@@ -111,7 +111,7 @@ index 3e7c36c..dc3e68a 100644
 +	return
 +}
 diff --git a/infra/conf/transport_method.go b/infra/conf/transport_method.go
-index 581e38f..07a50f6 100644
+index eaa91c4..b483030 100644
 --- a/infra/conf/transport_method.go
 +++ b/infra/conf/transport_method.go
 @@ -463,12 +463,12 @@ func (c *SplitHTTPConfig) Build() (proto.Message, error) {
@@ -303,7 +303,7 @@ index 0b55e23..d5a6e9c 100644
 +	w.cancel = nil
 +}
 diff --git a/transport/internet/splithttp/dialer.go b/transport/internet/splithttp/dialer.go
-index 9066824..3e6b71f 100644
+index 76c4342..4b146d0 100644
 --- a/transport/internet/splithttp/dialer.go
 +++ b/transport/internet/splithttp/dialer.go
 @@ -24,6 +24,7 @@ import (
@@ -387,9 +387,9 @@ index 9066824..3e6b71f 100644
  		d.xmux[key] = xmuxManager
  	}
  
-@@ -154,13 +190,24 @@ func createHTTPClient(parentCtx context.Context, dest net.Destination, streamSet
- 
- 	transportConfig := streamSettings.ProtocolSettings.(*Config)
+@@ -162,13 +198,24 @@ func createHTTPClient(parentCtx context.Context, dest net.Destination, streamSet
+ 		transportConfig = transportConfig.withUserAgent(userAgent)
+ 	}
  
 +	var measure *DefaultDialerClient
  	dialContext := func(ctxInner context.Context) (net.Conn, error) {
@@ -412,7 +412,7 @@ index 9066824..3e6b71f 100644
  		if realityConfig != nil {
  			return reality.UClient(conn, realityConfig, ctxInner, dest)
  		}
-@@ -305,6 +352,10 @@ func createHTTPClient(parentCtx context.Context, dest net.Destination, streamSet
+@@ -313,6 +360,10 @@ func createHTTPClient(parentCtx context.Context, dest net.Destination, streamSet
  
  	client.client = &http.Client{Transport: transport}
  	if httpVersion == "2" || httpVersion == "auto" {
@@ -423,7 +423,7 @@ index 9066824..3e6b71f 100644
  		client.responseHeaderTimeout = 30 * time.Second
  	}
  	return client
-@@ -609,3 +660,71 @@ func (w uploadWriter) Write(b []byte) (int, error) {
+@@ -617,3 +668,71 @@ func (w uploadWriter) Write(b []byte) (int, error) {
  	}
  	return writed, nil
  }

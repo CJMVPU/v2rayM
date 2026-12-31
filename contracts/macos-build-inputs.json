@@ -6,21 +6,21 @@
   },
   "goVersion": "1.27.3",
   "xray": {
-    "version": "26.12.22",
-    "revision": "cb0b20ee851d7fd68a903756b0c6ae3cd6486349",
-    "sourceSHA256": "0554984b99215135a86aaf31292c8888c140c085d921c38e7f1e05b941ed3308",
-    "buildMarker": "cb0b20e-v2raym-darwin-bind7",
+    "version": "26.12.31",
+    "revision": "b1ed35bdafa1625a8764fe8df95009fc66df0841",
+    "sourceSHA256": "5b1792d898352d408aaaa6cbcd856266f515f656e17fe4e09a41601358e1437c",
+    "buildMarker": "b1ed35b-v2raym-darwin-bind8",
     "patches": {
-      "darwin-process-lookup.patch": "4b250e04744d931507f33570cda96cba3a946857f3ad9863af8e8609d5def998"
+      "darwin-process-lookup.patch": "c5164efe12d0bb96c528338c8a73794799678e3a9c15af1ea515b5b675c7b8ee"
     }
   },
   "xrayLibraryPatches": {
     "darwin-embedded-outbound-lifetime.patch": "6f9ca47805a4a4aee9d1175cf04f40152f327dfd8af4244e4aa9e44ed4995246",
     "darwin-embedded-diagnostic-handlers.patch": "d727e51309e8df05833c64d01efbb4b46054f77c7c0a58ae3c6c5614517c0d4a",
-    "darwin-embedded-feature-scopes.patch": "ca3c8111682981080c40c2d768ed1437d19ab3693abf7c90b0cdca6878b7c268",
+    "darwin-embedded-feature-scopes.patch": "ed3f5a8aee51688b540943201224b5823578da7e059ce0a2e07db45eb20387f4",
     "darwin-embedded-log-observer.patch": "9ec00a7ea0806f7c49c603c551d967e8fff569c0efa6d7c46104a227ebac2256",
-    "darwin-embedded-transport-recovery.patch": "e744ba6f89a7ce95e2409a8d0b81220b457f76a44e60f2f4f480b91aed6f039c",
-    "darwin-embedded-wake-recovery.patch": "56dd57ea615a7cab1a55a0f7ed84778a9617042f851e2f615a6b49f4a7d3a84f",
-    "darwin-embedded-doh-isolation.patch": "a0b2707c43c361b748ccc53f2886773a5a1fc79f0a5051b91ed75d02cf6be470"
+    "darwin-embedded-transport-recovery.patch": "f1d95bf11d9acc0ce54533365d8690bfb3edb261a2665fb9fc99d7c81bcb2b95",
+    "darwin-embedded-wake-recovery.patch": "6df675272c1bfa7ada94084b3e0fdb33f5e83b7532ae2ba81005f3f5612b94d6",
+    "darwin-embedded-doh-isolation.patch": "59f20a684f5aed5b509a0cd4946207624a2a561e0dcab809874e21d0e1767ac0"
   }
 }

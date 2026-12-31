@@ -1,5 +1,5 @@
 diff --git a/app/dns/dns.go b/app/dns/dns.go
-index 80fedd5..9dc6b34 100644
+index bdb2721..4226f06 100644
 --- a/app/dns/dns.go
 +++ b/app/dns/dns.go
 @@ -8,6 +8,7 @@ import (
@@ -18,7 +18,7 @@ index 80fedd5..9dc6b34 100644
  	sync.Mutex
  	disableFallback        bool
  	disableFallbackIfMatch bool
-@@ -434,6 +436,10 @@ func (s *DNS) serialQuery(ctx context.Context, domain string, option dns.IPOptio
+@@ -441,6 +443,10 @@ func (s *DNS) serialQuery(ctx context.Context, domain string, option dns.IPOptio
  		}
  
  		ips, ttl, err := client.QueryIP(ctx, domain, option)
@@ -29,7 +29,7 @@ index 80fedd5..9dc6b34 100644
  
  		if len(ips) > 0 {
  			return ips, ttl, nil
-@@ -457,9 +463,11 @@ func (s *DNS) parallelQuery(ctx context.Context, domain string, option dns.IPOpt
+@@ -464,9 +470,11 @@ func (s *DNS) parallelQuery(ctx context.Context, domain string, option dns.IPOpt
  
  	queryCtx, cancel := context.WithCancel(ctx)
  	defer cancel()
@@ -43,7 +43,7 @@ index 80fedd5..9dc6b34 100644
  	results := make([]*queryResult, len(clients))
  	pending := make([]int, len(groups))
  	for gi, g := range groups {
-@@ -519,30 +527,84 @@ type queryResult struct {
+@@ -526,30 +534,84 @@ type queryResult struct {
  	index int
  }
  
@@ -159,7 +159,7 @@ index d87ea6c..3bed4c0 100644
  	if ttl > 0 {
  		rTTL = uint32(ttl)
 diff --git a/app/dns/nameserver_doh.go b/app/dns/nameserver_doh.go
-index dc3e68a..1b2a0db 100644
+index 612eef1..ce5256a 100644
 --- a/app/dns/nameserver_doh.go
 +++ b/app/dns/nameserver_doh.go
 @@ -10,6 +10,7 @@ import (
@@ -210,7 +210,7 @@ index dc3e68a..1b2a0db 100644
  	return s
  }
  
-@@ -188,6 +195,11 @@ func (s *DoHNameServer) sendQuery(ctx context.Context, noResponseErrCh chan<- er
+@@ -187,6 +194,11 @@ func (s *DoHNameServer) sendQuery(ctx context.Context, noResponseErrCh chan<- er
  		return
  	}
  
@@ -222,7 +222,7 @@ index dc3e68a..1b2a0db 100644
  	var deadline time.Time
  	if d, ok := ctx.Deadline(); ok {
  		deadline = d
-@@ -242,7 +254,9 @@ func (s *DoHNameServer) sendQuery(ctx context.Context, noResponseErrCh chan<- er
+@@ -241,7 +253,9 @@ func (s *DoHNameServer) sendQuery(ctx context.Context, noResponseErrCh chan<- er
  				}
  				return
  			}
@@ -233,7 +233,7 @@ index dc3e68a..1b2a0db 100644
  		}(req)
  	}
  }
-@@ -259,19 +273,20 @@ func (s *DoHNameServer) dohHTTPSContext(ctx context.Context, b []byte) ([]byte,
+@@ -258,19 +272,20 @@ func (s *DoHNameServer) dohHTTPSContext(ctx context.Context, b []byte) ([]byte,
  	utils.TryDefaultHeadersWith(req.Header, "fetch")
  	req.Header.Set("X-Padding", utils.H2Base62Pad(crypto.RandBetween(100, 1000)))
  
@@ -264,7 +264,7 @@ index dc3e68a..1b2a0db 100644
  	s.recordExchangeContext(ctx, hc, started, err)
  	return response, err
  }
-@@ -284,7 +299,7 @@ func (s *DoHNameServer) recordExchange(hc *http.Client, started time.Time, err e
+@@ -283,7 +298,7 @@ func (s *DoHNameServer) recordExchange(hc *http.Client, started time.Time, err e
  
  func (s *DoHNameServer) recordExchangeContext(ctx context.Context, hc *http.Client, started time.Time, err error) {
  	s.clientMu.Lock()
@@ -273,7 +273,7 @@ index dc3e68a..1b2a0db 100644
  		s.clientMu.Unlock()
  		return
  	}
-@@ -333,14 +348,163 @@ func (s *DoHNameServer) QueryIP(ctx context.Context, domain string, option dns_f
+@@ -332,14 +347,163 @@ func (s *DoHNameServer) QueryIP(ctx context.Context, domain string, option dns_f
  }
  
  func (s *DoHNameServer) rotateLocked() *http.Client {
@@ -440,7 +440,7 @@ index dc3e68a..1b2a0db 100644
  func (d *DNS) SampleDoH(renew bool) (ok, failed, ms int64) {
  	for _, client := range d.clients {
  		s, isDoH := client.server.(*DoHNameServer)
-@@ -363,3 +527,18 @@ func (d *DNS) SampleDoH(renew bool) (ok, failed, ms int64) {
+@@ -362,3 +526,18 @@ func (d *DNS) SampleDoH(renew bool) (ok, failed, ms int64) {
  	}
  	return
  }
@@ -460,10 +460,10 @@ index dc3e68a..1b2a0db 100644
 +	return
 +}
 diff --git a/proxy/dns/dns.go b/proxy/dns/dns.go
-index db914ba..a9751ba 100644
+index 2c2d6dd..12aa251 100644
 --- a/proxy/dns/dns.go
 +++ b/proxy/dns/dns.go
-@@ -334,9 +334,10 @@ func (h *Handler) handleIPQuery(ctx context.Context, id uint16, qType dnsmessage
+@@ -336,9 +336,10 @@ func (h *Handler) handleIPQuery(ctx context.Context, id uint16, qType dnsmessage
  	}
  
  	rCode := dns.RCodeFromError(err)
@@ -477,7 +477,7 @@ index db914ba..a9751ba 100644
  	}
  
  	b := buf.New()
-@@ -347,7 +348,7 @@ func (h *Handler) handleIPQuery(ctx context.Context, id uint16, qType dnsmessage
+@@ -349,7 +350,7 @@ func (h *Handler) handleIPQuery(ctx context.Context, id uint16, qType dnsmessage
  		RecursionAvailable: true,
  		RecursionDesired:   true,
  		Response:           true,

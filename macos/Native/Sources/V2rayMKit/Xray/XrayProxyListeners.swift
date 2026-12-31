@@ -44,7 +44,7 @@ extension XrayInbound {
             && !stream["sockopt"]["acceptProxyProtocol"].flag
             && !tcp["acceptProxyProtocol"].flag
             && ["", "none"].contains(tcp["header"]["type"].text.lowercased())
-            && !masks.contains { ["header-custom", "sudoku", "xmc"].contains($0["type"].text.lowercased()) }
+            && !masks.contains { ["header-custom", "sudoku", "tsudoku", "xmc"].contains($0["type"].text.lowercased()) }
     }
 
     private static func proxyHost(_ listen: String) -> String? {

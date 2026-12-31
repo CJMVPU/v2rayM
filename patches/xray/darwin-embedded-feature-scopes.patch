@@ -1,8 +1,8 @@
 diff --git a/app/dispatcher/default.go b/app/dispatcher/default.go
-index f7811ab..a1a8b8d 100644
+index 19e17bd..f978952 100644
 --- a/app/dispatcher/default.go
 +++ b/app/dispatcher/default.go
-@@ -20,6 +20,7 @@ import (
+@@ -19,6 +19,7 @@ import (
  	"github.com/xtls/xray-core/common/pipe"
  	"github.com/xtls/xray-core/common/protocol"
  	"github.com/xtls/xray-core/common/session"
@@ -10,7 +10,7 @@ index f7811ab..a1a8b8d 100644
  )
  
  var errSniffingTimeout = errors.New("timeout on sniffing")
-@@ -96,13 +97,16 @@ func (r *cachedReader) Interrupt() {
+@@ -95,13 +96,16 @@ func (r *cachedReader) Interrupt() {
  
  // DefaultDispatcher is a default implementation of Dispatcher.
  type DefaultDispatcher struct {
@@ -32,7 +32,7 @@ index f7811ab..a1a8b8d 100644
  // Init initializes DefaultDispatcher.
  func (d *DefaultDispatcher) Init(om outbound.Manager, router *router.Router, pm *policy.Instance, sm *stats.Instance, fakeDNS dns.FakeDNSEngine) {
  	d.ohm = om
-@@ -251,6 +255,9 @@ func (d *DefaultDispatcher) shouldOverride(ctx context.Context, result SniffResu
+@@ -250,6 +254,9 @@ func (d *DefaultDispatcher) shouldOverride(ctx context.Context, result SniffResu
  
  // Dispatch implements routing.Dispatcher.
  func (d *DefaultDispatcher) Dispatch(ctx context.Context, destination net.Destination) (*buf.Link, error) {
@@ -42,7 +42,7 @@ index f7811ab..a1a8b8d 100644
  	if !destination.IsValid() {
  		panic("Dispatcher: Invalid destination.")
  	}
-@@ -308,6 +315,9 @@ func (d *DefaultDispatcher) Dispatch(ctx context.Context, destination net.Destin
+@@ -306,6 +313,9 @@ func (d *DefaultDispatcher) Dispatch(ctx context.Context, destination net.Destin
  
  // DispatchLink implements routing.Dispatcher.
  func (d *DefaultDispatcher) DispatchLink(ctx context.Context, destination net.Destination, outbound *buf.Link) error {
@@ -52,7 +52,7 @@ index f7811ab..a1a8b8d 100644
  	if !destination.IsValid() {
  		return errors.New("Dispatcher: Invalid destination.")
  	}
-@@ -487,7 +497,7 @@ func (d *DefaultDispatcher) routedDispatch(ctx context.Context, link *buf.Link,
+@@ -483,7 +493,7 @@ func (d *DefaultDispatcher) routedDispatch(ctx context.Context, link *buf.Link,
  				accessMessage.Detour = inTag + " >> " + tag
  			}
  		}
@@ -90,10 +90,10 @@ index 25d15a4..d87ea6c 100644
  }
  
 diff --git a/app/dns/nameserver_doh.go b/app/dns/nameserver_doh.go
-index 2f94b5c..f9ec5ae 100644
+index 2247494..9fd7cd2 100644
 --- a/app/dns/nameserver_doh.go
 +++ b/app/dns/nameserver_doh.go
-@@ -94,7 +94,7 @@ func NewDoHNameServer(url *url.URL, dispatcher routing.Dispatcher, h2c bool, dis
+@@ -93,7 +93,7 @@ func NewDoHNameServer(url *url.URL, dispatcher routing.Dispatcher, h2c bool, dis
  						cnc.ConnectionOnClose(cc),
  					)
  				} else {
@@ -103,7 +103,7 @@ index 2f94b5c..f9ec5ae 100644
  						To:     s.dohURL,
  						Status: log.AccessAccepted,
 diff --git a/app/dns/nameserver_local.go b/app/dns/nameserver_local.go
-index f67352f..26fa0c8 100644
+index 866986b..137b096 100644
 --- a/app/dns/nameserver_local.go
 +++ b/app/dns/nameserver_local.go
 @@ -23,7 +23,7 @@ func (s *LocalNameServer) QueryIP(ctx context.Context, domain string, option dns
@@ -142,7 +142,7 @@ index 2a5545a..cfafea8 100644
  	// start logger now,
  	// then other modules will be able to log during initialization
 diff --git a/app/proxyman/outbound/handler.go b/app/proxyman/outbound/handler.go
-index 49bf0ce..fb054e6 100644
+index e9d68c3..27cbba6 100644
 --- a/app/proxyman/outbound/handler.go
 +++ b/app/proxyman/outbound/handler.go
 @@ -16,6 +16,7 @@ import (
@@ -164,25 +164,25 @@ index 49bf0ce..fb054e6 100644
  	if session.TimeoutOnlyFromContext(ctx) {
  		ctx = session.ContextWithTimeoutOnly(context.WithoutCancel(ctx), false)
 diff --git a/app/router/condition.go b/app/router/condition.go
-index b736e0d..abf8d35 100644
+index 7a80567..416c39b 100644
 --- a/app/router/condition.go
 +++ b/app/router/condition.go
-@@ -13,6 +13,7 @@ import (
- 	"github.com/xtls/xray-core/app/routing"
+@@ -11,6 +11,7 @@ import (
+ 
  	"github.com/xtls/xray-core/common/errors"
  	"github.com/xtls/xray-core/common/geodata"
 +	"github.com/xtls/xray-core/common/log"
  	"github.com/xtls/xray-core/common/net"
  )
  
-@@ -370,7 +371,11 @@ func (m *ProcessNameMatcher) Apply(ctx routing.Context) bool {
+@@ -382,7 +383,11 @@ func (m *ProcessNameMatcher) Apply(ctx *Context) bool {
  	}
  	pid, name, absPath, err := net.FindProcess(network, srcIP, srcPort, dstIP, dstPort)
  	if err != nil {
 -		logProcessLookupFailure(err)
 +		var logContext context.Context
-+		if s, ok := ctx.(*routing_session.Context); ok && s.Ctx != nil {
-+			logContext = log.ScopeContext(s.Ctx)
++		if ctx.ctx != nil {
++			logContext = log.ScopeContext(ctx.ctx)
 +		}
 +		logProcessLookupFailureContext(logContext, err)
  		return false
@@ -218,10 +218,10 @@ index e1a7a21..8a82706 100644
  	}
  }
 diff --git a/app/router/script.go b/app/router/script.go
-index 8bf5329..0009161 100644
+index 96fddb6..6a4d86a 100644
 --- a/app/router/script.go
 +++ b/app/router/script.go
-@@ -34,7 +34,7 @@ func (e *scriptEngine) start(router *Router) error {
+@@ -33,7 +33,7 @@ func (e *scriptEngine) start(router *Router) error {
  		256,
  		func(L *lua.LState) {
  			geodata.RegisterLua(L)
@@ -621,10 +621,10 @@ index 1515948..355d2d0 100644
  
  	if err := PostProcessConfigureFile(c); err != nil {
 diff --git a/proxy/hysteria/server.go b/proxy/hysteria/server.go
-index b71f5d0..92babd2 100644
+index 9d1fc4b..be1a7b8 100644
 --- a/proxy/hysteria/server.go
 +++ b/proxy/hysteria/server.go
-@@ -132,7 +132,7 @@ func (s *Server) Process(ctx context.Context, network net.Network, conn stat.Con
+@@ -127,7 +127,7 @@ func (s *Server) Process(ctx context.Context, network net.Network, conn stat.Con
  		common.Must(conn.SetReadDeadline(time.Now().Add(sessionPolicy.Timeouts.Handshake)))
  		addr, err := ReadTCPRequest(conn)
  		if err != nil {
@@ -713,7 +713,7 @@ index 06b093b..cfc9c37 100644
  			To:     "",
  			Status: log.AccessRejected,
 diff --git a/proxy/vless/inbound/inbound.go b/proxy/vless/inbound/inbound.go
-index fc5fede..c6fbd88 100644
+index b134774..b50a1ba 100644
 --- a/proxy/vless/inbound/inbound.go
 +++ b/proxy/vless/inbound/inbound.go
 @@ -544,7 +544,7 @@ func (h *Handler) Process(ctx context.Context, network net.Network, connection s
@@ -739,7 +739,7 @@ index 9aeb0e0..3e0a71e 100644
  				To:     "",
  				Status: log.AccessRejected,
 diff --git a/proxy/wireguard/client.go b/proxy/wireguard/client.go
-index c48dd0e..cc724e2 100644
+index e078e00..db2ab19 100644
 --- a/proxy/wireguard/client.go
 +++ b/proxy/wireguard/client.go
 @@ -107,13 +107,13 @@ func NewClient(ctx context.Context, conf *DeviceConfig) (*Handler, error) {
@@ -779,7 +779,7 @@ index c5fe29b..1769d81 100644
  				Content:  fmt.Sprintf(format, args...),
  			})
 diff --git a/transport/internet/dialer.go b/transport/internet/dialer.go
-index ee47a72..b4df7b9 100644
+index 6b3bb82..2446609 100644
 --- a/transport/internet/dialer.go
 +++ b/transport/internet/dialer.go
 @@ -59,7 +59,43 @@ var (
@@ -835,25 +835,25 @@ index ee47a72..b4df7b9 100644
  			return nil, errors.New("there is no outbound manager for dialerProxy")
  		}
 diff --git a/transport/internet/grpc/dial.go b/transport/internet/grpc/dial.go
-index 941c57f..de7025c 100644
+index a1cd785..c3ace59 100644
 --- a/transport/internet/grpc/dial.go
 +++ b/transport/internet/grpc/dial.go
-@@ -8,6 +8,7 @@ import (
- 
- 	c "github.com/xtls/xray-core/common/ctx"
+@@ -13,6 +13,7 @@ import (
+ 	xctx "github.com/xtls/xray-core/common/ctx"
  	"github.com/xtls/xray-core/common/errors"
+ 	"github.com/xtls/xray-core/common/http2"
 +	"github.com/xtls/xray-core/common/log"
  	"github.com/xtls/xray-core/common/net"
- 	"github.com/xtls/xray-core/common/session"
- 	"github.com/xtls/xray-core/common/utils"
-@@ -151,6 +152,7 @@ func (d *dialer) getGrpcClient(ctx context.Context, dest net.Destination) (*grpc
- 			}
- 			address := net.ParseAddress(rawHost)
+ 	"github.com/xtls/xray-core/common/net/cnc"
+ 	"github.com/xtls/xray-core/common/pipe"
+@@ -83,6 +84,7 @@ func (d *dialer) Close() error {
  
-+			gctx = log.BindScope(internet.BindDialerScope(gctx, d.ctx), d.ctx)
- 			gctx = c.ContextWithID(gctx, id)
- 			gctx = session.ContextWithOutbounds(gctx, outbounds)
- 
+ func (d *dialer) dialTLS(ctx context.Context, _, addr string, _ *gotls.Config) (net.Conn, error) {
+ 	// the inbound of the first caller has nothing to do with the shared connection
++	ctx = log.BindScope(internet.BindDialerScope(ctx, d.ctx), d.ctx)
+ 	ctx, cancel := context.WithTimeout(session.ContextWithInbound(ctx, nil), 10*time.Second)
+ 	defer cancel()
+ 	dest, err := net.ParseDestination("tcp:" + addr)
 diff --git a/transport/internet/splithttp/client.go b/transport/internet/splithttp/client.go
 index 7d06a75..366b02b 100644
 --- a/transport/internet/splithttp/client.go
@@ -971,7 +971,7 @@ index 7d06a75..366b02b 100644
  	transport := c.client.Transport
  	if h3Transport, ok := transport.(*http3.Transport); ok {
 diff --git a/transport/internet/splithttp/dialer.go b/transport/internet/splithttp/dialer.go
-index bc26d09..c064a4f 100644
+index 5591ac5..44a98cc 100644
 --- a/transport/internet/splithttp/dialer.go
 +++ b/transport/internet/splithttp/dialer.go
 @@ -20,6 +20,7 @@ import (
@@ -982,15 +982,15 @@ index bc26d09..c064a4f 100644
  	"github.com/xtls/xray-core/common/net"
  	"github.com/xtls/xray-core/common/pipe"
  	"github.com/xtls/xray-core/common/signal/done"
-@@ -154,6 +155,7 @@ func createHTTPClient(parentCtx context.Context, dest net.Destination, streamSet
- 	transportConfig := streamSettings.ProtocolSettings.(*Config)
+@@ -162,6 +163,7 @@ func createHTTPClient(parentCtx context.Context, dest net.Destination, streamSet
+ 	}
  
  	dialContext := func(ctxInner context.Context) (net.Conn, error) {
 +		ctxInner = log.BindScope(internet.BindDialerScope(ctxInner, parentCtx), parentCtx)
  		conn, err := streamSettings.FinalMask.DialTCP(ctxInner, dest)
  		if err != nil {
  			return nil, err
-@@ -190,7 +192,6 @@ func createHTTPClient(parentCtx context.Context, dest net.Destination, streamSet
+@@ -198,7 +200,6 @@ func createHTTPClient(parentCtx context.Context, dest net.Destination, streamSet
  		ctx:             clientCtx,
  		cancel:          cancel,
  		transportConfig: transportConfig,
@@ -998,7 +998,7 @@ index bc26d09..c064a4f 100644
  	}
  
  	httpConfig := http2.ClientConfig{
-@@ -250,6 +251,7 @@ func createHTTPClient(parentCtx context.Context, dest net.Destination, streamSet
+@@ -258,6 +259,7 @@ func createHTTPClient(parentCtx context.Context, dest net.Destination, streamSet
  			QUICConfig:      quicConfig,
  			TLSClientConfig: gotlsConfig,
  			Dial: func(ctx context.Context, addr string, tlsCfg *gotls.Config, cfg *quic.Config) (*quic.Conn, error) {

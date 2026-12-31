@@ -93,8 +93,11 @@ final class XrayInboundTests: XCTestCase {
         let multi = try SettingsValue.parse(#"{"protocol":"http","port":"8102-8103,8105"}"#)
         XCTAssertNil(XrayInbound.proxyEndpoints([auth]))
         XCTAssertNil(XrayInbound.proxyEndpoints([wrapper]))
-        let masked = try SettingsValue.parse(#"{"protocol":"mixed","port":8106,"streamSettings":{"finalmask":{"tcp":[{"type":"sudoku"}]}}}"#)
+        let masked = try SettingsValue.parse(#"{"protocol":"mixed","port":8106,"streamSettings":{"finalmask":{"tcp":[{"type":"tsudoku"}]}}}"#)
         XCTAssertNil(XrayInbound.proxyEndpoints([masked]))
+        var legacyMasked = masked
+        legacyMasked["streamSettings"]["finalmask"]["tcp"] = .array([.object(["type": .string("sudoku")])])
+        XCTAssertNil(XrayInbound.proxyEndpoints([legacyMasked]))
         var segmented = masked
         segmented["streamSettings"]["finalmask"]["tcp"] = .array([.object(["type": .string("fragment")])])
         XCTAssertEqual(XrayInbound.proxyEndpoints([segmented])?.socks?.port, 8106)

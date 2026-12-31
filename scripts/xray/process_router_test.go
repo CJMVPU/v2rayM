@@ -3,12 +3,12 @@
 package router
 
 import (
+	"context"
 	stderrors "errors"
 	stdnet "net"
 	"testing"
 	"time"
 
-	routing_session "github.com/xtls/xray-core/app/router/session"
 	"github.com/xtls/xray-core/common/errors"
 	"github.com/xtls/xray-core/common/log"
 	"github.com/xtls/xray-core/common/net"
@@ -80,10 +80,9 @@ func TestV2rayMProcessRoutingAfterSocketClose(t *testing.T) {
 	}
 	defer sock.Close()
 	port := sock.LocalAddr().(*stdnet.UDPAddr).Port
-	ctx := &routing_session.Context{
-		Inbound:  &session.Inbound{Source: net.UDPDestination(net.LocalHostIP, net.Port(port))},
-		Outbound: &session.Outbound{Target: net.UDPDestination(net.LocalHostIP, 443), OriginalTarget: net.UDPDestination(net.LocalHostIP, 443)},
-	}
+	base := session.ContextWithInbound(context.Background(), &session.Inbound{Source: net.UDPDestination(net.LocalHostIP, net.Port(port))})
+	base = session.ContextWithOutbound(base, &session.Outbound{Target: net.UDPDestination(net.LocalHostIP, 443), OriginalTarget: net.UDPDestination(net.LocalHostIP, 443)})
+	ctx := ContextFromSession(base)
 	matcher := NewProcessNameMatcher([]string{"self/", "xray/"})
 	if !matcher.Apply(ctx) {
 		t.Fatal("live own socket must match self rule")

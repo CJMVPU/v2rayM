@@ -1,13 +1,15 @@
 diff --git a/app/router/condition.go b/app/router/condition.go
-index c4a0e91..b736e0d 100644
+index c1be533..7a80567 100644
 --- a/app/router/condition.go
 +++ b/app/router/condition.go
-@@ -370,9 +370,7 @@ func (m *ProcessNameMatcher) Apply(ctx routing.Context) bool {
+@@ -382,11 +382,7 @@ func (m *ProcessNameMatcher) Apply(ctx *Context) bool {
  	}
  	pid, name, absPath, err := net.FindProcess(network, srcIP, srcPort, dstIP, dstPort)
  	if err != nil {
--		if err != net.ErrNotLocal {
--			errors.LogError(context.Background(), "Unables to find local process name: ", err)
+-		if errors.Cause(err) == net.ErrProcessNotFound {
+-			errors.LogInfo(context.Background(), "Unable to find local process name: ", err)
+-		} else if err != net.ErrNotLocal {
+-			errors.LogError(context.Background(), "Unable to find local process name: ", err)
 -		}
 +		logProcessLookupFailure(err)
  		return false
@@ -68,31 +70,3 @@ index 0000000..e1a7a21
 +		errors.LogError(context.Background(), "Unable to query local process: ", err)
 +	}
 +}
-diff --git a/common/net/find_process_darwin.go b/common/net/find_process_darwin.go
-index ec8672c..9b9c842 100644
---- a/common/net/find_process_darwin.go
-+++ b/common/net/find_process_darwin.go
-@@ -115,7 +115,7 @@ func FindProcess(network, srcIP string, srcPort uint16, destIP string, destPort
- 	}
- 
- 	if bestLevel == darwinSocketNoMatch {
--		return 0, "", "", errors.New("process not found for ", network, " connection from ", srcIP, ":", srcPort, " to ", destIP, ":", destPort)
-+		return 0, "", "", errors.New("process not found for ", network, " connection from ", srcIP, ":", srcPort, " to ", destIP, ":", destPort).Base(ErrProcessNotFound)
- 	}
- 	if ambiguousBest {
- 		return 0, "", "", errors.New("ambiguous process match for ", network, " connection from ", srcIP, ":", srcPort, " to ", destIP, ":", destPort)
-diff --git a/common/net/net.go b/common/net/net.go
-index 9a21313..0ac4971 100644
---- a/common/net/net.go
-+++ b/common/net/net.go
-@@ -19,6 +19,10 @@ const QuicgoH3KeepAlivePeriod = 10 * time.Second
- // consistent with chrome
- const ChromeH2KeepAlivePeriod = 45 * time.Second
- 
-+// ErrProcessNotFound means no owner could be identified at lookup time.
-+// A queued packet may outlive its socket; this is not a forwarding failure.
-+var ErrProcessNotFound = errors.New("process owner unavailable")
-+
- var ErrNotLocal = errors.New("the source address is not from local machine.")
- 
- type localIPCacheEntry struct {
