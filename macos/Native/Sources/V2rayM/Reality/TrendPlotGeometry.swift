@@ -82,6 +82,52 @@ struct TrendFrameConfiguration {
     }
 }
 
+/// Smooth, monotonic micro-separation for closely overlapping plot curves.
+/// Curves farther than `2 * minGap` retain their exact coordinates; overlapping
+/// curves fan apart smoothly into crisp parallel ribbons within `[topY, bottomY]`.
+enum TrendCurveSeparation {
+    static let minGap: CGFloat = 1.55
+
+    static func separate(rawY: [CGFloat], topY: CGFloat, bottomY: CGFloat, minGap: CGFloat = Self.minGap) -> [CGFloat] {
+        let count = rawY.count
+        guard count > 1, bottomY > topY else { return rawY }
+        let effectiveGap = min(minGap, (bottomY - topY) / CGFloat(count))
+        guard effectiveGap > 0 else { return rawY }
+        let threshold = effectiveGap * 2
+        // Process bottom-to-top (largest Y first in flipped coordinates); break ties by series index.
+        let order = (0..<count).sorted { a, b in
+            if rawY[a] != rawY[b] { return rawY[a] > rawY[b] }
+            return a < b
+        }
+        var adjusted = rawY
+        for k in 1..<count {
+            let lower = order[k - 1], upper = order[k]
+            let gap = adjusted[lower] - adjusted[upper]
+            if gap < threshold {
+                let clampedGap = max(0, gap)
+                let u = 1 - clampedGap / threshold
+                let separated = clampedGap + effectiveGap * u * u
+                adjusted[upper] = adjusted[lower] - separated
+            }
+        }
+        // Clamp to [topY, bottomY] without shifting distant curves below.
+        let highest = order[count - 1]
+        if adjusted[highest] < topY {
+            adjusted[highest] = topY
+            for k in stride(from: count - 2, through: 0, by: -1) {
+                let idx = order[k], above = order[k + 1]
+                if adjusted[idx] < adjusted[above] + effectiveGap {
+                    adjusted[idx] = min(bottomY, adjusted[above] + effectiveGap)
+                }
+            }
+        }
+        for i in 0..<count {
+            adjusted[i] = min(bottomY, max(topY, adjusted[i]))
+        }
+        return adjusted
+    }
+}
+
 @MainActor final class TrendLayerGroup {
     let root = CALayer()
     private let lines = (0..<4).map { _ in CAShapeLayer() }
@@ -90,6 +136,7 @@ struct TrendFrameConfiguration {
     private var input: TrendLayerInput?
     private var geometry: TrendLayerGeometry?
     private var selectedSamples: [TrafficTrendSample] = []
+    private var projectedTails: [(CGPoint, CGPoint)?] = [nil, nil, nil, nil]
     private var size = CGSize.zero
     private var ceiling = Double.nan
     private var reveal = Double.nan
@@ -111,7 +158,7 @@ struct TrendFrameConfiguration {
     }
     func clear() {
         guard input != nil else { return }
-        input = nil; geometry = nil; selectedSamples = []; root.isHidden = true
+        input = nil; geometry = nil; selectedSamples = []; projectedTails = [nil, nil, nil, nil]; root.isHidden = true
         for shape in lines + tails + dots { shape.path = nil }
     }
     func resize(_ size: CGSize) {
@@ -133,28 +180,61 @@ struct TrendFrameConfiguration {
         if root.opacity != Float(opacity) { root.opacity = Float(opacity) }
         let ceiling = max(1, ceiling)
         let project = changed || size != self.size || ceiling != self.ceiling
-        var transform = CGAffineTransform(a: max(0, size.width - 4) / TrafficTrend.duration, b: 0, c: 0,
-                                         d: -max(0, size.height - 6) / ceiling, tx: 2, ty: size.height - 3)
         if project {
             projections += 1
-            for (index, series) in geometry.series.enumerated() {
-                lines[index].path = series.history.copy(using: &transform)
-                let path = CGMutablePath()
-                for point in series.dots {
-                    let p = point.applying(transform)
-                    path.addEllipse(in: CGRect(x: p.x - 1.2, y: p.y - 1.2, width: 2.4, height: 2.4))
+            let plotW = max(0, size.width - 4)
+            let plotH = max(0, size.height - 6)
+            let topY: CGFloat = 3
+            let bottomY = size.height - 3
+            let scaleX = plotW / TrafficTrend.duration
+            let scaleY = plotH / ceiling
+            let keys: [KeyPath<TrafficTrendSample, Double>] = [\.upload, \.download, \.directUpload, \.directDownload]
+            let historyPaths = (0..<4).map { _ in CGMutablePath() }
+            let dotPaths = (0..<4).map { _ in CGMutablePath() }
+            var tailEndpoints: [(CGPoint, CGPoint)?] = [nil, nil, nil, nil]
+            var previous: TrafficTrendSample?
+            var previousPoints = [CGPoint](repeating: .zero, count: 4)
+            for (sampleIndex, point) in selectedSamples.enumerated() {
+                let x = 2 + point.date.timeIntervalSince(geometry.origin) * scaleX
+                let rawY = keys.map { bottomY - CGFloat(point[keyPath: $0] * scaleY) }
+                let separatedY = TrendCurveSeparation.separate(rawY: rawY, topY: topY, bottomY: bottomY)
+                let connected: Bool
+                if let previous, previous.segment == point.segment, point.date.timeIntervalSince(previous.date) < 12 {
+                    connected = true
+                } else {
+                    connected = false
                 }
-                dots[index].path = path
+                let isTail = connected && sampleIndex == selectedSamples.count - 1
+                for s in 0..<4 {
+                    let pt = CGPoint(x: x, y: separatedY[s])
+                    if connected {
+                        if isTail {
+                            tailEndpoints[s] = (previousPoints[s], pt)
+                        } else {
+                            TrendLayerGeometry.curve(historyPaths[s], from: previousPoints[s], to: pt)
+                        }
+                    } else {
+                        historyPaths[s].move(to: pt)
+                        dotPaths[s].addEllipse(in: CGRect(x: pt.x - 1.2, y: pt.y - 1.2, width: 2.4, height: 2.4))
+                    }
+                    previousPoints[s] = pt
+                }
+                previous = point
             }
+            for s in 0..<4 {
+                lines[s].path = historyPaths[s]
+                dots[s].path = dotPaths[s]
+            }
+            projectedTails = tailEndpoints
         }
         if project || reveal != self.reveal {
             tailBuilds += 1
-            for (index, series) in geometry.series.enumerated() {
-                guard let (from, end) = series.tail else { tails[index].path = nil; continue }
+            for s in 0..<4 {
+                guard let (from, end) = projectedTails[s] else { tails[s].path = nil; continue }
                 let to = CGPoint(x: from.x + (end.x - from.x) * reveal, y: from.y + (end.y - from.y) * reveal)
-                let path = CGMutablePath(); path.move(to: from.applying(transform))
-                TrendLayerGeometry.curve(path, from: from.applying(transform), to: to.applying(transform))
-                tails[index].path = path
+                let path = CGMutablePath(); path.move(to: from)
+                TrendLayerGeometry.curve(path, from: from, to: to)
+                tails[s].path = path
             }
         }
         let offset = selectedSamples.isEmpty ? 0 : (1 - date.timeIntervalSince(geometry.origin) / TrafficTrend.duration) * max(0, size.width - 4)
@@ -249,21 +329,19 @@ struct TrendMorphField: Equatable {
         let endU = maxU + (target.maxU - maxU) * globalEased
         let startIdx = max(0, Int(floor(startU * Double(count - 1))))
         let endIdx = min(count - 1, Int(ceil(endU * Double(count - 1))))
-        var paths: [CGPath] = []
-        paths.reserveCapacity(4)
+        let paths = (0..<4).map { _ in CGMutablePath() }
+        var moved = [Bool](repeating: false, count: 4)
         var snapshotUs = Array(repeating: Self.uniformU, count: 4)
         var snapshotValues = Array(repeating: Array(repeating: 0.0, count: count), count: 4)
+        let topY: CGFloat = 3
+        let bottomY = size.height - 3
 
-        for s in 0..<4 {
-            let fromUSeries = us[s]
-            let toUSeries = target.us[s]
-            let fromSeries = values[s]
-            let toSeries = target.values[s]
-            let activeSeries = hasSignal[s] || target.hasSignal[s]
-            let path = CGMutablePath()
-            var moved = false
-            for i in 0..<count {
-                let u = Self.uniformU[i]
+        for i in 0..<count {
+            let u = Self.uniformU[i]
+            var columnU = [Double](repeating: u, count: 4)
+            var rawY = [CGFloat](repeating: bottomY, count: 4)
+            for s in 0..<4 {
+                let activeSeries = hasSignal[s] || target.hasSignal[s]
                 let local: Double
                 if p <= 0 { local = 0 }
                 else if p >= 1 { local = 1 }
@@ -273,10 +351,10 @@ struct TrendMorphField: Equatable {
                 }
                 let eased = local <= 0 ? 0 : (local >= 1 ? 1 : local * local * (3 - 2 * local))
                 let env = (local <= 0 || local >= 1) ? 0 : sin(.pi * local)
-                let fromU = fromUSeries[i]
-                let toU = toUSeries[i]
-                let fromY = fromSeries[i]
-                let toY = toSeries[i]
+                let fromU = us[s][i]
+                let toU = target.us[s][i]
+                let fromY = values[s][i]
+                let toY = target.values[s][i]
                 let delta = abs(toY - fromY)
                 let baseU = local <= 0 ? fromU : (local >= 1 ? toU : fromU + (toU - fromU) * eased)
                 let baseY = local <= 0 ? fromY : (local >= 1 ? toY : fromY + (toY - fromY) * eased)
@@ -298,12 +376,16 @@ struct TrendMorphField: Equatable {
                 let finalU = env == 0 ? baseU : min(1, max(0, baseU + xWarp))
                 snapshotUs[s][i] = finalU
                 snapshotValues[s][i] = finalY
-                guard i >= startIdx && i <= endIdx else { continue }
-                let pt = CGPoint(x: 2 + finalU * plotW, y: (size.height - 3) - finalY * plotH)
-                if !moved { path.move(to: pt); moved = true }
-                else { path.addLine(to: pt) }
+                columnU[s] = finalU
+                rawY[s] = bottomY - CGFloat(finalY) * plotH
             }
-            paths.append(path)
+            guard i >= startIdx && i <= endIdx else { continue }
+            let separatedY = TrendCurveSeparation.separate(rawY: rawY, topY: topY, bottomY: bottomY)
+            for s in 0..<4 {
+                let pt = CGPoint(x: 2 + CGFloat(columnU[s]) * plotW, y: separatedY[s])
+                if !moved[s] { paths[s].move(to: pt); moved[s] = true }
+                else { paths[s].addLine(to: pt) }
+            }
         }
         return (paths, TrendMorphField(values: snapshotValues, us: snapshotUs, minU: startU, maxU: endU))
     }

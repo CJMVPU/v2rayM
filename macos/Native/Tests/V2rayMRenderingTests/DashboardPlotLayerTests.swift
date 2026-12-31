@@ -331,6 +331,36 @@ import SwiftUI
             XCTAssertEqual(end.y, 97 - input.samples.last!.upload / ceiling * 94, accuracy: 0.00001)
         }
     }
+
+    func testOverlappingCurvesSeparateCleanlyWhilePreservingDistantCurvesAndZOrder() {
+        let topY: CGFloat = 3, bottomY: CGFloat = 97
+        // Four identical baseline curves stack cleanly upward without clipping below bottomY.
+        let baseline = TrendCurveSeparation.separate(rawY: [97, 97, 97, 97], topY: topY, bottomY: bottomY)
+        XCTAssertEqual(baseline[0], 97, accuracy: 0.001)
+        XCTAssertEqual(baseline[0] - baseline[1], TrendCurveSeparation.minGap, accuracy: 0.001)
+        XCTAssertEqual(baseline[1] - baseline[2], TrendCurveSeparation.minGap, accuracy: 0.001)
+        XCTAssertEqual(baseline[2] - baseline[3], TrendCurveSeparation.minGap, accuracy: 0.001)
+        XCTAssertTrue(baseline.allSatisfy { $0 >= topY && $0 <= bottomY })
+
+        // Well-separated curves (> 2 * minGap) stay completely untouched.
+        let distant: [CGFloat] = [10, 35, 65, 95]
+        XCTAssertEqual(TrendCurveSeparation.separate(rawY: distant, topY: topY, bottomY: bottomY), distant)
+
+        // Four identical curves pinned to the top edge stay clamped within [topY, bottomY].
+        let topEdge = TrendCurveSeparation.separate(rawY: [3, 3, 3, 3], topY: topY, bottomY: bottomY)
+        XCTAssertTrue(topEdge.allSatisfy { $0 >= topY && $0 <= bottomY })
+        XCTAssertEqual(Set(topEdge.map { ($0 * 100).rounded() }).count, 4)
+
+        // Rendered plot strokes receive strictly increasing positive zOrder values to prevent Z-fighting.
+        let view = TrendLayerView(frame: CGRect(x: 0, y: 0, width: 550, height: 100))
+        view.layout()
+        let config = frameConfiguration()
+        view.configure(config, at: config.now)
+        let zOrders = view.plotStrokes().map(\.zOrder)
+        XCTAssertFalse(zOrders.isEmpty)
+        XCTAssertTrue(zOrders.allSatisfy { $0 >= 1 })
+        XCTAssertEqual(Set(zOrders).count, zOrders.count)
+    }
     /// Opt-in CPU microbenchmark. Includes layer-property updates, but does not
     /// measure GPU execution, WindowServer composition or actual display FPS.
     func testGeometryCPUComparison() throws {

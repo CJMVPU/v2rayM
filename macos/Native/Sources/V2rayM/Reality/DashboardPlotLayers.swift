@@ -405,8 +405,8 @@ struct DashboardTrendPlot: NSViewRepresentable {
     private func updateRealityPlot() {
         guard sceneOwner != nil else { return }
         var strokes: [RealityPlotStroke] = []
-        if let gridPath { strokes.append(.init(path: gridPath, color: gridColor, width: 0.5)) }
-        if let baselinePath { strokes.append(.init(path: baselinePath, color: baselineColor, width: 0.5)) }
+        if let gridPath { strokes.append(.init(path: gridPath, color: gridColor, width: 0.5, zOrder: 0)) }
+        if let baselinePath { strokes.append(.init(path: baselinePath, color: baselineColor, width: 0.5, zOrder: 0)) }
         strokes += plotStrokes()
         realityPlot.update(strokes, size: bounds.size)
         sceneOwner?.attachDrawing(realityPlot.entity, to: realityAnchor.surfaceID)
@@ -419,11 +419,14 @@ struct DashboardTrendPlot: NSViewRepresentable {
                 if stroke.opacity >= 1.0 / 255 { strokes.append(stroke) }
             }
         }
+        var nextZ = 1
         for group in [old.root, current.root, morphLayer.root] where !group.isHidden && group.opacity > 0 {
             for case let shape as CAShapeLayer in group.sublayers ?? [] {
                 if let path = shape.path, !path.isEmpty, let color = shape.strokeColor ?? shape.fillColor {
                     strokes.append(.init(path: path, color: color, width: shape.strokeColor == nil ? 1.2 : shape.lineWidth,
-                                         offset: group.position.x + shape.position.x, opacity: group.opacity * shape.opacity))
+                                         offset: group.position.x + shape.position.x, opacity: group.opacity * shape.opacity,
+                                         zOrder: nextZ))
+                    nextZ += 1
                 }
             }
         }

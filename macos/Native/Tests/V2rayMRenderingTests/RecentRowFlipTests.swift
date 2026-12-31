@@ -1,6 +1,7 @@
 import XCTest
 import AppKit
 import RealityKit
+import SwiftUI
 @testable import V2rayMKit
 @testable import V2rayM
 
@@ -137,5 +138,37 @@ import RealityKit
         for row in rows { row.update(try face(4, row.slot), motion: true, flips: true, reduced: false); row.stop() }
         try await Task.sleep(for: .milliseconds(200))
         XCTAssertEqual(scheduler.activeCount, 0); XCTAssertEqual(scheduler.pendingCount, 0)
+    }
+
+    func testEmptyPlaceholderWellFlipsIntoConnectionAndCardMountsSevenFixedSlots() async throws {
+        let (window, _, rows) = try fixture(count: 1, scale: 0.05)
+        defer { rows.forEach { $0.stop() }; window.close() }
+        let row = rows[0]
+        row.update(.empty, motion: true, flips: false, reduced: true)
+        XCTAssertEqual(row.displayed, .empty)
+        row.update(try face(7, 1), motion: true, flips: true, reduced: false)
+        row.startFlip(duration: 0.06)
+        try await Task.sleep(for: .milliseconds(120))
+        XCTAssertEqual(row.displayed, try face(7, 1))
+
+        let one = [try XCTUnwrap(RecentConnection.parse(LogEntry(timestamp: "2026-11-17T00:00:00Z", source: "core",
+            message: "from tcp:127.0.0.1:1234 accepted tcp:192.0.2.1:443 [socks >> proxy]", sequence: 1)))]
+        let host = NSHostingView(rootView: RecentConnectionsCard(connections: one, coreRunning: true, dataReady: true)
+            .frame(width: 280, height: 205)
+            .environment(\.dashboardVisibilityOverride, true))
+        host.frame = CGRect(x: 0, y: 0, width: 280, height: 205)
+        let cardWindow = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        cardWindow.isReleasedWhenClosed = false
+        cardWindow.contentView = host
+        cardWindow.orderFront(nil)
+        defer { cardWindow.close() }
+        host.layoutSubtreeIfNeeded()
+        func allRows(_ view: NSView) -> [CachedRecentRowView] {
+            (view as? CachedRecentRowView).map { [$0] } ?? view.subviews.flatMap(allRows)
+        }
+        let mounted = allRows(host)
+        XCTAssertEqual(mounted.count, 7, "RecentConnectionsCard must mount all 7 fixed slots even with 1 connection")
+        XCTAssertEqual(mounted.filter { $0.displayed?.isEmpty == false }.count, 1)
+        XCTAssertEqual(mounted.filter { $0.displayed == .empty }.count, 6)
     }
 }

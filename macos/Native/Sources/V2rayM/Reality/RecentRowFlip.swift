@@ -7,8 +7,13 @@ struct RecentRowFace: Equatable {
     let host: String
     let route: String
     let title: String
+    let isEmpty: Bool
+    static let empty = RecentRowFace(empty: ())
+    private init(empty: ()) {
+        host = ""; route = ""; title = ""; isEmpty = true
+    }
     init(_ connection: RecentConnection) {
-        host = connection.host; route = connection.route; title = connection.routeTitle
+        host = connection.host; route = connection.route; title = connection.routeTitle; isEmpty = false
     }
     var color: NSColor { NSColor(route == "proxy" ? DashboardTheme.proxyUpload : route == "direct" ? DashboardTheme.directUpload : DashboardTheme.warning) }
 }
@@ -183,7 +188,9 @@ struct CachedRecentRow: NSViewRepresentable {
         surface.configure(scene: sceneOwner, style: .init(shape: .panel(5),
             color: NSColor(DashboardTheme.well), depth: 1.4, level: 30, parentID: parentID,
             rowOffset: rowOffset, rowVerticalShift: rowVerticalShift, insidePage: true))
-        if !turning && !recovering, let displayed, let bitmap = image(displayed) { surface.textureImage = bitmap }
+        if !turning && !recovering, let displayed {
+            surface.textureImage = displayed.isEmpty ? nil : image(displayed)
+        }
     }
     override func layout() {
         super.layout()
@@ -215,7 +222,7 @@ struct CachedRecentRow: NSViewRepresentable {
         worker = Task { @MainActor [weak self] in
             do { try await Task.sleep(for: .seconds(duration / 2)) } catch { return }
             guard let self, self.token == ticket, !self.frozen else { return }
-            if let nextImage { self.surface.textureImage = nextImage }
+            self.surface.textureImage = nextImage
             self.sceneOwner?.turn(self.surface.surfaceID, degrees: -90, duration: 0)
             self.sceneOwner?.turn(self.surface.surfaceID, degrees: 0, duration: duration / 2)
             do { try await Task.sleep(for: .seconds(duration / 2)) } catch { return }
@@ -231,7 +238,7 @@ struct CachedRecentRow: NSViewRepresentable {
         stopAnimation()
         guard animated, changed else {
             displayed = latest
-            if let bitmap = image(latest) { surface.textureImage = bitmap }
+            surface.textureImage = latest.isEmpty ? nil : image(latest)
             sceneOwner?.turn(surface.surfaceID, degrees: 0, duration: 0)
             return
         }
@@ -253,7 +260,7 @@ struct CachedRecentRow: NSViewRepresentable {
             self.sceneOwner?.turn(self.surface.surfaceID, degrees: 90, duration: flipDuration / 2)
             do { try await Task.sleep(for: .seconds(flipDuration / 2)) } catch { return }
             guard self.token == ticket, !self.frozen else { return }
-            if let nextImage { self.surface.textureImage = nextImage }
+            self.surface.textureImage = nextImage
             self.sceneOwner?.turn(self.surface.surfaceID, degrees: -90, duration: 0)
             self.sceneOwner?.turn(self.surface.surfaceID, degrees: 0, duration: flipDuration / 2)
             do { try await Task.sleep(for: .seconds(flipDuration / 2)) } catch { return }
@@ -282,7 +289,7 @@ struct CachedRecentRow: NSViewRepresentable {
     }
     func stop() { freeze(); surface.detach(); cache.removeAll() }
     private func image(_ face: RecentRowFace) -> CGImage? {
-        guard bounds.width > 0, bounds.height > 0 else { return nil }
+        guard !face.isEmpty, bounds.width > 0, bounds.height > 0 else { return nil }
         let scale = window?.backingScaleFactor ?? 2
         let key = CacheKey(face: face, size: bounds.size, scale: scale)
         if let cached = cache.first(where: { $0.0 == key }) { return cached.1 }
@@ -297,21 +304,23 @@ struct CachedRecentRow: NSViewRepresentable {
             let context = NSGraphicsContext(bitmapImageRep: bitmap) else { return nil }
         NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = context
         context.cgContext.scaleBy(x: scale, y: scale)
-        Self.darkAppearance?.performAsCurrentDrawingAppearance {
-            let font = Self.rowFont
-            let textHeight = ceil(font.ascender - font.descender + font.leading)
-            let y = (bounds.height - textHeight) / 2
-            let routeAttributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: face.color]
-            let routeWidth = ceil((face.title as NSString).size(withAttributes: routeAttributes).width)
-            let pillWidth = routeWidth + 8
-            let pillHeight = min(bounds.height - 2, textHeight + 1)
-            let pillRect = CGRect(x: bounds.width - 5 - pillWidth, y: (bounds.height - pillHeight) / 2,
-                                  width: pillWidth, height: pillHeight)
-            face.color.withAlphaComponent(0.14).setFill()
-            NSBezierPath(roundedRect: pillRect, xRadius: 3, yRadius: 3).fill()
-            (face.title as NSString).draw(in: CGRect(x: pillRect.minX + 4, y: y, width: routeWidth, height: textHeight), withAttributes: routeAttributes)
-            (face.host as NSString).draw(in: CGRect(x: 8, y: y, width: max(0, bounds.width - 24 - pillWidth), height: textHeight),
-                withAttributes: [.font: font, .foregroundColor: NSColor(DashboardTheme.text), .paragraphStyle: Self.hostParagraph])
+        if !face.isEmpty {
+            Self.darkAppearance?.performAsCurrentDrawingAppearance {
+                let font = Self.rowFont
+                let textHeight = ceil(font.ascender - font.descender + font.leading)
+                let y = (bounds.height - textHeight) / 2
+                let routeAttributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: face.color]
+                let routeWidth = ceil((face.title as NSString).size(withAttributes: routeAttributes).width)
+                let pillWidth = routeWidth + 8
+                let pillHeight = min(bounds.height - 2, textHeight + 1)
+                let pillRect = CGRect(x: bounds.width - 5 - pillWidth, y: (bounds.height - pillHeight) / 2,
+                                      width: pillWidth, height: pillHeight)
+                face.color.withAlphaComponent(0.14).setFill()
+                NSBezierPath(roundedRect: pillRect, xRadius: 3, yRadius: 3).fill()
+                (face.title as NSString).draw(in: CGRect(x: pillRect.minX + 4, y: y, width: routeWidth, height: textHeight), withAttributes: routeAttributes)
+                (face.host as NSString).draw(in: CGRect(x: 8, y: y, width: max(0, bounds.width - 24 - pillWidth), height: textHeight),
+                    withAttributes: [.font: font, .foregroundColor: NSColor(DashboardTheme.text), .paragraphStyle: Self.hostParagraph])
+            }
         }
         NSGraphicsContext.restoreGraphicsState()
         guard let result = bitmap.cgImage else { return nil }

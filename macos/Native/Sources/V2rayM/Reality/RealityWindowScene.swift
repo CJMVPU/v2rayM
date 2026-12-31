@@ -577,6 +577,10 @@ import RealityKit
         return surfaceMaterials.value(for: key) { Self.makeMaterial(style) }
     }
 
+    func clearFace(for id: UUID) {
+        faces.removeValue(forKey: id)?.1.removeFromParent()
+    }
+
     func setFace(_ image: CGImage, for id: UUID) {
         guard let item = items[id] else { return }
         let existing = faces[id]

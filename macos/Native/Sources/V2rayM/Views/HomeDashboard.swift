@@ -252,14 +252,16 @@ struct RecentConnectionsCard: View {
                     .font(AppFont.caption).foregroundStyle(DashboardTheme.muted)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                let rows = Array(connections.prefix(Self.maxVisibleRows))
+                let filled = Array(connections.prefix(Self.maxVisibleRows))
                 let totalGap = Self.rowSpacing * CGFloat(Self.maxVisibleRows - 1)
                 let rowHeight = max(0, (geometry.size.height - totalGap) / CGFloat(Self.maxVisibleRows))
                 VStack(spacing: Self.rowSpacing) {
-                    // Stable slots share a two-turn budget; each keeps its own bitmap cache.
-                    ForEach(rows.indices, id: \.self) { index in
-                        RecentConnectionRow(connection: rows[index], slot: index,
-                                            rowOffset: CGFloat(index) - CGFloat(rows.count - 1) / 2,
+                    // Always render all 7 fixed slots so existing rows never shift vertically;
+                    // unfilled trailing slots display empty 3D wells until connections arrive.
+                    ForEach(0..<Self.maxVisibleRows, id: \.self) { index in
+                        let connection = index < filled.count ? filled[index] : nil
+                        RecentConnectionRow(connection: connection, slot: index,
+                                            rowOffset: CGFloat(index) - CGFloat(Self.maxVisibleRows - 1) / 2,
                                             verticalShift: 0, scheduler: rowScheduler, active: active)
                             .frame(height: rowHeight)
                     }
@@ -275,7 +277,7 @@ struct RecentConnectionsCard: View {
 }
 
 struct RecentConnectionRow: View {
-    let connection: RecentConnection
+    let connection: RecentConnection?
     let slot: Int
     let rowOffset: CGFloat
     var verticalShift: CGFloat = 0
@@ -285,11 +287,17 @@ struct RecentConnectionRow: View {
     @Environment(\.dashboardMotionEnabled) private var motion
     @Environment(\.dashboardFlipsEnabled) private var flips
     var body: some View {
-        CachedRecentRow(face: RecentRowFace(connection), slot: slot, rowOffset: rowOffset, verticalShift: verticalShift,
-                        scheduler: scheduler, motion: motion, flips: flips && active, reduced: reduced)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(connection.host + "，" + connection.routeTitle)
-            .help(connection.host + ":\(connection.port) · " + connection.routeTitle)
+        let base = CachedRecentRow(face: connection.map(RecentRowFace.init) ?? .empty,
+                                   slot: slot, rowOffset: rowOffset, verticalShift: verticalShift,
+                                   scheduler: scheduler, motion: motion, flips: flips && active, reduced: reduced)
+        if let connection {
+            base
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(connection.host + "，" + connection.routeTitle)
+                .help(connection.host + ":\(connection.port) · " + connection.routeTitle)
+        } else {
+            base.accessibilityHidden(true)
+        }
     }
 }
 

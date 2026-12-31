@@ -7,6 +7,7 @@ struct RealityPlotStroke {
     var width: CGFloat = 1.5
     var offset: CGFloat = 0
     var opacity: Float = 1
+    var zOrder: Int = 0
 }
 
 /// Reuses the existing data-space curve cache, but presents clipped vector
@@ -206,7 +207,9 @@ enum RealityPlotGeometry {
                 item.opacity = stroke.opacity
             }
             let x = Float(stroke.offset - item.origin) / 1000
+            let z = Float(stroke.zOrder) * 0.00008
             if item.entity.position.x != x { item.entity.position.x = x }
+            if item.entity.position.z != z { item.entity.position.z = z }
             series[index] = item
         }
     }

@@ -13,8 +13,11 @@ import RealityKit
     var textureImage: CGImage? {
         didSet {
             guard oldValue !== textureImage else { return }
-            if let textureImage, let owner, owner.isRegistered(self) {
+            guard let owner, owner.isRegistered(self) else { return }
+            if let textureImage {
                 owner.setFace(textureImage, for: surfaceID)
+            } else {
+                owner.clearFace(for: surfaceID)
             }
         }
     }
