@@ -180,7 +180,7 @@ import SwiftUI
         XCTAssertEqual(try XCTUnwrap(view.renderedCeiling), 600, accuracy: 0.001)
     }
 
-    func testLongBackgroundBlendsEndpointsAndRepeatedSuspensionKeepsActualComposition() throws {
+    func testLongBackgroundMorphsContinuouslyAndRepeatedSuspensionResumesFromWarpedPose() throws {
         let view = TrendLayerView(frame: CGRect(x: 0, y: 0, width: 550, height: 100))
         view.layout()
         let earlier = samples()
@@ -200,23 +200,55 @@ import SwiftUI
         assertSameDrawing(beforeHide, view.plotStrokes())
         let ready = now.addingTimeInterval(21)
         view.configure(frameConfiguration(supplied: latest, at: ready, resume: resume), at: ready)
-        XCTAssertEqual(view.blendFraction, 0)
-        view.clock.onFrame?(ready.addingTimeInterval(TrafficTrendCatchUp.duration / 2))
-        XCTAssertEqual(view.blendFraction, 0.5, accuracy: 0.001)
-        XCTAssertTrue(view.hasHeldFrame)
+        XCTAssertTrue(view.isMorphing, "Long-background return should warp-morph into the latest waveform")
+        XCTAssertFalse(view.hasHeldFrame)
+        XCTAssertEqual(view.morphProgress, 0, accuracy: 0.001)
+        view.clock.onFrame?(ready.addingTimeInterval(TrendMorphField.duration / 2))
+        XCTAssertEqual(view.morphProgress, 0.5, accuracy: 0.001)
+        XCTAssertTrue(view.isMorphing)
         let middle = view.plotStrokes()
-        XCTAssertGreaterThan(middle.count, beforeHide.count, "Midpoint draws both endpoints")
-        XCTAssertTrue(middle.allSatisfy { abs($0.opacity - 0.5) < 0.001 })
+        XCTAssertEqual(middle.count, 4, "Morph renders four continuous warped curves without ghosting")
+        XCTAssertTrue(middle.allSatisfy { abs($0.opacity - 1) < 0.001 })
+        // Freezing mid-morph captures the exact warped pose and resumes from it cleanly.
         view.freeze(); view.thaw()
         let again = TrafficTrendCatchUp(holding: resume, resumedAt: ready.addingTimeInterval(50))
         view.configure(frameConfiguration(supplied: latest, at: again.startedAt, resume: again), at: again.startedAt)
-        XCTAssertTrue(view.hasHeldFrame)
-        XCTAssertEqual(view.blendFraction, 0)
+        XCTAssertTrue(view.isMorphing)
+        XCTAssertEqual(view.morphProgress, 0, accuracy: 0.001)
         assertSameDrawing(middle, view.plotStrokes())
-        view.clock.onFrame?(again.startedAt.addingTimeInterval(1))
-        XCTAssertEqual(view.blendFraction, 1)
+        view.clock.onFrame?(again.startedAt.addingTimeInterval(TrendMorphField.duration + 0.1))
+        XCTAssertFalse(view.isMorphing)
+        XCTAssertEqual(view.morphProgress, 1, accuracy: 0.001)
         XCTAssertFalse(view.hasHeldFrame)
         XCTAssertEqual(view.current.root.opacity, 1)
+    }
+
+    func testMorphFieldEndpointsAndSmoothIntermediateWarp() {
+        let earlier = samples()
+        let first = earlier.last!.date
+        let latest = earlier.map {
+            TrafficTrendSample(date: $0.date.addingTimeInterval(3600),
+                               upload: $0.upload * 0.2 + 120, download: $0.download * 0.5 + 80,
+                               directUpload: $0.directUpload + 60, directDownload: 10, segment: $0.segment)
+        }
+        let from = TrendMorphField(samples: earlier, displayDate: first, ceiling: 2400)
+        let to = TrendMorphField(samples: latest, displayDate: latest.last!.date, ceiling: 2400)
+        let size = CGSize(width: 550, height: 100)
+        let (_, atStart) = from.morphed(to: to, progress: 0, size: size)
+        let (midPaths, atMid) = from.morphed(to: to, progress: 0.5, size: size)
+        let (_, atEnd) = from.morphed(to: to, progress: 1, size: size)
+        XCTAssertEqual(atStart.values, from.values)
+        XCTAssertEqual(atEnd.values, to.values)
+        XCTAssertNotEqual(atMid.values, from.values)
+        XCTAssertNotEqual(atMid.values, to.values)
+        XCTAssertEqual(midPaths.count, 4)
+        for path in midPaths {
+            let box = path.boundingBoxOfPath
+            XCTAssertGreaterThanOrEqual(box.minX, 1.9)
+            XCTAssertLessThanOrEqual(box.maxX, size.width - 1.9)
+            XCTAssertGreaterThanOrEqual(box.minY, 2.9)
+            XCTAssertLessThanOrEqual(box.maxY, size.height - 2.9)
+        }
     }
 
     func testReducedMotionRetainsFrozenChartUntilValidTargetThenChangesImmediately() throws {

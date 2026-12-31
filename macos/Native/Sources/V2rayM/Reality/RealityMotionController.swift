@@ -19,7 +19,19 @@ extension RealityWindowScene {
         for (id, ring) in rings {
             let stopped = ring.fraction
             ringDisplayedFractions[id] = stopped
+            ringResumedIDs.insert(id)
             RealityRingMesh.reveal(stopped, on: ring.mesh)
+            if let item = items[id] {
+                item.entity.orientation = Self.orientation(item.style)
+                item.entity.scale = SIMD3(repeating: Float(item.style.faceScale))
+            }
+        }
+        for (id, item) in items {
+            if case .ring = item.style.shape {
+                ringResumedIDs.insert(id)
+                item.entity.orientation = Self.orientation(item.style)
+                item.entity.scale = SIMD3(repeating: Float(item.style.faceScale))
+            }
         }
         for (id, track) in progressTracks where !track.indeterminate {
             progressDisplayed[id] = track.displayed
@@ -43,7 +55,8 @@ extension RealityWindowScene {
                   let mesh = item.entity.model?.mesh else { continue }
             let current = rings[id]?.fraction ?? ringDisplayedFractions[id] ?? target
             guard abs(current - target) > 1e-6 else { continue }
-            rings[id] = RingMotion(mesh: mesh, from: current, to: target)
+            let fromResume = ringResumedIDs.remove(id) != nil
+            rings[id] = RingMotion(mesh: mesh, from: current, to: target, fromResume: fromResume)
             ringDisplayedFractions[id] = current
             startMotionClock()
         }
@@ -58,8 +71,14 @@ extension RealityWindowScene {
     func startMotionClock() {
         guard motionSubscription == nil, let stage else { return }
         motionSubscription = stage.renderer.scene.subscribe(to: SceneEvents.Update.self) { [weak self] event in
-            MainActor.assumeIsolated { self?.advanceMotion(by: event.deltaTime) }
+            MainActor.assumeIsolated { self?.advanceLiveMotion(by: event.deltaTime) }
         }
+    }
+
+    /// Clamp live SceneEvents.Update delta so waking ARView after a long background
+    /// suspension never consumes ring or numeric transitions on the first frame.
+    func advanceLiveMotion(by delta: Double) {
+        advanceMotion(by: min(1.0 / 30.0, max(0, delta)))
     }
 
     func registerNumberFace(_ face: RealityNumberFace) {
@@ -90,8 +109,21 @@ extension RealityWindowScene {
             RealityRingMesh.reveal(value, on: ring.mesh)
             if ring.elapsed >= 1.2 {
                 ringDisplayedFractions[id] = ring.to
+                if let item = items[id] {
+                    item.entity.orientation = Self.orientation(item.style)
+                    item.entity.scale = SIMD3(repeating: Float(item.style.faceScale))
+                }
                 rings.removeValue(forKey: id)
             } else {
+                if ring.fromResume, let item = items[id] {
+                    let t = Float(min(1, max(0, ring.elapsed / 1.2)))
+                    let env = sin(.pi * t) * Float(min(1, abs(ring.to - ring.from) * 2.5))
+                    let warpAngle = env * 0.055 * sin(t * .pi * 2)
+                    let baseScale = Float(item.style.faceScale)
+                    let breathe = 1 + env * 0.016 * sin(t * .pi * 1.5)
+                    item.entity.orientation = Self.orientation(item.style) * simd_quatf(angle: warpAngle, axis: simd_normalize([0.75, -0.45, 0.45]))
+                    item.entity.scale = [baseScale * breathe, baseScale * (2 - breathe), baseScale]
+                }
                 rings[id] = ring
             }
         }

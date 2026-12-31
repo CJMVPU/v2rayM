@@ -27,6 +27,7 @@ struct DashboardTrendPlot: NSViewRepresentable {
     private var frozenDisplayDate: Date?
     private var frozenCeiling: Double?
     private var frozenSamples: [TrafficTrendSample] = []
+    private var frozenMorphField: TrendMorphField?
     private var wasCrossfadingBeforeFreeze = false
     private(set) var renderedDisplayDate: Date?
     private(set) var renderedCeiling: Double?
@@ -47,8 +48,18 @@ struct DashboardTrendPlot: NSViewRepresentable {
             return combined
         }
     }
+    private struct MorphBridge {
+        let from: TrendMorphField
+        let startedAt: Date
+        let duration: TimeInterval
+        var lastSnapshot: TrendMorphField
+    }
     private var glide: GlideBridge?
+    private var morph: MorphBridge?
+    private var pendingMorphFrom: TrendMorphField?
     var isGliding: Bool { glide != nil }
+    var isMorphing: Bool { morph != nil }
+    private(set) var morphProgress = 0.0
     private var awaitingResumeSnapshot: Bool { frozenSnapshotDate != nil }
     private var transitioning = false
     private var blendStart: Date?
@@ -61,6 +72,7 @@ struct DashboardTrendPlot: NSViewRepresentable {
     private var configuration: TrendFrameConfiguration?
     private var screenObserver: NSObjectProtocol?
     let current = TrendLayerGroup(), old = TrendLayerGroup()
+    private let morphLayer = TrendMorphLayerGroup()
     private var gridSize = CGSize(width: -1, height: -1)
     private(set) var gridBuilds = 0
     override init(frame: NSRect = .zero) {
@@ -69,6 +81,7 @@ struct DashboardTrendPlot: NSViewRepresentable {
         layer?.addSublayer(clip)
         clip.addSublayer(old.root)
         clip.addSublayer(current.root)
+        clip.addSublayer(morphLayer.root)
         clock.onFrame = { [weak self] in self?.renderFrame(at: $0) }
         addSubview(realityAnchor)
     }
@@ -99,21 +112,60 @@ struct DashboardTrendPlot: NSViewRepresentable {
             else { fromSamples = resume?.samples ?? [] }
             let targetDate = configuration.animate && configuration.presentationActive ? date : configuration.now
             let gap = fromDate.map { targetDate.timeIntervalSince($0) } ?? 0
-            let canGlide = !wasCrossfadingBeforeFreeze && !transitioning
+            let canGlide = frozenMorphField == nil && !wasCrossfadingBeforeFreeze && !transitioning
                 && !configuration.reduceMotion && configuration.animate
                 && !fromSamples.isEmpty && !configuration.input.samples.isEmpty
                 && gap > 0 && gap < TrafficTrend.duration
+            let morphSource: TrendMorphField? = {
+                if let frozenMorphField { return frozenMorphField }
+                guard !fromSamples.isEmpty, let fromDate else { return nil }
+                return TrendMorphField(samples: fromSamples, displayDate: fromDate, ceiling: fromCeiling)
+            }()
             if canGlide, let fromDate {
                 heldStrokes = []
                 heldOpacity = 1
-                withoutActions { old.clear() }
+                morph = nil
+                pendingMorphFrom = nil
+                morphProgress = 0
+                withoutActions { old.clear(); morphLayer.clear() }
                 glide = GlideBridge(fromDate: fromDate, fromCeiling: fromCeiling,
                                     frozenSamples: fromSamples, startedAt: date,
                                     duration: TrafficTrendCatchUp.bridgeDuration(for: gap))
                 transitioning = false
                 blendStart = nil
+            } else if !configuration.reduceMotion, configuration.animate, let morphSource {
+                glide = nil
+                if !configuration.input.samples.isEmpty {
+                    heldStrokes = []
+                    heldOpacity = 1
+                    pendingMorphFrom = nil
+                    transitioning = false
+                    blendStart = nil
+                    morphProgress = 0
+                    withoutActions { old.clear(); current.clear() }
+                    morph = MorphBridge(from: morphSource, startedAt: date,
+                                        duration: TrendMorphField.duration, lastSnapshot: morphSource)
+                } else {
+                    // Live telemetry is empty after long background: retain the frozen
+                    // chart until a real target arrives, then warp-morph into it.
+                    morph = nil
+                    morphProgress = 0
+                    if !awaitingResumeSnapshot { captureVisibleFrame() }
+                    if !hasHeldFrame, let resume, !resume.samples.isEmpty {
+                        old.update(input: TrendLayerInput(resume.samples), date: resume.displayDate, ceiling: resume.ceiling,
+                                   reveal: 1, opacity: 1, size: bounds.size)
+                        captureVisibleFrame()
+                    }
+                    pendingMorphFrom = morphSource
+                    transitioning = hasHeldFrame
+                    blendStart = nil
+                }
             } else {
                 glide = nil
+                morph = nil
+                pendingMorphFrom = nil
+                morphProgress = 0
+                withoutActions { morphLayer.clear() }
                 if !awaitingResumeSnapshot { captureVisibleFrame() }
                 if !hasHeldFrame, let resume, !resume.samples.isEmpty {
                     // SwiftUI can recreate the native view during navigation.
@@ -129,6 +181,7 @@ struct DashboardTrendPlot: NSViewRepresentable {
             frozenDisplayDate = nil
             frozenCeiling = nil
             frozenSamples = []
+            frozenMorphField = nil
             wasCrossfadingBeforeFreeze = false
         }
         guard !awaitingResumeSnapshot else { return }
@@ -142,15 +195,16 @@ struct DashboardTrendPlot: NSViewRepresentable {
         heldStrokes = plotStrokes().filter { $0.opacity >= 1.0 / 255 }
         heldOpacity = 1
         withoutActions {
-            old.clear(); current.clear()
+            old.clear(); current.clear(); morphLayer.clear()
         }
     }
 
     private func attachClock() {
         let gliding = glide != nil && configuration?.reduceMotion == false
+        let morphing = morph != nil && configuration?.reduceMotion == false
         let blending = transitioning && blendStart != nil && configuration?.reduceMotion == false
         clock.attach(window: window, enabled: !frozen && !awaitingResumeSnapshot &&
-                     (gliding || blending || (!transitioning && configuration?.enabled == true)))
+                     (gliding || morphing || blending || (!transitioning && configuration?.enabled == true)))
     }
 
     private func renderFrame(at date: Date) {
@@ -177,6 +231,28 @@ struct DashboardTrendPlot: NSViewRepresentable {
                 completedBlendAt = date
                 attachClock()
             }
+        } else if let pending = pendingMorphFrom {
+            // Missing telemetry may outlast the five-minute window.
+            // Hold the frozen chart until a real target arrives, then start warp-morph.
+            guard !frame.input.samples.isEmpty else { updateRealityPlot(); return }
+            pendingMorphFrom = nil
+            heldStrokes = []
+            heldOpacity = 1
+            transitioning = false
+            blendStart = nil
+            if configuration.reduceMotion || !configuration.animate {
+                morph = nil
+                morphProgress = 1
+                withoutActions { morphLayer.clear() }
+                update(input: frame.input, date: frame.date, ceiling: configuration.maximum, reveal: 1, opacity: 1)
+                attachClock()
+            } else {
+                morph = MorphBridge(from: pending, startedAt: date, duration: TrendMorphField.duration, lastSnapshot: pending)
+                renderMorphFrame(at: date, frame: frame, configuration: configuration)
+                attachClock()
+            }
+        } else if morph != nil {
+            renderMorphFrame(at: date, frame: frame, configuration: configuration)
         } else if transitioning {
             // Missing telemetry may outlast the entire five-minute window.
             // Keep the saved composition until a real target is available.
@@ -205,6 +281,44 @@ struct DashboardTrendPlot: NSViewRepresentable {
                    opacity: retirement == nil ? 1 : frame.opacity, retired: frame.retired, retirement: retirement)
         }
     }
+
+    private func renderMorphFrame(at date: Date, frame: TrendFrameConfiguration.Frame, configuration: TrendFrameConfiguration) {
+        guard var active = morph else { return }
+        guard !frame.input.samples.isEmpty, configuration.animate, !configuration.reduceMotion else {
+            morph = nil
+            morphProgress = 1
+            withoutActions { morphLayer.clear() }
+            update(input: frame.input, date: frame.date, ceiling: configuration.maximum, reveal: 1, opacity: 1)
+            attachClock()
+            return
+        }
+        let raw = min(1, max(0, date.timeIntervalSince(active.startedAt) / active.duration))
+        morphProgress = raw
+        let targetField = TrendMorphField(samples: frame.input.samples, displayDate: frame.date, ceiling: configuration.maximum)
+        let (paths, snapshot) = active.from.morphed(to: targetField, progress: raw, size: bounds.size)
+        active.lastSnapshot = snapshot
+        morph = active
+        renderedDisplayDate = frame.date
+        renderedCeiling = configuration.maximum
+        renderedSamples = frame.input.samples
+        if raw >= 1 {
+            morph = nil
+            morphProgress = 1
+            settledSample = frame.input.samples.last?.date
+            settledCeiling = configuration.maximum
+            completedBlendAt = date
+            withoutActions { morphLayer.clear() }
+            update(input: frame.input, date: frame.date, ceiling: configuration.maximum, reveal: 1, opacity: 1)
+            attachClock()
+        } else {
+            withoutActions {
+                old.clear()
+                current.clear()
+                morphLayer.update(paths: paths)
+            }
+            updateRealityPlot()
+        }
+    }
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
@@ -220,7 +334,16 @@ struct DashboardTrendPlot: NSViewRepresentable {
     override func freeze() {
         clock.freeze()
         if !frozen, configuration != nil {
-            wasCrossfadingBeforeFreeze = transitioning && hasHeldFrame
+            if let active = morph {
+                frozenMorphField = active.lastSnapshot
+                morph = nil
+            } else if let pending = pendingMorphFrom {
+                frozenMorphField = pending
+                pendingMorphFrom = nil
+            } else {
+                frozenMorphField = nil
+            }
+            wasCrossfadingBeforeFreeze = transitioning && hasHeldFrame && frozenMorphField == nil
             frozenDisplayDate = renderedDisplayDate ?? configuration?.now
             frozenCeiling = renderedCeiling ?? configuration?.maximum
             frozenSamples = renderedSamples.isEmpty ? (configuration?.input.samples ?? []) : renderedSamples
@@ -296,7 +419,7 @@ struct DashboardTrendPlot: NSViewRepresentable {
                 if stroke.opacity >= 1.0 / 255 { strokes.append(stroke) }
             }
         }
-        for group in [old.root, current.root] where !group.isHidden && group.opacity > 0 {
+        for group in [old.root, current.root, morphLayer.root] where !group.isHidden && group.opacity > 0 {
             for case let shape as CAShapeLayer in group.sublayers ?? [] {
                 if let path = shape.path, !path.isEmpty, let color = shape.strokeColor ?? shape.fillColor {
                     strokes.append(.init(path: path, color: color, width: shape.strokeColor == nil ? 1.2 : shape.lineWidth,

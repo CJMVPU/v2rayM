@@ -77,6 +77,39 @@ extension RealityWindowTests {
                        Int((0.8 * Double(RealityRingMesh.segments)).rounded()) * 8 * 6)
     }
 
+    func testLongBackgroundFirstFrameDeltaDoesNotSnapRingsOrNumberFaces() throws {
+        let scene = RealityWindowScene(), ringID = UUID(), cardID = UUID()
+        let stage = RealityStageView(owner: scene)
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 300, height: 300),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = stage
+        defer { stage.stop(); window.close() }
+        scene.resize(stage.bounds.size)
+        let frame = CGRect(x: 20, y: 20, width: 260, height: 260)
+        scene.update(ringID, frame: frame, visible: frame, style: .init(shape: .ring(0.2), animatesRing: true))
+        scene.advanceMotion(by: 1.2)
+        scene.update(cardID, frame: frame, visible: frame, style: .init(shape: .dashboard(.card), depth: 10))
+        let numberView = NumericLayerView(frame: CGRect(x: 0, y: 0, width: 120, height: 32))
+        numberView.configure(scene, parent: cardID, local: CGRect(x: 20, y: 20, width: 120, height: 32))
+        numberView.update("00:01:05", size: 24, color: .white, animate: true)
+
+        stage.suspend()
+        numberView.freeze()
+        scene.update(ringID, frame: frame, visible: frame, style: .init(shape: .ring(0.9), animatesRing: true, pausesRing: true))
+        stage.resume()
+        numberView.thaw()
+        scene.update(ringID, frame: frame, visible: frame, style: .init(shape: .ring(0.9), animatesRing: true, pausesRing: false))
+        numberView.update("02:15:57", size: 24, color: .white, animate: true)
+
+        // Simulate RealityKit reporting a huge deltaTime on the first frame after long background.
+        scene.advanceLiveMotion(by: 3600)
+        XCTAssertNotNil(scene.rings[ringID], "A huge wake delta must not snap ring transitions in one frame")
+        XCTAssertLessThan(scene.rings[ringID]?.fraction ?? 1, 0.25)
+        XCTAssertFalse(scene.numberFaces.isEmpty, "A huge wake delta must not snap numeric transitions in one frame")
+        numberView.stop()
+    }
+
     func testReturnPreparesTwoTexturedCubeFacesAndKeepsTitleStill() async throws {
         let model = AppModel(dataDirectory: FileManager.default.temporaryDirectory)
         model.ready = true

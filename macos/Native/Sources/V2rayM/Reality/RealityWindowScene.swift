@@ -117,6 +117,7 @@ import RealityKit
         let from: Double
         let to: Double
         var elapsed = 0.0
+        var fromResume = false
         var fraction: Double {
             let t = min(1, elapsed / 1.2)
             return from + (to - from) * t * t * (3 - 2 * t)
@@ -124,6 +125,7 @@ import RealityKit
     }
     var rings: [UUID: RingMotion] = [:]
     var ringDisplayedFractions: [UUID: Double] = [:]
+    var ringResumedIDs: Set<UUID> = []
     struct ProgressMotion {
         var width: CGFloat
         var height: CGFloat
@@ -174,6 +176,7 @@ import RealityKit
         turnTimes.removeValue(forKey: id)
         rings.removeValue(forKey: id)
         ringDisplayedFractions.removeValue(forKey: id)
+        ringResumedIDs.remove(id)
         progressTracks.removeValue(forKey: id)
         progressDisplayed.removeValue(forKey: id)
         slides.removeValue(forKey: id)
@@ -333,14 +336,17 @@ import RealityKit
                 held = fraction
             }
             ringDisplayedFractions[id] = held
+            ringResumedIDs.insert(id)
             RealityRingMesh.reveal(held, on: mesh)
             retireClockIfIdle()
         } else if !style.animatesRing || stage == nil {
             rings.removeValue(forKey: id)
+            ringResumedIDs.remove(id)
             ringDisplayedFractions[id] = fraction
             RealityRingMesh.reveal(fraction, on: mesh)
             retireClockIfIdle()
         } else if previous == nil {
+            ringResumedIDs.remove(id)
             if fraction > 0 {
                 // A dashboard can become visible with traffic already sampled.
                 // Animate that first nonzero reading from an empty ring too.
@@ -355,9 +361,10 @@ import RealityKit
                 retireClockIfIdle()
             }
         } else if geometryChanged {
+            let fromResume = ringResumedIDs.remove(id) != nil
             let current = rings[id]?.fraction ?? ringDisplayedFractions[id] ?? fraction
             if abs(current - fraction) > 1e-6 {
-                rings[id] = RingMotion(mesh: mesh, from: current, to: fraction)
+                rings[id] = RingMotion(mesh: mesh, from: current, to: fraction, fromResume: fromResume)
                 ringDisplayedFractions[id] = current
                 RealityRingMesh.reveal(current, on: mesh)
                 startMotionClock()
@@ -368,12 +375,13 @@ import RealityKit
                 retireClockIfIdle()
             }
         } else {
+            let fromResume = ringResumedIDs.remove(id) != nil
             let previousFraction: Double
             if case .ring(let oldFraction) = previous?.style.shape { previousFraction = oldFraction }
             else { previousFraction = fraction }
             let current = rings[id]?.fraction ?? ringDisplayedFractions[id] ?? previousFraction
             if abs(current - fraction) > 1e-6 {
-                rings[id] = RingMotion(mesh: mesh, from: current, to: fraction)
+                rings[id] = RingMotion(mesh: mesh, from: current, to: fraction, fromResume: fromResume)
                 ringDisplayedFractions[id] = current
                 startMotionClock()
             } else if rings[id] != nil {

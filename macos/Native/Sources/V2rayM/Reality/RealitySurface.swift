@@ -187,7 +187,12 @@ struct RealityWindow<Content: View>: View {
             }
             .onAppear {
                 visibility.stagePhaseChanged = { [scene] phase in
-                    if phase.rendersMotion { scene.stage?.resume() }
+                    if phase.rendersMotion {
+                        scene.stage?.resume()
+                        if let window = scene.stage?.window {
+                            NotificationCenter.default.post(name: .dashboardDidThaw, object: window)
+                        }
+                    }
                 }
             }
             .onDisappear { visibility.stagePhaseChanged = nil; visibility.stop() }

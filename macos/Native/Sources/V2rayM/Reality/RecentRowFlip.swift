@@ -183,7 +183,7 @@ struct CachedRecentRow: NSViewRepresentable {
         surface.configure(scene: sceneOwner, style: .init(shape: .panel(5),
             color: NSColor(DashboardTheme.well), depth: 1.4, level: 30, parentID: parentID,
             rowOffset: rowOffset, rowVerticalShift: rowVerticalShift, insidePage: true))
-        if !turning, let displayed, let bitmap = image(displayed) { surface.textureImage = bitmap }
+        if !turning && !recovering, let displayed, let bitmap = image(displayed) { surface.textureImage = bitmap }
     }
     override func layout() {
         super.layout()
@@ -227,19 +227,46 @@ struct CachedRecentRow: NSViewRepresentable {
     }
     private func showLatest(animated: Bool) {
         guard let latest else { return }
+        let changed = displayed != nil && displayed != latest
         stopAnimation()
-        displayed = latest
-        if let bitmap = image(latest) { surface.textureImage = bitmap }
-        sceneOwner?.turn(surface.surfaceID, degrees: 0, duration: 0)
-        guard animated else { return }
+        guard animated, changed else {
+            displayed = latest
+            if let bitmap = image(latest) { surface.textureImage = bitmap }
+            sceneOwner?.turn(surface.surfaceID, degrees: 0, duration: 0)
+            return
+        }
+        // Perform a staggered 3D recovery flip from the frozen face to the latest
+        // connection without replaying queued scheduler turns.
         recovering = true
+        preparedFace = latest
         let ticket = token
+        let scale = scheduler?.timingScale ?? 1
+        let delay = Double(slot) * 0.03 * scale
+        let flipDuration = 0.38 * scale
+        let nextImage = image(latest)
         worker = Task { @MainActor [weak self] in
             guard let self else { return }
-            do { try await Task.sleep(for: .seconds(0.4 * (self.scheduler?.timingScale ?? 1))) } catch { return }
+            if delay > 0 {
+                do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+                guard self.token == ticket, !self.frozen else { return }
+            }
+            self.sceneOwner?.turn(self.surface.surfaceID, degrees: 90, duration: flipDuration / 2)
+            do { try await Task.sleep(for: .seconds(flipDuration / 2)) } catch { return }
             guard self.token == ticket, !self.frozen else { return }
-            self.recovering = false; self.worker = nil
-            if self.displayed != self.latest { self.showLatest(animated: true) }
+            if let nextImage { self.surface.textureImage = nextImage }
+            self.sceneOwner?.turn(self.surface.surfaceID, degrees: -90, duration: 0)
+            self.sceneOwner?.turn(self.surface.surfaceID, degrees: 0, duration: flipDuration / 2)
+            do { try await Task.sleep(for: .seconds(flipDuration / 2)) } catch { return }
+            guard self.token == ticket, !self.frozen else { return }
+            self.sceneOwner?.turn(self.surface.surfaceID, degrees: 0, duration: 0)
+            self.displayed = self.preparedFace
+            self.preparedFace = nil
+            self.recovering = false
+            self.worker = nil
+            if self.displayed != self.latest {
+                if self.flips { self.scheduler?.enqueue(self) }
+                else { self.showLatest(animated: true) }
+            }
         }
     }
     override func freeze() {

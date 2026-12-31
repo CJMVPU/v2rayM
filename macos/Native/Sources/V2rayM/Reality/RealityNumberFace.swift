@@ -36,6 +36,8 @@ import AppKit
     private var current: [Letter] = []
     private var moving: [Transition] = []
     private var elapsed = 0.0
+    private var duration = 0.45
+    private var warping = false
     private weak var motionOwner: RealityWindowScene?
 
     func reset() {
@@ -49,23 +51,25 @@ import AppKit
         for change in moving {
             if change.incoming {
                 change.letter.model.position.y = 0
+                change.letter.model.scale = [1, 1, 1]
                 change.letter.model.components.remove(OpacityComponent.self)
                 change.letter.model.model?.materials = [change.letter.glyph.frames[0]]
             } else { change.letter.model.removeFromParent() }
         }
         moving.removeAll()
+        warping = false
     }
     func advance(by delta: Double) -> Bool {
         guard !moving.isEmpty else { motionOwner = nil; return false }
         elapsed += max(0, delta)
-        if elapsed >= 0.45 {
+        if elapsed >= duration {
             settle()
             return false
         }
-        draw(Float(elapsed / 0.45))
+        draw(Float(elapsed / duration))
         return true
     }
-    func display(_ text: String, size: CGFloat, roll: Bool, fade: Bool, scene: RealityWindowScene,
+    func display(_ text: String, size: CGFloat, roll: Bool, fade: Bool, warp: Bool = false, scene: RealityWindowScene,
                  glyphFor: (Character) -> Glyph?) {
         settle()
         let chars = Array(text), old = current
@@ -96,17 +100,25 @@ import AppKit
         }
         guard !moving.isEmpty, let stage = scene.stage, !stage.suspended else { settle(); return }
         elapsed = 0
+        duration = warp ? 0.58 : 0.45
+        warping = warp
         draw(0)
         motionOwner = scene
         scene.registerNumberFace(self)
     }
     private func draw(_ t: Float) {
         let eased = t*t*(3-2*t)
+        let stretch = warping ? sin(.pi * t) : 0
         for change in moving {
             let opacity = change.incoming ? eased : 1-eased
             let model = change.letter.model
             model.components.set(OpacityComponent(opacity: opacity))
             model.position.y = change.distance * (change.incoming ? eased-1 : eased)
+            if warping && change.distance > 0 {
+                model.scale = [1 - 0.08 * stretch, 1 + 0.16 * stretch, 1]
+            } else {
+                model.scale = [1, 1, 1]
+            }
             let frames = change.letter.glyph.frames
             if change.distance > 0 {
                 model.model?.materials = [frames[Int(((1-opacity)*Float(frames.count-1)).rounded())]]

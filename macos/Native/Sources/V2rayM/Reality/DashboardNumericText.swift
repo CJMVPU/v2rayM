@@ -119,13 +119,13 @@ private struct NativeNumericText: NSViewRepresentable {
         if styleChanged { fontSize = size; tint = resolved; scale = newScale; cache.removeAll(); textures.removeAll(); face.reset() }
         let previous = styleChanged ? "" : text
         text = value
-        let rolling = animate && !previous.isEmpty && !styleChanged && !recover
-        let crossfade = animate && recover && !previous.isEmpty
+        let rolling = animate && !previous.isEmpty && !styleChanged
+        let recovering = animate && recover && !previous.isEmpty && !styleChanged
         recover = false
         if let scene {
-            face.display(text, size: size, roll: rolling, fade: crossfade, scene: scene, glyphFor: texturedGlyph)
-            if rolling || crossfade { transitionCount += 1 }
-        } else { replace(previous: previous, rolling: rolling, crossfade: crossfade) }
+            face.display(text, size: size, roll: rolling, fade: false, warp: recovering, scene: scene, glyphFor: texturedGlyph)
+            if rolling || recovering { transitionCount += 1 }
+        } else { replace(previous: previous, rolling: rolling, crossfade: recovering && !rolling) }
     }
     override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties()
