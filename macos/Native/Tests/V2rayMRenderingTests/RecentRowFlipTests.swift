@@ -41,9 +41,9 @@ import SwiftUI
         XCTAssertGreaterThan(anchor.position.z, 0.006 + Float(row.bounds.height) / 2000)
         row.update(try face(2), motion: true, flips: true, reduced: false)
         row.startFlip(duration: 0.20)
-        for _ in 0..<15 {
+        try await waitForPresentation {
             scene.synchronizeAnchors()
-            try await Task.sleep(for: .milliseconds(20))
+            return !row.turning
         }
         XCTAssertFalse(row.turning)
         XCTAssertEqual(row.displayed, try face(2))
@@ -94,7 +94,9 @@ import SwiftUI
         for group in 3...20 {
             for row in rows { row.update(try face(group, row.slot), motion: true, flips: true, reduced: false) }
         }
-        try await Task.sleep(for: .milliseconds(1000))
+        try await waitForPresentation {
+            scheduler.activeCount == 0 && scheduler.pendingCount == 0 && rows.allSatisfy { !$0.turning }
+        }
         XCTAssertLessThanOrEqual(scheduler.peakConcurrent, 2)
         XCTAssertGreaterThan(starts.count, 0)
         XCTAssertNotEqual(starts, Array(0..<7), "Do not use slot order as a wave")
@@ -121,7 +123,7 @@ import SwiftUI
         var starts = 0; scheduler.onStart = { _ in starts += 1 }
         NotificationCenter.default.post(name: .dashboardDidThaw, object: window)
         for row in rows { row.update(try face(9, row.slot), motion: true, flips: false, reduced: false) }
-        try await Task.sleep(for: .milliseconds(160))
+        try await waitForPresentation { rows.allSatisfy { !$0.recovering } }
         for row in rows { XCTAssertEqual(row.displayed, try face(9, row.slot)); XCTAssertFalse(row.recovering) }
         XCTAssertEqual(starts, 0, "Restoration must not replay queued flips")
     }
@@ -148,7 +150,7 @@ import SwiftUI
         XCTAssertEqual(row.displayed, .empty)
         row.update(try face(7, 1), motion: true, flips: true, reduced: false)
         row.startFlip(duration: 0.06)
-        try await Task.sleep(for: .milliseconds(120))
+        try await waitForPresentation { !row.turning }
         XCTAssertEqual(row.displayed, try face(7, 1))
 
         let one = [try XCTUnwrap(RecentConnection.parse(LogEntry(timestamp: "2026-11-17T00:00:00Z", source: "core",
