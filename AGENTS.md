@@ -18,7 +18,7 @@ Older documents describing multi-core support are historical, not requirements.
 
 ## Native experience
 - RealityKit owns the shared visual scene across the whole window, including custom title-bar controls, panels, dashboard solids, rings, plots and recent connections. SwiftUI/AppKit retain native window management, text, input, focus, accessibility and actions. Preserve this split when importing UI changes.
-- Fixed compact window; LXGWWenKaiMono Medium; dark appearance only; no sidebar or subscription page.
+- Fixed compact window; QingYuFangsong-Medium; dark appearance only; no sidebar or subscription page.
 - Reuse the main window content for settings, node editing and import; do not add
   separate editor windows or sheets. Preserve unsaved-edit confirmation on return.
 - Use the four title-bar icons for Home, Nodes, Logs and Settings. Nodes opens the list with the current node selected. Use “配置节点” to edit. Keep the dashboard disc, cards and node name free of navigation targets and hover animations. Retain icon hover feedback, page turns, unsaved-edit confirmation and Reduce Motion support.

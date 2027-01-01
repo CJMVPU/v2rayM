@@ -43,13 +43,14 @@ import SwiftUI
         row.startFlip(duration: 0.20)
         try await waitForPresentation {
             scene.synchronizeAnchors()
-            return !row.turning
+            return !row.turning && pivot.orientation.angle <= 0.0001
         }
         XCTAssertFalse(row.turning)
         XCTAssertEqual(row.displayed, try face(2))
         XCTAssertEqual(pivot.orientation.angle, 0, accuracy: 0.0001)
         let id = try XCTUnwrap(UUID(uuidString: String(anchor.name.dropFirst("surface-".count))))
         scene.turn(id, degrees: 80, duration: 0)
+        XCTAssertGreaterThan(pivot.orientation.angle, 1.0)
         stage.suspend()
         row.freeze()
         XCTAssertEqual(pivot.orientation.angle, 0, accuracy: 0.0001)

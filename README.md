@@ -1,6 +1,6 @@
 # v2rayM
 
-v2rayM 是基于 [v2rayN](https://github.com/2dust/v2rayN) 的原生 macOS 代理客户端，支持 macOS 15 及以上版本。当前版本为 **1.2.6**，内置 **Xray 26.12.31（Darwin 修复版 M8）**。
+v2rayM 是基于 [v2rayN](https://github.com/2dust/v2rayN) 的原生 macOS 代理客户端，支持 macOS 15 及以上版本。当前版本为 **1.2.7**，内置 **Xray 26.12.31（Darwin 修复版 M8）**。
 
 ## 开始使用
 
@@ -43,4 +43,4 @@ DoH 只合并同一连接池内的同名、同地址族查询。如果先发出�
 
 [构建与打包指南](docs/build-and-test.md)包含从干净检出生成签名 App 和 DMG 的命令、原生测试和隔离回环入口。开发签名包用于本机验证，公开分发还需 Developer ID 签名、公证与干净机器验收。
 
-维护者可从[文档目录](docs/README.md)查找模块职责、上游同步政策及历次审查记录。项目保留上游 Git 历史和 [GPL-3.0 许可证](LICENSE)。随包字体采用 [SIL Open Font License](macos/Native/Sources/V2rayM/Resources/Fonts/OFL.txt)。
+维护者可从[文档目录](docs/README.md)查找模块职责、上游同步政策及历次审查记录。项目保留上游 Git 历史和 [GPL-3.0 许可证](LICENSE)。随包界面字体为 QingYuFangsong-Medium。

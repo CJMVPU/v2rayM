@@ -184,7 +184,7 @@ func dnsSmoke(root, app, checker string) {
 	})
 	defer socks.Close()
 	seedDNS(root, socks.Addr().(*net.TCPAddr).Port)
-	settings := decode(readFile(filepath.Join(app, "Contents/Resources/V2rayMNative_V2rayMKit.bundle/Contents/Resources/RuntimeDefaults/settings.json")))
+	settings := decode(readFile(runtimeDefaultsSettingsPath(app)))
 	udp := udpPeer()
 	port := udp.LocalAddr().(*net.UDPAddr).Port
 	udp.Close()

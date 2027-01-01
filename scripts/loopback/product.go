@@ -57,7 +57,7 @@ func checkerRun(timeout time.Duration, args ...string) {
 	check(c.Run())
 }
 func baseSettings(app string, inbound int) obj {
-	s := decode(readFile(filepath.Join(app, "Contents/Resources/V2rayMNative_V2rayMKit.bundle/Contents/Resources/RuntimeDefaults/settings.json")))
+	s := decode(readFile(runtimeDefaultsSettingsPath(app)))
 	in := s["Inbound"].([]any)[0].(obj)
 	in["LocalPort"] = inbound
 	in["AllowLANConn"] = false

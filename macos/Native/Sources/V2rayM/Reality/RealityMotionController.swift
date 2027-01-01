@@ -8,6 +8,11 @@ extension RealityWindowScene {
         for id in turnTimes.keys {
             if let item = items[id] { item.entity.orientation = Self.orientation(item.style) }
         }
+        for id in rowTurns.keys {
+            if let pivot = items[id]?.entity.findEntity(named: "row-pivot") {
+                pivot.orientation = simd_quatf(angle: 0, axis: [1, 0, 0])
+            }
+        }
         for (id, slide) in slides { drawSwitch(id, progress: slide.to) }
         for (id, hover) in controlHovers {
             controlHoverLevels[id] = hover.to
@@ -46,6 +51,7 @@ extension RealityWindowScene {
         slides.removeAll()
         controlHovers.removeAll()
         turnTimes.removeAll()
+        rowTurns.removeAll()
         retireClockIfIdle()
     }
 
@@ -94,7 +100,7 @@ extension RealityWindowScene {
     }
 
     func retireClockIfIdle() {
-        if turnTimes.isEmpty && slides.isEmpty && rings.isEmpty && progressTracks.isEmpty && controlHovers.isEmpty && numberFaces.isEmpty {
+        if turnTimes.isEmpty && rowTurns.isEmpty && slides.isEmpty && rings.isEmpty && progressTracks.isEmpty && controlHovers.isEmpty && numberFaces.isEmpty {
             motionSubscription?.cancel()
             motionSubscription = nil
         }
@@ -143,6 +149,16 @@ extension RealityWindowScene {
             item.entity.orientation = Self.orientation(item.style) * simd_quatf(angle: angle, axis: [0,1,0])
             if t == 1 { turnTimes.removeValue(forKey: id) }
             else { turnTimes[id] = next }
+        }
+        for (id, var turn) in rowTurns {
+            guard let pivot = items[id]?.entity.findEntity(named: "row-pivot") else {
+                rowTurns.removeValue(forKey: id)
+                continue
+            }
+            turn.elapsed += step
+            pivot.orientation = simd_quatf(angle: turn.angle, axis: [1, 0, 0])
+            if turn.elapsed >= turn.duration { rowTurns.removeValue(forKey: id) }
+            else { rowTurns[id] = turn }
         }
         for (id, var slide) in slides {
             slide.elapsed += step
@@ -332,9 +348,15 @@ extension RealityWindowScene {
 
     func turn(_ id: UUID, degrees: Float, duration: Double) {
         guard let pivot = items[id]?.entity.findEntity(named: "row-pivot"), duration == 0 || stage?.suspended != true else { return }
-        var target = pivot.transform
-        target.rotation = simd_quatf(angle: degrees * .pi / 180, axis: [1, 0, 0])
-        if duration == 0 { pivot.stopAllAnimations(); pivot.orientation = target.rotation }
-        else { pivot.move(to: target, relativeTo: pivot.parent, duration: duration, timingFunction: .easeInOut) }
+        let target = degrees * .pi / 180
+        if duration <= 0 {
+            rowTurns.removeValue(forKey: id)
+            pivot.orientation = simd_quatf(angle: target, axis: [1, 0, 0])
+            retireClockIfIdle()
+            return
+        }
+        let current = rowTurns[id]?.angle ?? (2 * atan2(pivot.orientation.imag.x, pivot.orientation.real))
+        rowTurns[id] = RowTurnMotion(from: current, to: target, duration: duration)
+        startMotionClock()
     }
 }

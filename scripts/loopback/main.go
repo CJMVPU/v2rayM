@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -36,6 +37,19 @@ func jsonText(value any) string    { b, e := json.Marshal(value); check(e); retu
 func decode(text string) obj       { var v obj; check(json.Unmarshal([]byte(text), &v)); return v }
 func readFile(path string) string  { b, e := os.ReadFile(path); check(e); return string(b) }
 func writeJSON(path string, v any) { check(os.WriteFile(path, []byte(jsonText(v)), 0600)) }
+func runtimeDefaultsSettingsPath(app string) string {
+	bundle := filepath.Join(app, "Contents/Resources/V2rayMNative_V2rayMKit.bundle")
+	candidates := []string{
+		filepath.Join(bundle, "Contents/Resources/RuntimeDefaults/settings.json"),
+		filepath.Join(bundle, "RuntimeDefaults/settings.json"),
+	}
+	for _, candidate := range candidates {
+		if _, err := os.Stat(candidate); err == nil {
+			return candidate
+		}
+	}
+	return candidates[0]
+}
 func call(args ...string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()

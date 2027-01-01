@@ -66,3 +66,18 @@ func TestReviewedXrayVersionAndMarkerMustMatchWholeFields(t *testing.T) {
 		}
 	}
 }
+
+func TestRuntimeDefaultsSettingsPathSupportsNestedAndFlatBundles(t *testing.T) {
+	for _, rel := range []string{
+		"Contents/Resources/V2rayMNative_V2rayMKit.bundle/Contents/Resources/RuntimeDefaults/settings.json",
+		"Contents/Resources/V2rayMNative_V2rayMKit.bundle/RuntimeDefaults/settings.json",
+	} {
+		app := filepath.Join(t.TempDir(), "v2rayM.app")
+		want := filepath.Join(app, rel)
+		check(os.MkdirAll(filepath.Dir(want), 0700))
+		check(os.WriteFile(want, []byte("{}"), 0600))
+		if got := runtimeDefaultsSettingsPath(app); got != want {
+			t.Fatalf("runtimeDefaultsSettingsPath(%q) = %q, want %q", rel, got, want)
+		}
+	}
+}

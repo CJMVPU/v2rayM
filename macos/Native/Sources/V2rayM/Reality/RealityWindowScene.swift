@@ -81,7 +81,19 @@ import RealityKit
     let camera = Entity()
     weak var nativePage: PageFaceView?
     var anchors: [UUID: WeakAnchor] = [:]
+    struct RowTurnMotion {
+        let from: Float
+        let to: Float
+        let duration: Double
+        var elapsed: Double = 0
+        var angle: Float {
+            let t = Float(min(1, max(0, duration > 0 ? elapsed / duration : 1)))
+            let eased = t * t * (3 - 2 * t)
+            return from + (to - from) * eased
+        }
+    }
     var items: [UUID: Item] = [:]
+    var rowTurns: [UUID: RowTurnMotion] = [:]
     private var childIDs: [UUID: Set<UUID>] = [:]
     private var faces: [UUID: (CGImage, ModelEntity, CGSize)] = [:]
     var turnTimes: [UUID: Double] = [:]
@@ -173,6 +185,7 @@ import RealityKit
     func register(_ view: RealitySurfaceAnchor) { anchors[view.surfaceID] = WeakAnchor(view) }
     func isRegistered(_ view: RealitySurfaceAnchor) -> Bool { anchors[view.surfaceID]?.view === view }
     func remove(_ id: UUID) {
+        rowTurns.removeValue(forKey: id)
         turnTimes.removeValue(forKey: id)
         rings.removeValue(forKey: id)
         ringDisplayedFractions.removeValue(forKey: id)
