@@ -156,15 +156,22 @@ import SwiftUI
 
         let one = [try XCTUnwrap(RecentConnection.parse(LogEntry(timestamp: "2026-11-17T00:00:00Z", source: "core",
             message: "from tcp:127.0.0.1:1234 accepted tcp:192.0.2.1:443 [socks >> proxy]", sequence: 1)))]
+        let cardSize = CGSize(width: 280, height: 205)
+        let container = NSView(frame: CGRect(origin: .zero, size: cardSize))
+        let scene = RealityWindowScene()
+        let stage = RealityStageView(owner: scene)
+        stage.frame = container.bounds
+        container.addSubview(stage)
         let host = NSHostingView(rootView: RecentConnectionsCard(connections: one, coreRunning: true, dataReady: true)
-            .frame(width: 280, height: 205)
+            .frame(width: cardSize.width, height: cardSize.height)
             .environment(\.dashboardVisibilityOverride, true))
-        host.frame = CGRect(x: 0, y: 0, width: 280, height: 205)
-        let cardWindow = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        host.frame = container.bounds
+        container.addSubview(host)
+        let cardWindow = NSWindow(contentRect: container.bounds, styleMask: [.borderless], backing: .buffered, defer: false)
         cardWindow.isReleasedWhenClosed = false
-        cardWindow.contentView = host
+        cardWindow.contentView = container
         cardWindow.orderFront(nil)
-        defer { cardWindow.close() }
+        defer { stage.stop(); cardWindow.close() }
         host.layoutSubtreeIfNeeded()
         func allRows(_ view: NSView) -> [CachedRecentRowView] {
             (view as? CachedRecentRowView).map { [$0] } ?? view.subviews.flatMap(allRows)
@@ -173,5 +180,33 @@ import SwiftUI
         XCTAssertEqual(mounted.count, 7, "RecentConnectionsCard must mount all 7 fixed slots even with 1 connection")
         XCTAssertEqual(mounted.filter { $0.displayed?.isEmpty == false }.count, 1)
         XCTAssertEqual(mounted.filter { $0.displayed == .empty }.count, 6)
+
+        // Verify RealityKit 3D row placement has identical margins on all four sides and exact rowSpacing.
+        let cardID = UUID()
+        scene.update(cardID, frame: container.bounds, visible: container.bounds,
+                     style: .init(shape: .dashboard(.card), depth: 12))
+        let sorted = mounted.sorted { $0.slot < $1.slot }
+        for row in sorted {
+            let offset = CGFloat(row.slot) - CGFloat(RecentConnectionsCard.maxVisibleRows - 1) / 2
+            row.setScene(scene, parent: cardID, offset: offset, spacing: RecentConnectionsCard.rowSpacing)
+        }
+        scene.synchronizeAnchors()
+        let rowFrames = scene.items.values
+            .filter { $0.style.parentID == cardID && $0.style.rowOffset != nil }
+            .sorted { ($0.style.rowOffset ?? 0) < ($1.style.rowOffset ?? 0) }
+            .map(\.frame)
+        XCTAssertEqual(rowFrames.count, 7)
+        let leftMargin = cardSize.width / 2 + rowFrames[0].minX
+        let rightMargin = cardSize.width / 2 - rowFrames[0].maxX
+        let topMargin = cardSize.height / 2 + rowFrames[0].minY
+        let bottomMargin = cardSize.height / 2 - rowFrames[6].maxY
+        XCTAssertGreaterThanOrEqual(topMargin, RecentConnectionsCard.cardPadding - 0.01)
+        XCTAssertEqual(leftMargin, topMargin, accuracy: 0.01)
+        XCTAssertEqual(rightMargin, topMargin, accuracy: 0.01)
+        XCTAssertEqual(bottomMargin, topMargin, accuracy: 0.01)
+        for index in 1..<rowFrames.count {
+            XCTAssertEqual(rowFrames[index].height, rowFrames[0].height, accuracy: 0.01)
+            XCTAssertEqual(rowFrames[index].minY - rowFrames[index - 1].maxY, RecentConnectionsCard.rowSpacing, accuracy: 0.01)
+        }
     }
 }

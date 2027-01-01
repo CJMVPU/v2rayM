@@ -242,19 +242,26 @@ struct RecentConnectionsCard: View {
             rows(displayed, active: presentedActive)
         }
     }
-    private static let maxVisibleRows = 7
-    private static let cardPadding: CGFloat = 5
-    private static let rowSpacing: CGFloat = 3
+    static let maxVisibleRows = 7
+    static let cardPadding: CGFloat = 6
+    static let rowSpacing: CGFloat = 4
     private func rows(_ connections: [RecentConnection], active: Bool) -> some View {
         GeometryReader { geometry in
             if connections.isEmpty {
                 Text(coreRunning ? "等待新的连接记录" : "开启代理后显示连接")
                     .font(AppFont.caption).foregroundStyle(DashboardTheme.muted)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(Self.cardPadding)
             } else {
                 let filled = Array(connections.prefix(Self.maxVisibleRows))
                 let totalGap = Self.rowSpacing * CGFloat(Self.maxVisibleRows - 1)
-                let rowHeight = max(0, (geometry.size.height - totalGap) / CGFloat(Self.maxVisibleRows))
+                let rawHeight = max(0, (geometry.size.height - 2 * Self.cardPadding - totalGap) / CGFloat(Self.maxVisibleRows))
+                // Snap row height to an exact Retina half-point so all 7 rows share identical
+                // bounds.height (no 0.5pt rounding jitter amplified across rowOffset -3...+3)
+                // and mirror any sub-pixel remainder equally into horizontal padding.
+                let rowHeight = floor(rawHeight * 2) / 2
+                let stackHeight = rowHeight * CGFloat(Self.maxVisibleRows) + totalGap
+                let edgeMargin = max(Self.cardPadding, (geometry.size.height - stackHeight) / 2)
                 VStack(spacing: Self.rowSpacing) {
                     // Always render all 7 fixed slots so existing rows never shift vertically;
                     // unfilled trailing slots display empty 3D wells until connections arrive.
@@ -262,13 +269,15 @@ struct RecentConnectionsCard: View {
                         let connection = index < filled.count ? filled[index] : nil
                         RecentConnectionRow(connection: connection, slot: index,
                                             rowOffset: CGFloat(index) - CGFloat(Self.maxVisibleRows - 1) / 2,
+                                            rowSpacing: Self.rowSpacing,
                                             verticalShift: 0, scheduler: rowScheduler, active: active)
                             .frame(height: rowHeight)
                     }
-                }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                }
+                .padding(.horizontal, edgeMargin)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
             }
         }
-        .padding(Self.cardPadding)
         .frame(maxHeight: .infinity)
         .dashboardPanel()
         .accessibilityElement(children: .contain)
@@ -280,6 +289,7 @@ struct RecentConnectionRow: View {
     let connection: RecentConnection?
     let slot: Int
     let rowOffset: CGFloat
+    var rowSpacing: CGFloat = RecentConnectionsCard.rowSpacing
     var verticalShift: CGFloat = 0
     let scheduler: RecentRowFlipScheduler
     let active: Bool
@@ -288,7 +298,7 @@ struct RecentConnectionRow: View {
     @Environment(\.dashboardFlipsEnabled) private var flips
     var body: some View {
         let base = CachedRecentRow(face: connection.map(RecentRowFace.init) ?? .empty,
-                                   slot: slot, rowOffset: rowOffset, verticalShift: verticalShift,
+                                   slot: slot, rowOffset: rowOffset, rowSpacing: rowSpacing, verticalShift: verticalShift,
                                    scheduler: scheduler, motion: motion, flips: flips && active, reduced: reduced)
         if let connection {
             base

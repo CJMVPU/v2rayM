@@ -123,6 +123,7 @@ struct CachedRecentRow: NSViewRepresentable {
     let face: RecentRowFace
     let slot: Int
     let rowOffset: CGFloat
+    var rowSpacing: CGFloat = 4
     var verticalShift: CGFloat = 0
     let scheduler: RecentRowFlipScheduler
     let motion: Bool
@@ -130,7 +131,7 @@ struct CachedRecentRow: NSViewRepresentable {
     let reduced: Bool
     func makeNSView(context: Context) -> CachedRecentRowView { CachedRecentRowView(slot: slot, scheduler: scheduler) }
     func updateNSView(_ view: CachedRecentRowView, context: Context) {
-        view.setScene(scene, parent: parent, offset: rowOffset, verticalShift: verticalShift)
+        view.setScene(scene, parent: parent, offset: rowOffset, spacing: rowSpacing, verticalShift: verticalShift)
         view.update(face, motion: motion, flips: flips, reduced: reduced)
     }
     static func dismantleNSView(_ view: CachedRecentRowView, coordinator: ()) { view.stop() }
@@ -145,6 +146,7 @@ struct CachedRecentRow: NSViewRepresentable {
     private let surface = RealitySurfaceAnchor()
     private weak var sceneOwner: RealityWindowScene?
     private var rowOffset: CGFloat = 0
+    private var rowSpacing: CGFloat = 4
     private var rowVerticalShift: CGFloat = 0
     private var parentID: UUID?
     private var cache: [(CacheKey, CGImage)] = []
@@ -177,9 +179,10 @@ struct CachedRecentRow: NSViewRepresentable {
         return style
     }()
 
-    func setScene(_ scene: RealityWindowScene?, parent: UUID? = nil, offset: CGFloat = 0, verticalShift: CGFloat = 0) {
-        guard sceneOwner !== scene || parentID != parent || rowOffset != offset || rowVerticalShift != verticalShift else { return }
+    func setScene(_ scene: RealityWindowScene?, parent: UUID? = nil, offset: CGFloat = 0, spacing: CGFloat = 4, verticalShift: CGFloat = 0) {
+        guard sceneOwner !== scene || parentID != parent || rowOffset != offset || rowSpacing != spacing || rowVerticalShift != verticalShift else { return }
         rowOffset = offset
+        rowSpacing = spacing
         rowVerticalShift = verticalShift
         sceneOwner = scene; parentID = parent; synchronizeSurface()
     }
@@ -187,7 +190,7 @@ struct CachedRecentRow: NSViewRepresentable {
         surface.frame = bounds
         surface.configure(scene: sceneOwner, style: .init(shape: .panel(5),
             color: NSColor(DashboardTheme.well), depth: 1.4, level: 30, parentID: parentID,
-            rowOffset: rowOffset, rowVerticalShift: rowVerticalShift, insidePage: true))
+            rowOffset: rowOffset, rowSpacing: rowSpacing, rowVerticalShift: rowVerticalShift, insidePage: true))
         if !turning && !recovering, let displayed, let bitmap = image(displayed) {
             surface.textureImage = bitmap
         }

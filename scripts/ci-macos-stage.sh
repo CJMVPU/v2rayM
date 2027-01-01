@@ -30,7 +30,7 @@ while kill -0 "$stage" 2>/dev/null; do
         echo "::error::$name exceeded $seconds seconds"
         grep -E 'Test (Case|Suite) ' "$log" | tail -12 | tee "$directory/last-tests.txt" || true
         ps -axo pid,ppid,pgid,etime,%cpu,rss,comm | awk -v group="$stage" '$3 == group' > "$directory/processes.txt"
-        pid=$(awk '/xctest$/ {print $1;exit}' "$directory/processes.txt")
+        pid=$(awk '/(xctest|swift-test)$/ {print $1;exit}' "$directory/processes.txt")
         if [[ -n "$pid" ]]; then
             /usr/bin/sample "$pid" 2 -file "$directory/xctest.txt" || true
         fi

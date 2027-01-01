@@ -81,7 +81,7 @@ if (( smoke )); then
   "$network" custom-pair "$tool_bin" "$shipped"
   "$network" embedded "$checker" "$shipped"
   "$network" dns "$app" "$checker"
-  V2RAYM_TEST_SIGNED_APP="$app" swift test --disable-sandbox --package-path macos/Native --scratch-path "$NATIVE_SCRATCH_PATH" -c release 2>&1 | tee "$output/signed-tests.log"
+  V2RAYM_TEST_SIGNED_APP="$app" swift test --disable-sandbox --disable-swift-testing --package-path macos/Native --scratch-path "$NATIVE_SCRATCH_PATH" -c release 2>&1 | tee "$output/signed-tests.log"
   # Fail on a missing test as well as an explicit skip. Rendering benchmarks
   # are optional, but every test that needs the packaged core must run.
   results="$output/signed-tests.log"
