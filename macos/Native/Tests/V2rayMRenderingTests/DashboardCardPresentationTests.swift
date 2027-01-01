@@ -53,53 +53,94 @@ import Combine
         let card = DashboardCardPresentation(value: [Int](), idle: [], active: false, ready: false,
             slot: 2, timing: timing, contentWhileHidden: true)
         defer { card.disappear() }
+
+        var openOutwardKeptOld = false, openInwardUpdated = false
+        let openObservation = card.$angle.sink { angle in
+            if angle == 180 {
+                XCTAssertTrue(card.displayed.isEmpty, "Keep the old front during the outward turn")
+                openOutwardKeptOld = true
+            } else if angle == 362 {
+                XCTAssertEqual(card.displayed, [42])
+                openInwardUpdated = true
+            }
+        }
         card.update(value: [42], idle: [], active: true, ready: true, reduced: false)
         XCTAssertTrue(card.displayed.isEmpty); XCTAssertFalse(card.presentedActive)
-        try await Task.sleep(for: .milliseconds(230))
-        XCTAssertTrue(card.displayed.isEmpty, "Keep the old front during the outward turn")
-        try await Task.sleep(for: .milliseconds(65))
-        XCTAssertEqual(card.displayed, [42])
-        try await Task.sleep(for: .milliseconds(130))
+        try await waitForPresentation { card.presentedActive && card.displayed == [42] && card.angle == 0 }
+        openObservation.cancel()
+        XCTAssertTrue(openOutwardKeptOld)
+        XCTAssertTrue(openInwardUpdated)
+
+        var closeOutwardKeptOld = false, closeInwardCleared = false
+        let closeObservation = card.$angle.sink { angle in
+            if angle == 180 {
+                XCTAssertEqual(card.displayed, [42], "Keep live front during the outward turn")
+                closeOutwardKeptOld = true
+            } else if angle == 362 {
+                XCTAssertTrue(card.displayed.isEmpty, "Clear while the branded back hides the content area")
+                closeInwardCleared = true
+            }
+        }
+        defer { closeObservation.cancel() }
         card.update(value: [], idle: [], active: false, ready: false, reduced: false)
         XCTAssertEqual(card.displayed, [42])
-        try await Task.sleep(for: .milliseconds(230))
-        XCTAssertEqual(card.displayed, [42])
-        try await Task.sleep(for: .milliseconds(65))
-        XCTAssertTrue(card.displayed.isEmpty, "Clear while the branded back hides the content area")
+        try await waitForPresentation { !card.presentedActive && card.displayed.isEmpty && card.angle == 0 }
+        XCTAssertTrue(closeOutwardKeptOld)
+        XCTAssertTrue(closeInwardCleared)
     }
 
     func testCardsStaggerInBothDirections() async throws {
         let cards = (0...2).map { DashboardCardPresentation(value: 0, idle: 0, active: false, ready: false, slot: $0, timing: timing) }
+        defer { cards.forEach { $0.disappear() } }
+
+        var openOrder: [Int] = []
+        let openObservations = cards.enumerated().map { slot, card in
+            card.$angle.sink { angle in
+                if angle == 180 && !openOrder.contains(slot) {
+                    openOrder.append(slot)
+                }
+            }
+        }
         for card in cards { card.update(value: 42, idle: 0, active: true, ready: true, reduced: false) }
-        try await Task.sleep(for: .milliseconds(30))
-        XCTAssertNotEqual(cards[0].angle, 0)
-        XCTAssertEqual(cards[1].angle, 0)
-        XCTAssertEqual(cards[2].angle, 0)
-        try await Task.sleep(for: .milliseconds(390))
-        XCTAssertTrue(cards.allSatisfy { $0.displayed == 42 && $0.presentedActive })
+        try await waitForPresentation { cards.allSatisfy { $0.displayed == 42 && $0.presentedActive && $0.angle == 0 } }
+        openObservations.forEach { $0.cancel() }
+        XCTAssertEqual(openOrder, [0, 1, 2])
+
+        var closeOrder: [Int] = []
+        var keptLiveAtCloseStart = false
+        let closeObservations = cards.enumerated().map { slot, card in
+            card.$angle.sink { angle in
+                if angle == 180 && !closeOrder.contains(slot) {
+                    if slot == 0 { keptLiveAtCloseStart = cards.allSatisfy { $0.displayed == 42 } }
+                    closeOrder.append(slot)
+                }
+            }
+        }
+        defer { closeObservations.forEach { $0.cancel() } }
         for card in cards { card.update(value: 0, idle: 0, active: false, ready: false, reduced: false) }
-        try await Task.sleep(for: .milliseconds(30))
-        XCTAssertNotEqual(cards[0].angle, 0)
-        XCTAssertEqual(cards[1].angle, 0)
-        XCTAssertEqual(cards[2].angle, 0)
-        XCTAssertTrue(cards.allSatisfy { $0.displayed == 42 })
-        try await Task.sleep(for: .milliseconds(390))
-        XCTAssertTrue(cards.allSatisfy { $0.displayed == 0 && !$0.presentedActive && $0.angle == 0 })
+        try await waitForPresentation { cards.allSatisfy { $0.displayed == 0 && !$0.presentedActive && $0.angle == 0 } }
+        XCTAssertTrue(keptLiveAtCloseStart)
+        XCTAssertEqual(closeOrder, [0, 1, 2])
     }
 
     func testRapidStopRestartCannotRestoreOldData() async throws {
         let card = DashboardCardPresentation(value: "", idle: "", active: false, ready: false, slot: 1, timing: timing)
+        defer { card.disappear() }
+        var sawOld = false
+        let oldObservation = card.$displayed.sink { if $0 == "old" { sawOld = true } }
+        defer { oldObservation.cancel() }
         card.update(value: "old", idle: "", active: true, ready: true, reduced: false)
         card.update(value: "", idle: "", active: false, ready: false, reduced: false)
         try await Task.sleep(for: .milliseconds(300))
+        XCTAssertFalse(sawOld)
         XCTAssertEqual(card.displayed, "")
         XCTAssertFalse(card.presentedActive)
         card.update(value: "first", idle: "", active: true, ready: true, reduced: false)
-        try await Task.sleep(for: .milliseconds(300))
+        try await waitForPresentation { card.displayed == "first" && card.presentedActive && card.angle == 0 }
         card.update(value: "", idle: "", active: false, ready: false, reduced: false)
-        try await Task.sleep(for: .milliseconds(140))
+        try await waitForPresentation { card.angle > 0 }
         card.update(value: "latest", idle: "", active: true, ready: true, reduced: false)
-        try await Task.sleep(for: .milliseconds(350))
+        try await waitForPresentation { card.displayed == "latest" && card.presentedActive && card.angle == 0 }
         XCTAssertEqual(card.displayed, "latest")
         XCTAssertTrue(card.presentedActive)
         XCTAssertEqual(card.angle, 0)

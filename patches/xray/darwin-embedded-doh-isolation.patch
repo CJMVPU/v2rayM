@@ -159,7 +159,7 @@ index d87ea6c..3bed4c0 100644
  	if ttl > 0 {
  		rTTL = uint32(ttl)
 diff --git a/app/dns/nameserver_doh.go b/app/dns/nameserver_doh.go
-index 612eef1..ce5256a 100644
+index 612eef1..3d87a29 100644
 --- a/app/dns/nameserver_doh.go
 +++ b/app/dns/nameserver_doh.go
 @@ -10,6 +10,7 @@ import (
@@ -170,9 +170,15 @@ index 612eef1..ce5256a 100644
  	"time"
  
  	dns_feature "github.com/xtls/xray-core/app/dns/types"
-@@ -32,9 +33,11 @@ import (
+@@ -31,12 +32,22 @@ import (
+ // DoHNameServer implemented DNS over HTTPS (RFC8484) Wire Format,
  // which is compatible with traditional dns over udp(RFC1035),
  // thus most of the DOH implementation is copied from udpns.go
++const (
++	dohMinRetryBudget    = 800 * time.Millisecond
++	dohAutoRenewCooldown = 15 * time.Second
++)
++
  type DoHNameServer struct {
 +	pool               *dohPool
 +	closed             bool
@@ -182,8 +188,13 @@ index 612eef1..ce5256a 100644
 -	httpClient         *http.Client
  	newHTTPClient      func() *http.Client
  	firstTimeout       time.Time
++	lastAutoRenew      time.Time
++	autoRenewCooldown  time.Duration
++	minRetryBudget     time.Duration
  	born               time.Time
-@@ -46,10 +49,14 @@ type DoHNameServer struct {
+ 	ok, failed, lastMS int64
+ 	dohURL             string
+@@ -46,10 +57,14 @@ type DoHNameServer struct {
  // Close implements common.Closable.
  func (s *DoHNameServer) Close() error {
  	s.clientMu.Lock()
@@ -201,7 +212,18 @@ index 612eef1..ce5256a 100644
  	}
  	return s.cacheController.Close()
  }
-@@ -69,7 +76,7 @@ func NewDoHNameServer(url *url.URL, dispatcher routing.Dispatcher, h2c bool, dis
+@@ -63,13 +78,15 @@ func NewDoHNameServer(url *url.URL, dispatcher routing.Dispatcher, h2c bool, dis
+ 	}
+ 	errors.LogInfo(context.Background(), "DNS: created ", mode, " client for ", url.String(), ", with h2c ", h2c)
+ 	s := &DoHNameServer{
+-		cacheController: NewCacheController(mode+"//"+url.Host, disableCache, serveStale, serveExpiredTTL),
+-		dohURL:          url.String(),
+-		clientIP:        clientIP,
++		cacheController:   NewCacheController(mode+"//"+url.Host, disableCache, serveStale, serveExpiredTTL),
++		dohURL:            url.String(),
++		clientIP:          clientIP,
++		autoRenewCooldown: dohAutoRenewCooldown,
++		minRetryBudget:    dohMinRetryBudget,
  	}
  	s.newHTTPClient = func() *http.Client { return s.makeHTTPClient(url.Hostname(), dispatcher, h2c) }
  	s.born = time.Now()
@@ -210,7 +232,7 @@ index 612eef1..ce5256a 100644
  	return s
  }
  
-@@ -187,6 +194,11 @@ func (s *DoHNameServer) sendQuery(ctx context.Context, noResponseErrCh chan<- er
+@@ -187,6 +204,11 @@ func (s *DoHNameServer) sendQuery(ctx context.Context, noResponseErrCh chan<- er
  		return
  	}
  
@@ -222,7 +244,7 @@ index 612eef1..ce5256a 100644
  	var deadline time.Time
  	if d, ok := ctx.Deadline(); ok {
  		deadline = d
-@@ -241,7 +253,9 @@ func (s *DoHNameServer) sendQuery(ctx context.Context, noResponseErrCh chan<- er
+@@ -241,7 +263,9 @@ func (s *DoHNameServer) sendQuery(ctx context.Context, noResponseErrCh chan<- er
  				}
  				return
  			}
@@ -233,7 +255,7 @@ index 612eef1..ce5256a 100644
  		}(req)
  	}
  }
-@@ -258,19 +272,20 @@ func (s *DoHNameServer) dohHTTPSContext(ctx context.Context, b []byte) ([]byte,
+@@ -258,19 +282,20 @@ func (s *DoHNameServer) dohHTTPSContext(ctx context.Context, b []byte) ([]byte,
  	utils.TryDefaultHeadersWith(req.Header, "fetch")
  	req.Header.Set("X-Padding", utils.H2Base62Pad(crypto.RandBetween(100, 1000)))
  
@@ -264,7 +286,7 @@ index 612eef1..ce5256a 100644
  	s.recordExchangeContext(ctx, hc, started, err)
  	return response, err
  }
-@@ -283,7 +298,7 @@ func (s *DoHNameServer) recordExchange(hc *http.Client, started time.Time, err e
+@@ -283,25 +308,33 @@ func (s *DoHNameServer) recordExchange(hc *http.Client, started time.Time, err e
  
  func (s *DoHNameServer) recordExchangeContext(ctx context.Context, hc *http.Client, started time.Time, err error) {
  	s.clientMu.Lock()
@@ -273,7 +295,36 @@ index 612eef1..ce5256a 100644
  		s.clientMu.Unlock()
  		return
  	}
-@@ -332,14 +347,163 @@ func (s *DoHNameServer) QueryIP(ctx context.Context, domain string, option dns_f
+ 	if !stderrors.Is(err, context.Canceled) {
+-		s.lastMS = time.Since(started).Milliseconds()
++		s.lastMS = max(s.lastMS, time.Since(started).Milliseconds())
+ 		if err == nil {
+ 			s.ok++
+ 		} else {
+ 			s.failed++
+ 		}
+ 	}
++	f, _ := ctx.Value(dohFlightKey{}).(*dohFlight)
++	skipAutoRenew := f != nil && f.skipAutoRenew
+ 	if err == nil {
+ 		s.firstTimeout = time.Time{}
+-	} else if stderrors.Is(err, context.DeadlineExceeded) {
++	} else if stderrors.Is(err, context.DeadlineExceeded) && !skipAutoRenew {
++		now := time.Now()
+ 		if s.firstTimeout.IsZero() {
+-			s.firstTimeout = time.Now()
++			s.firstTimeout = now
+ 		} else if started.After(s.firstTimeout) {
++			if s.autoRenewCooldown > 0 && !s.lastAutoRenew.IsZero() && now.Sub(s.lastAutoRenew) < s.autoRenewCooldown {
++				s.clientMu.Unlock()
++				return
++			}
+ 			s.rotateLocked()
++			s.lastAutoRenew = now
+ 			s.clientMu.Unlock()
+ 			hc.CloseIdleConnections()
+ 			errors.LogWarning(ctx, "renewing DoH transport after consecutive query timeouts: ", s.Name())
+@@ -332,14 +365,168 @@ func (s *DoHNameServer) QueryIP(ctx context.Context, domain string, option dns_f
  }
  
  func (s *DoHNameServer) rotateLocked() *http.Client {
@@ -287,6 +338,7 @@ index 612eef1..ce5256a 100644
 +	s.pool = newDoHPool(s.newHTTPClient())
 +	s.renewals++
  	s.firstTimeout = time.Time{}
++	s.lastAutoRenew = time.Time{}
  	s.born = time.Now()
  	return old
  }
@@ -328,10 +380,11 @@ index 612eef1..ce5256a 100644
 +// The pool owns active flights only. Waiters retain a completed flight and
 +// its one shared retry until they return, including when the retry is fast.
 +type dohFlight struct {
-+	done     chan struct{}
-+	value    result // published by closing done
-+	timedOut atomic.Bool
-+	retry    *dohFlight // protected by clientMu, like pool.queries
++	done          chan struct{}
++	value         result // published by closing done
++	timedOut      atomic.Bool
++	skipAutoRenew bool
++	retry         *dohFlight // protected by clientMu, like pool.queries
 +}
 +
 +func (s *DoHNameServer) joinFlight(ctx context.Context, pool *dohPool, key, fqdn string, option dns_feature.IPOption, previous *dohFlight) (*dohFlight, bool) {
@@ -346,7 +399,7 @@ index 612eef1..ce5256a 100644
 +	f := pool.queries[key]
 +	joined := f != nil
 +	if !joined {
-+		f = &dohFlight{done: make(chan struct{})}
++		f = &dohFlight{done: make(chan struct{}), skipAutoRenew: previous != nil}
 +		pool.queries[key] = f
 +		deadline, hasDeadline := ctx.Deadline()
 +		go func() {
@@ -415,9 +468,12 @@ index 612eef1..ce5256a 100644
 +		// Never extend the caller deadline, replay negative answers or
 +		// let the original leader issue an extra request.
 +		if joined && previous == nil && stderrors.Is(ret.error, context.DeadlineExceeded) {
-+			if until, ok := ctx.Deadline(); ok && time.Now().Before(until) {
-+				previous = f
-+				continue
++			if until, ok := ctx.Deadline(); ok {
++				remaining := time.Until(until)
++				if remaining > 0 && remaining >= s.minRetryBudget {
++					previous = f
++					continue
++				}
 +			}
 +		}
 +		return ret.ips, ret.ttl, ret.error
@@ -440,7 +496,7 @@ index 612eef1..ce5256a 100644
  func (d *DNS) SampleDoH(renew bool) (ok, failed, ms int64) {
  	for _, client := range d.clients {
  		s, isDoH := client.server.(*DoHNameServer)
-@@ -362,3 +526,18 @@ func (d *DNS) SampleDoH(renew bool) (ok, failed, ms int64) {
+@@ -362,3 +549,18 @@ func (d *DNS) SampleDoH(renew bool) (ok, failed, ms int64) {
  	}
  	return
  }

@@ -154,6 +154,7 @@ extension RealityWindowTests {
         model.ready = true
         let content = ContentView().environmentObject(model)
             .environment(\.dashboardVisibilityOverride, true)
+            .environment(\.pageTurnReduceMotionOverride, false)
         let host = NSHostingView(rootView: content)
         let window = NSWindow(contentRect: CGRect(x: 80, y: 80, width: 860, height: 600),
                               styleMask: [.borderless], backing: .buffered, defer: false)
@@ -172,18 +173,20 @@ extension RealityWindowTests {
         }
         try await Task.sleep(for: .milliseconds(350))
         try select(.logs)
-        let deadline = ContinuousClock.now + .seconds(2)
+        let deadline = ContinuousClock.now + .seconds(5)
         let pageFace = try XCTUnwrap(views(host).compactMap { $0 as? PageFaceView }.first)
         while (pageFace.page != .logs || button(.home)?.isEnabled != true), ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(10))
         }
+        XCTAssertEqual(pageFace.page, .logs)
+        XCTAssertEqual(button(.home)?.isEnabled, true)
         let stage = try XCTUnwrap(views(host).compactMap { $0 as? RealityStageView }.first)
         let anchors = views(host).compactMap { $0 as? RealitySurfaceAnchor }
         let title = try XCTUnwrap(anchors.first { $0.style.shape == .dashboard(.titleBar) && $0.style.level == 50 })
         let titleX = title.convert(title.bounds, to: stage).midX
         try select(.home)
         var sawSourceCover = false, sawCube = false
-        let animationDeadline = ContinuousClock.now + .seconds(2)
+        let animationDeadline = ContinuousClock.now + .seconds(5)
         while ContinuousClock.now < animationDeadline {
             if let overlay = views(host).compactMap({ $0 as? PageCubeOverlay }).first,
                let cube = overlay.layer?.sublayers?.first as? CATransformLayer {

@@ -14,10 +14,21 @@ enum Page: String, CaseIterable, Identifiable {
     }
 }
 
+/// Overrides system Reduce Motion for deterministic page-turn tests; production uses the OS environment.
+private struct PageTurnReduceMotionOverrideKey: EnvironmentKey { static let defaultValue: Bool? = nil }
+extension EnvironmentValues {
+    var pageTurnReduceMotionOverride: Bool? {
+        get { self[PageTurnReduceMotionOverrideKey.self] }
+        set { self[PageTurnReduceMotionOverrideKey.self] = newValue }
+    }
+}
+
 struct ContentView: View {
     @EnvironmentObject var model: AppModel
     @State private var page: Page = .home
-    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.accessibilityReduceMotion) private var systemReduced
+    @Environment(\.pageTurnReduceMotionOverride) private var reduceMotionOverride
+    private var reduced: Bool { reduceMotionOverride ?? systemReduced }
     @State private var editorNavigationRequest = 0
     @State private var editorParentExitRequest = 0
     @State private var requestedPage: Page = .home

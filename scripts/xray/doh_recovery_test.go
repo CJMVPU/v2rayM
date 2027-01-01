@@ -73,6 +73,7 @@ func TestV2rayMDoHRecoversOnFreshConnection(t *testing.T) {
 func TestV2rayMDoHIgnoresOverlappingAndObsoleteFailures(t *testing.T) {
 	endpoint, _ := url.Parse("https://127.0.0.1/dns-query")
 	r := NewDoHNameServer(endpoint, nil, true, false, false, 0, nil)
+	r.autoRenewCooldown = 0 // Isolate overlapping/obsolete failure rules from cooldown.
 	first := r.pool.client
 	batch := time.Now()
 	r.recordExchange(first, batch, context.DeadlineExceeded)
@@ -424,5 +425,199 @@ func TestV2rayMDoHIndependentRacesNeverCountAsDual(t *testing.T) {
 	single, dual, _, _ := d.SampleDoHDiagnostics()
 	if single != 2 || dual != 0 {
 		t.Fatal(single, dual)
+	}
+}
+
+func TestV2rayMDoHAutoRenewCooldown(t *testing.T) {
+	endpoint, _ := url.Parse("https://127.0.0.1/dns-query")
+	r := NewDoHNameServer(endpoint, nil, true, false, false, 0, nil)
+	if r.autoRenewCooldown != dohAutoRenewCooldown {
+		t.Fatalf("default cooldown = %v, want %v", r.autoRenewCooldown, dohAutoRenewCooldown)
+	}
+	d := &DNS{clients: []*Client{{server: r}}}
+	first := r.pool.client
+
+	// First consecutive timeout pair rotates immediately.
+	r.recordExchange(first, time.Now(), context.DeadlineExceeded)
+	r.recordExchange(first, r.firstTimeout.Add(time.Nanosecond), context.DeadlineExceeded)
+	second := r.pool.client
+	if second == first {
+		t.Fatal("first consecutive timeouts did not renew pool")
+	}
+
+	// Second consecutive timeout pair within cooldown is suppressed.
+	r.recordExchange(second, time.Now(), context.DeadlineExceeded)
+	r.recordExchange(second, r.firstTimeout.Add(time.Nanosecond), context.DeadlineExceeded)
+	if r.pool.client != second {
+		t.Fatal("cooldown did not suppress rapid auto-renewal")
+	}
+
+	// Explicit wake/health renewal bypasses cooldown and clears cooldown timer.
+	d.SampleDoH(true)
+	third := r.pool.client
+	if third == second {
+		t.Fatal("explicit SampleDoH(true) was blocked by cooldown")
+	}
+
+	// Once cooldown elapses, timeout-driven auto-renewal resumes.
+	r.autoRenewCooldown = 30 * time.Millisecond
+	r.recordExchange(third, time.Now(), context.DeadlineExceeded)
+	r.recordExchange(third, r.firstTimeout.Add(time.Nanosecond), context.DeadlineExceeded)
+	fourth := r.pool.client
+	if fourth == third {
+		t.Fatal("post-wake consecutive timeouts did not renew pool")
+	}
+	r.recordExchange(fourth, time.Now(), context.DeadlineExceeded)
+	r.recordExchange(fourth, r.firstTimeout.Add(time.Nanosecond), context.DeadlineExceeded)
+	if r.pool.client != fourth {
+		t.Fatal("short cooldown did not suppress immediate retry rotation")
+	}
+	time.Sleep(40 * time.Millisecond)
+	r.recordExchange(fourth, r.firstTimeout.Add(time.Nanosecond), context.DeadlineExceeded)
+	if r.pool.client == fourth {
+		t.Fatal("pool did not renew after cooldown elapsed")
+	}
+}
+
+func TestV2rayMDoHShortBudgetRetry(t *testing.T) {
+	t.Run("skips-under-min-budget", func(t *testing.T) {
+		var stuck atomic.Bool
+		stuck.Store(true)
+		var calls atomic.Int64
+		first := make(chan struct{}, 1)
+		c := countedPeer(t, &stuck, first, &calls)
+		ns := c.server.(*DoHNameServer)
+		if ns.minRetryBudget != dohMinRetryBudget {
+			t.Fatalf("default minRetryBudget = %v, want %v", ns.minRetryBudget, dohMinRetryBudget)
+		}
+
+		leaderCtx, cancelLeader := context.WithTimeout(context.Background(), 250*time.Millisecond)
+		defer cancelLeader()
+		leaderErr := make(chan error, 1)
+		go func() {
+			_, _, err := c.QueryIP(leaderCtx, "short-skip.invalid", fdns.IPOption{IPv4Enable: true})
+			leaderErr <- err
+		}()
+		select {
+		case <-first:
+		case <-time.After(time.Second):
+			t.Fatal("leader query did not start")
+		}
+
+		// Follower has ~350ms remaining after leader times out (< 800ms minRetryBudget).
+		followerCtx, cancelFollower := context.WithTimeout(context.Background(), 600*time.Millisecond)
+		defer cancelFollower()
+		followerErr := make(chan error, 1)
+		go func() {
+			_, _, err := c.QueryIP(followerCtx, "short-skip.invalid", fdns.IPOption{IPv4Enable: true})
+			followerErr <- err
+		}()
+
+		if !errors.Is(<-leaderErr, context.DeadlineExceeded) {
+			t.Fatal("leader did not time out")
+		}
+		if !errors.Is(<-followerErr, context.DeadlineExceeded) {
+			t.Fatal("follower did not return timeout")
+		}
+		if got := calls.Load(); got != 1 {
+			t.Fatalf("expected 1 exchange (skipped sub-budget retry), got %d", got)
+		}
+	})
+
+	t.Run("retry-timeout-does-not-rotate", func(t *testing.T) {
+		var stuck atomic.Bool
+		stuck.Store(true)
+		var calls atomic.Int64
+		first := make(chan struct{}, 2)
+		c := countedPeer(t, &stuck, first, &calls)
+		ns := c.server.(*DoHNameServer)
+		d := &DNS{clients: []*Client{c}}
+		initial := ns.currentPool()
+
+		leaderCtx, cancelLeader := context.WithTimeout(context.Background(), 200*time.Millisecond)
+		defer cancelLeader()
+		leaderErr := make(chan error, 1)
+		go func() {
+			_, _, err := c.QueryIP(leaderCtx, "retry-no-rot.invalid", fdns.IPOption{IPv4Enable: true})
+			leaderErr <- err
+		}()
+		select {
+		case <-first:
+		case <-time.After(time.Second):
+			t.Fatal("leader query did not start")
+		}
+
+		// Follower has ~1000ms remaining after leader times out (>= 800ms minRetryBudget).
+		followerCtx, cancelFollower := context.WithTimeout(context.Background(), 1200*time.Millisecond)
+		defer cancelFollower()
+		followerErr := make(chan error, 1)
+		go func() {
+			_, _, err := c.QueryIP(followerCtx, "retry-no-rot.invalid", fdns.IPOption{IPv4Enable: true})
+			followerErr <- err
+		}()
+
+		if !errors.Is(<-leaderErr, context.DeadlineExceeded) {
+			t.Fatal("leader did not time out")
+		}
+		if !errors.Is(<-followerErr, context.DeadlineExceeded) {
+			t.Fatal("follower retry did not time out")
+		}
+		// QueryIP can return on ctx.Done() slightly before recordExchangeContext runs.
+		waitDeadline := time.Now().Add(time.Second)
+		var failed int64
+		for failed < 2 {
+			_, n, _ := d.SampleDoH(false)
+			failed += n
+			if time.Now().After(waitDeadline) {
+				t.Fatalf("expected 2 recorded failures, got %d", failed)
+			}
+			time.Sleep(time.Millisecond)
+		}
+		if got := calls.Load(); got != 2 {
+			t.Fatalf("expected 2 exchanges (leader + follower retry), got %d", got)
+		}
+		if ns.currentPool() != initial {
+			t.Fatal("follower retry timeout prematurely rotated pool")
+		}
+		_, _, _, renewals := d.SampleDoHDiagnostics()
+		if renewals != 0 {
+			t.Fatalf("expected 0 renewals after follower retry timeout, got %d", renewals)
+		}
+
+		// A fresh independent query timeout after firstTimeout still rotates the pool.
+		indepCtx, cancelIndep := context.WithTimeout(context.Background(), 200*time.Millisecond)
+		defer cancelIndep()
+		if _, _, err := c.QueryIP(indepCtx, "independent.invalid", fdns.IPOption{IPv4Enable: true}); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("independent query: %v", err)
+		}
+		waitDeadline = time.Now().Add(time.Second)
+		for ns.currentPool() == initial {
+			if time.Now().After(waitDeadline) {
+				t.Fatal("independent consecutive timeout did not rotate pool")
+			}
+			time.Sleep(time.Millisecond)
+		}
+		_, _, _, renewals = d.SampleDoHDiagnostics()
+		if renewals != 1 {
+			t.Fatalf("expected 1 renewal after independent timeout, got %d", renewals)
+		}
+	})
+}
+
+func TestV2rayMDoHSampleLastMSMax(t *testing.T) {
+	endpoint, _ := url.Parse("https://127.0.0.1/dns-query")
+	r := NewDoHNameServer(endpoint, nil, true, false, false, 0, nil)
+	d := &DNS{clients: []*Client{{server: r}}}
+	hc := r.pool.client
+
+	r.recordExchange(hc, time.Now().Add(-150*time.Millisecond), context.DeadlineExceeded)
+	r.recordExchange(hc, time.Now().Add(-10*time.Millisecond), nil)
+	ok, failed, ms := d.SampleDoH(false)
+	if ok != 1 || failed != 1 || ms < 140 {
+		t.Fatalf("SampleDoH = (ok=%d failed=%d ms=%d), want max latency >= 140ms", ok, failed, ms)
+	}
+	ok, failed, ms = d.SampleDoH(false)
+	if ok != 0 || failed != 0 || ms != 0 {
+		t.Fatalf("SampleDoH did not reset: (%d, %d, %d)", ok, failed, ms)
 	}
 }

@@ -203,13 +203,21 @@ final class DashboardRenderingEfficiencyTests: XCTestCase {
         XCTAssertFalse(coordinator.phase.rendersMotion)
         XCTAssertFalse(coordinator.phase.acceptsData)
         try await Task.sleep(for: .milliseconds(30))
+        let sawCatchingUp = expectation(description: "Dashboard entered catch-up phase")
+        let reachedLive = expectation(description: "Dashboard returned to live phase")
+        coordinator.phaseChanged = { phase in
+            if phase == .catchingUp {
+                XCTAssertFalse(phase.permitsFlips)
+                sawCatchingUp.fulfill()
+            } else if phase == .live {
+                reachedLive.fulfill()
+            }
+        }
         coordinator.update(visible)
         XCTAssertEqual(coordinator.phase, .returning)
-        try await Task.sleep(for: .milliseconds(65))
-        XCTAssertEqual(coordinator.phase, .catchingUp)
-        XCTAssertFalse(coordinator.phase.permitsFlips)
-        try await Task.sleep(for: .milliseconds(80))
+        await fulfillment(of: [sawCatchingUp, reachedLive], timeout: 2, enforceOrder: true)
         XCTAssertEqual(coordinator.phase, .live, "Cancelled departure must not suspend a restored window")
+        coordinator.phaseChanged = nil
         coordinator.update(occluded)
         try await Task.sleep(for: .milliseconds(150))
         XCTAssertEqual(coordinator.phase, .suspended)

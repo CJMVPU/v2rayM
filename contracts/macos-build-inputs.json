@@ -21,6 +21,6 @@
     "darwin-embedded-log-observer.patch": "9ec00a7ea0806f7c49c603c551d967e8fff569c0efa6d7c46104a227ebac2256",
     "darwin-embedded-transport-recovery.patch": "f1d95bf11d9acc0ce54533365d8690bfb3edb261a2665fb9fc99d7c81bcb2b95",
     "darwin-embedded-wake-recovery.patch": "6df675272c1bfa7ada94084b3e0fdb33f5e83b7532ae2ba81005f3f5612b94d6",
-    "darwin-embedded-doh-isolation.patch": "59f20a684f5aed5b509a0cd4946207624a2a561e0dcab809874e21d0e1767ac0"
+    "darwin-embedded-doh-isolation.patch": "1ac00811e33aeab241a39f5a6e86ad6111714572ea9f1f906148593c8e44a6aa"
   }
 }
